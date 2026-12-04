@@ -43,7 +43,8 @@ if ($LASTEXITCODE -ne 0) {
 $payloads = Join-Path $output 'Release'
 $localizedMsi = Join-Path $payloads 'en-US\OpenMAC.Installer.msi'
 Copy-Item -LiteralPath $localizedMsi -Destination (Join-Path $payloads 'OpenMAC.Installer.msi') -Force
-dotnet build $bootstrapper -c Release "-p:BaseOutputPath=$output" "-p:SetupPayloadDirectory=$payloads"
+$applicationVersion = (Get-Item -LiteralPath (Join-Path $appFiles 'OpenMAC.exe')).VersionInfo.FileVersion
+dotnet build $bootstrapper -c Release "-p:BaseOutputPath=$output" "-p:SetupPayloadDirectory=$payloads" "-p:Version=$applicationVersion"
 if ($LASTEXITCODE -ne 0) {
     throw 'Building the OpenMAC setup executable failed.'
 }

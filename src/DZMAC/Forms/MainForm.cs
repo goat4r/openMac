@@ -255,14 +255,14 @@ namespace Dzmac.Forms
             var installed = OpenMacReleaseCheck.InstalledVersion;
             try
             {
-                var release = await _releaseCheck.CheckAsync(feed, installed, revalidate: !manual);
+                var result = await _releaseCheck.CheckAsync(feed, installed, revalidate: !manual);
                 if (IsDisposed || (!manual && !_preferences.AutomaticUpdatesEnabled))
                 {
                     return;
                 }
 
                 SaveNextUpdateCheck(DateTime.Now);
-                if (release is { } update)
+                if (result.Update is { } update)
                 {
                     var action = update.Setup is null ? "Open the release page?" : "Open the setup download in your browser?";
                     if (MessageBox.Show(this, $"OpenMAC {update.Version} is available. {action}", title,
@@ -273,7 +273,11 @@ namespace Dzmac.Forms
                 }
                 else if (manual)
                 {
-                    MessageBox.Show(this, $"OpenMAC {installed} is up to date.", title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    var message = result.ReleaseAvailable
+                        ? $"OpenMAC {installed} is up to date."
+                        : "No public OpenMAC release is available from the configured update feed. Check the project's release page or try again later.";
+                    MessageBox.Show(this, message, title, MessageBoxButtons.OK,
+                        result.ReleaseAvailable ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
                 }
             }
             catch (Exception ex) when (ex is System.Net.Http.HttpRequestException || ex is System.IO.InvalidDataException
@@ -281,7 +285,10 @@ namespace Dzmac.Forms
             {
                 if (manual && !IsDisposed)
                 {
-                    MessageBox.Show(this, ex.Message, title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    var message = ex is System.IO.InvalidDataException
+                        ? ex.Message
+                        : "OpenMAC couldn't check for updates. Check your internet connection and try again.";
+                    MessageBox.Show(this, message, title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
             }
             finally

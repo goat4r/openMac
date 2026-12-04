@@ -6,7 +6,7 @@
         <Control Id="Cancel" Type="PushButton" X="308" Y="245" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
           <Publish Event="SpawnDialog" Value="OpenMacQuitRemoveDlg" />
         </Control>
-        <Control Id="Bitmap" Type="Bitmap" X="0" Y="0" Width="373" Height="43" TabSkip="yes" Text="OpenMacWizardHeader" />
+        <Control Id="Bitmap" Type="Bitmap" X="0" Y="0" Width="373" Height="42" TabSkip="yes" Text="OpenMacWizardHeader" />
         <Control Id="Title" Type="Text" X="12" Y="53" Width="346" Height="28" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}Remove [ProductName]" />
         <Control Id="Description" Type="Text" X="12" Y="95" Width="346" Height="70" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Normal}This wizard will remove [ProductName] from your computer. Close any running [ProductName] windows before continuing. Removal requires administrator privileges." />
         <Control Id="SetupName" Type="Text" X="7" Y="249" Width="152" Height="13" Text="[ProductName] Installer" />

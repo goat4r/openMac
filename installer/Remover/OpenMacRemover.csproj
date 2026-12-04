@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net481</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <AssemblyName>OpenMAC.Remove</AssemblyName>
+    <ApplicationIcon>..\..\src\DZMAC\app.ico</ApplicationIcon>
+    <ApplicationManifest>..\Common\InstallerUi.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\Common\WindowsInstallerUi.cs" Link="WindowsInstallerUi.cs" />
+  </ItemGroup>
+</Project>

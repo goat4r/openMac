@@ -49,8 +49,9 @@ public class OpenMacReleaseCheckTests
             Assert.IsNull(request.Headers.CacheControl);
             return Ok(Release());
         }));
-        var release = await _check.CheckAsync(client, Latest, Installed);
-
+        var result = await _check.CheckAsync(client, Latest, Installed);
+        Assert.IsTrue(result.ReleaseAvailable);
+        var release = result.Update;
         Assert.IsNotNull(release);
         Assert.AreEqual(new Version(1, 3, 0, 0), release.Value.Version);
         Assert.AreEqual(Page, release.Value.Page.AbsoluteUri);
@@ -65,16 +66,20 @@ public class OpenMacReleaseCheckTests
         Assert.AreEqual(new Version(metadata.FileMajorPart, metadata.FileMinorPart,
             metadata.FileBuildPart, metadata.FilePrivatePart), installed);
         using var client = new HttpClient(new RequestHandler(_ => Ok(Release($"v{installed}"))));
-        Assert.IsNull(await _check.CheckAsync(client, Latest, installed));
+        var result = await _check.CheckAsync(client, Latest, installed);
+        Assert.IsTrue(result.ReleaseAvailable);
+        Assert.IsNull(result.Update);
         using var shortTag = new HttpClient(new RequestHandler(_ => Ok(Release("1.2.0"))));
-        Assert.IsNull(await _check.CheckAsync(shortTag, Latest, Installed));
+        Assert.IsNull((await _check.CheckAsync(shortTag, Latest, Installed)).Update);
     }
 
     [TestMethod]
     public async Task CheckAsync_ReturnsNoUpdateForAnOlderRelease()
     {
         using var client = new HttpClient(new RequestHandler(_ => Ok(Release("v1.1.9"))));
-        Assert.IsNull(await _check.CheckAsync(client, Latest, Installed));
+        var result = await _check.CheckAsync(client, Latest, Installed);
+        Assert.IsTrue(result.ReleaseAvailable);
+        Assert.IsNull(result.Update);
     }
 
     [DataTestMethod]
@@ -85,7 +90,7 @@ public class OpenMacReleaseCheckTests
     public async Task CheckAsync_AcceptsVersionTagsWithOrWithoutLeadingV(string tag, string expected)
     {
         using var client = new HttpClient(new RequestHandler(_ => Ok(Release(tag, setup: null))));
-        var release = await _check.CheckAsync(client, Latest, Installed);
+        var release = (await _check.CheckAsync(client, Latest, Installed)).Update;
         Assert.AreEqual(Version.Parse(expected), release?.Version);
     }
 
@@ -101,7 +106,7 @@ public class OpenMacReleaseCheckTests
     }
 
     [TestMethod]
-    public async Task CheckAsync_TreatsMissingRepositoryOrReleaseAsNoUpdate()
+    public async Task CheckAsync_ReportsMissingRepositoryOrReleaseAsUnavailable()
     {
         var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
         var cache = Path.Combine(directory, "release-cache.json");
@@ -109,13 +114,17 @@ public class OpenMacReleaseCheckTests
         {
             using var first = new HttpClient(new RequestHandler(_ => Ok(Release(), etag: "\"a\"")));
             var check = new OpenMacReleaseCheck(cache);
-            Assert.IsNotNull(await check.CheckAsync(first, Latest, Installed));
+            Assert.IsNotNull((await check.CheckAsync(first, Latest, Installed)).Update);
             Assert.IsTrue(File.Exists(cache));
 
             using var missing = new HttpClient(new RequestHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound)
                 { Content = new StringContent("{\"message\":\"Not Found\"}") }));
-            Assert.IsNull(await check.CheckAsync(missing, Latest, Installed));
-            Assert.IsNull(await check.CheckAsync(missing, Latest, Installed, revalidate: false));
+            var automatic = await check.CheckAsync(missing, Latest, Installed);
+            Assert.IsFalse(automatic.ReleaseAvailable);
+            Assert.IsNull(automatic.Update);
+            var manual = await check.CheckAsync(missing, Latest, Installed, revalidate: false);
+            Assert.IsFalse(manual.ReleaseAvailable);
+            Assert.IsNull(manual.Update);
             Assert.IsFalse(File.Exists(cache));
         }
         finally
@@ -129,7 +138,7 @@ public class OpenMacReleaseCheckTests
     public async Task CheckAsync_FallsBackToReleasePageWhenSetupAssetIsMissing()
     {
         using var client = new HttpClient(new RequestHandler(_ => Ok(Release(assetName: "OpenMAC-portable.zip"))));
-        var release = await _check.CheckAsync(client, Latest, Installed);
+        var release = (await _check.CheckAsync(client, Latest, Installed)).Update;
         Assert.IsNotNull(release);
         Assert.IsNull(release.Value.Setup);
         Assert.AreEqual(Page, release.Value.Page.AbsoluteUri);
@@ -152,7 +161,7 @@ public class OpenMacReleaseCheckTests
     {
         const string storage = "https://objects.githubusercontent.com/github-production-release-asset/1/OpenMAC.Setup.exe";
         using var client = new HttpClient(new RequestHandler(_ => Ok(Release(setup: storage))));
-        Assert.AreEqual(storage, (await _check.CheckAsync(client, Latest, Installed))?.Setup?.AbsoluteUri);
+        Assert.AreEqual(storage, (await _check.CheckAsync(client, Latest, Installed)).Update?.Setup?.AbsoluteUri);
     }
 
     [DataTestMethod]
@@ -211,9 +220,11 @@ public class OpenMacReleaseCheckTests
         }));
         var first = await _check.CheckAsync(client, Latest, Installed);
         var second = await _check.CheckAsync(client, Latest, Installed);
-        Assert.AreEqual(Setup, first?.Setup?.AbsoluteUri);
-        Assert.AreEqual(first, second);
-        Assert.IsNull(await _check.CheckAsync(client, Latest, new Version(1, 3, 0, 0)));
+        Assert.AreEqual(Setup, first.Update?.Setup?.AbsoluteUri);
+        Assert.AreEqual(first.Update, second.Update);
+        var current = await _check.CheckAsync(client, Latest, new Version(1, 3, 0, 0));
+        Assert.IsTrue(current.ReleaseAvailable);
+        Assert.IsNull(current.Update);
         Assert.AreEqual(3, calls);
     }
 
@@ -327,8 +338,8 @@ public class OpenMacReleaseCheckTests
         }));
         var first = await _check.CheckAsync(client, Latest, Installed);
         var manual = await _check.CheckAsync(client, Latest, Installed, revalidate: false);
-        Assert.AreEqual(new Version(1, 3, 0, 0), first?.Version);
-        Assert.AreEqual(new Version(1, 4, 0, 0), manual?.Version);
+        Assert.AreEqual(new Version(1, 3, 0, 0), first.Update?.Version);
+        Assert.AreEqual(new Version(1, 4, 0, 0), manual.Update?.Version);
     }
 
     [TestMethod]

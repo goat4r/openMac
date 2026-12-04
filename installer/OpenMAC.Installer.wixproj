@@ -7,6 +7,7 @@
   <ItemGroup>
     <ProjectReference Include="..\src\DZMAC\DZMAC.csproj" Condition="'$(OpenMacAppDirectory)' == ''" />
     <ProjectReference Include="AssociationCleanup\OpenMacAssociationCleanup.csproj" />
+    <ProjectReference Include="Remover\OpenMacRemover.csproj" />
     <PackageReference Include="WixToolset.Netfx.wixext" Version="6.0.2" />
     <PackageReference Include="WixToolset.UI.wixext" Version="6.0.2" />
     <BindPath Include="$(MSBuildProjectDirectory)\.." BindName="Repository" />
@@ -17,6 +18,7 @@
       <AppDirectory ParameterType="System.String" Required="true" />
       <Repository ParameterType="System.String" Required="true" />
       <HelpPage ParameterType="System.String" Required="true" />
+      <RemoveLauncher ParameterType="System.String" Required="true" />
       <Kilobytes ParameterType="System.Int64" Output="true" />
     </ParameterGroup>
     <Task>
@@ -28,6 +30,7 @@
             var source = file.ItemSpec;
             var path = source.Replace("$" + "(var.OpenMacFiles)", AppDirectory)
                              .Replace("$" + "(var.OpenMacHelpPage)", HelpPage)
+                             .Replace("$" + "(var.OpenMacRemoveLauncher)", RemoveLauncher)
                              .Replace("!(bindpath.Repository)", Repository);
             bytes += new FileInfo(path).Length;
         }
@@ -61,17 +64,18 @@
       <_AppFilesDirectory>$(OpenMacAppDirectory)</_AppFilesDirectory>
       <_AppFilesDirectory Condition="'$(_AppFilesDirectory)' == ''">@(_WixReferencedProjectOutputs->WithMetadataValue('Filename','OpenMAC')->'%(RootDir)%(Directory)')</_AppFilesDirectory>
       <_OpenMacHelpPage>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)','$(IntermediateOutputPath)','help.html'))</_OpenMacHelpPage>
+      <_OpenMacRemoveLauncher>@(_WixReferencedProjectOutputs->WithMetadataValue('Filename','OpenMAC.Remove')->'%(FullPath)')</_OpenMacRemoveLauncher>
     </PropertyGroup>
     <WriteOpenMacHelpPage Source="$(MSBuildProjectDirectory)\help.html" Destination="$(_OpenMacHelpPage)" GitHubRepository="$(OpenMacGitHubRepository)" />
     <XmlPeek XmlInputPath="$(MSBuildProjectDirectory)\Package.wxs" Query="//*[local-name()='File']/@Source">
       <Output TaskParameter="Result" ItemName="_OpenMacPayloadSources" />
     </XmlPeek>
-    <MeasureOpenMacPayload Sources="@(_OpenMacPayloadSources)" AppDirectory="$(_AppFilesDirectory)" Repository="$(MSBuildProjectDirectory)\.." HelpPage="$(_OpenMacHelpPage)">
+    <MeasureOpenMacPayload Sources="@(_OpenMacPayloadSources)" AppDirectory="$(_AppFilesDirectory)" Repository="$(MSBuildProjectDirectory)\.." HelpPage="$(_OpenMacHelpPage)" RemoveLauncher="$(_OpenMacRemoveLauncher)">
       <Output TaskParameter="Kilobytes" PropertyName="_OpenMacSizeKiB" />
     </MeasureOpenMacPayload>
     <PropertyGroup>
       <_OpenMacHeader>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)','$(IntermediateOutputPath)','OpenMacWizardHeader.bmp'))</_OpenMacHeader>
-      <DefineConstants>$(DefineConstants);OpenMacSizeKiB=$(_OpenMacSizeKiB);OpenMacHeader=$(_OpenMacHeader);OpenMacHelpPage=$(_OpenMacHelpPage)</DefineConstants>
+      <DefineConstants>$(DefineConstants);OpenMacSizeKiB=$(_OpenMacSizeKiB);OpenMacHeader=$(_OpenMacHeader);OpenMacHelpPage=$(_OpenMacHelpPage);OpenMacRemoveLauncher=$(_OpenMacRemoveLauncher)</DefineConstants>
     </PropertyGroup>
     <Exec Command="powershell.exe -NoProfile -NonInteractive -File &quot;$(MSBuildProjectDirectory)\Build-WizardHeader.ps1&quot; -Application &quot;$(_AppFilesDirectory)\OpenMAC.exe&quot; -Output &quot;$(_OpenMacHeader)&quot;" />
   </Target>

@@ -17,8 +17,13 @@ namespace OpenMac.Setup
         internal static bool Run(string[] args)
         {
             if (!Guid.TryParseExact(args[2], "B", out var product) || args[3].Any(c => "DSP".IndexOf(c) < 0)
-                || !MatchesPath(args[1], Path.GetFullPath(args[1])) || !MatchesPath(Path.GetFileName(args[1]), "OpenMAC.exe")
-                || !MatchesPath(Path.GetFileName(args[7]), "msiexec.exe")) return false;
+                || !MatchesPath(args[1], Path.GetFullPath(args[1])) || !MatchesPath(Path.GetFileName(args[1]), "OpenMAC.exe")) return false;
+
+            var commonFilesFolder = Environment.Is64BitOperatingSystem
+                ? Environment.SpecialFolder.CommonProgramFilesX86
+                : Environment.SpecialFolder.CommonProgramFiles;
+            var commonFiles = Environment.GetFolderPath(commonFilesFolder, Environment.SpecialFolderOption.DoNotVerify);
+            if (args[3].Contains("P") && string.IsNullOrWhiteSpace(commonFiles)) return false;
 
             var folders = new[] { Environment.SpecialFolder.DesktopDirectory, Environment.SpecialFolder.StartMenu, Environment.SpecialFolder.Programs };
             var paths = folders.Select(f => Environment.GetFolderPath(f, Environment.SpecialFolderOption.DoNotVerify)).ToArray();
@@ -30,7 +35,8 @@ namespace OpenMac.Setup
             if (!MatchesPath(args[4], desktop) || !MatchesPath(args[5], start) || !MatchesPath(args[6], group))
                 return args[3].Length == 0;
 
-            Synchronize(Registry.CurrentUser, product, args[1], args[7], desktop, start, group, args[3]);
+            var installer = Path.Combine(commonFiles, "OpenMAC", "OpenMAC.Remove.exe");
+            Synchronize(Registry.CurrentUser, product, args[1], installer, desktop, start, group, args[3]);
             return true;
         }
 
@@ -60,7 +66,7 @@ namespace OpenMac.Setup
                 Sync('P', Path.Combine(group, "Read Me.lnk"), "Read Me File", Path.Combine(appDirectory, "Read Me.txt"));
                 Sync('P', Path.Combine(group, "License.lnk"), "GNU General Public License", Path.Combine(appDirectory, "LICENSE.txt"));
                 Sync('P', Path.Combine(group, "Uninstall OpenMAC.lnk"), "Completely Remove OpenMAC From Your Computer", installer,
-                     "/x " + product.ToString("B").ToUpperInvariant() + " /qf");
+                     product.ToString("B").ToUpperInvariant());
                 if (!selected.Contains("P") && Equals(receipt.GetValue("OwnsGroup"), group))
                 {
                     RemoveEmptyGroup(group);

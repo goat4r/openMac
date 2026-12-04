@@ -31,7 +31,7 @@
         <Control Id="Cancel" Type="PushButton" X="308" Y="245" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
           <Publish Event="SpawnDialog" Value="CancelDlg" />
         </Control>
-        <Control Id="Banner" Type="Bitmap" X="0" Y="0" Width="373" Height="43" TabSkip="yes" Text="OpenMacWizardHeader" />
+        <Control Id="Banner" Type="Bitmap" X="0" Y="0" Width="373" Height="42" TabSkip="yes" Text="OpenMacWizardHeader" />
         <Control Id="Title" Type="Text" X="12" Y="53" Width="346" Height="16" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}Uninstalling [ProductName]" />
         <Control Id="Description" Type="Text" X="12" Y="73" Width="346" Height="20" Text="Please wait while [ProductName] is removed from your computer." />
         <Control Id="CurrentAction" Type="Text" X="12" Y="113" Width="70" Height="15" Text="Current Action" />

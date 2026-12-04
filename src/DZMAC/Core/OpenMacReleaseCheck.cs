@@ -42,7 +42,19 @@ namespace Dzmac.Core
             _cachePath = cachePath;
         }
 
-        public async Task<(Version Version, Uri Page, Uri? Setup)?> CheckAsync(Uri latestRelease, Version installed, bool revalidate = true)
+        internal readonly struct CheckResult
+        {
+            internal CheckResult((Version Version, Uri Page, Uri? Setup) release, Version installed)
+            {
+                ReleaseAvailable = true;
+                Update = release.Version > installed ? release : null;
+            }
+
+            internal bool ReleaseAvailable { get; }
+            internal (Version Version, Uri Page, Uri? Setup)? Update { get; }
+        }
+
+        public async Task<CheckResult> CheckAsync(Uri latestRelease, Version installed, bool revalidate = true)
         {
             using var handler = new HttpClientHandler { AllowAutoRedirect = false };
             using var client = new HttpClient(handler)
@@ -57,8 +69,8 @@ namespace Dzmac.Core
         ///     True for automatic checks: send the stored ETag/Last-Modified validators and reuse the stored release on 304.
         ///     False for manual checks: request a fresh response with Cache-Control: no-cache and no validators.
         /// </param>
-        /// <returns>The newer release, or null when the installed version is current or the repository has no release (404).</returns>
-        internal async Task<(Version Version, Uri Page, Uri? Setup)?> CheckAsync(HttpClient client, Uri latestRelease, Version installed, bool revalidate = true)
+        /// <returns>Whether the feed has an accessible release, and whether that release is newer than the installed version.</returns>
+        internal async Task<CheckResult> CheckAsync(HttpClient client, Uri latestRelease, Version installed, bool revalidate = true)
         {
             if (!IsLatestReleaseApi(latestRelease))
             {
@@ -100,14 +112,14 @@ namespace Dzmac.Core
                     throw new InvalidDataException("The update server returned a different release validator.");
                 }
                 if (!mayStore) SetCache(null);
-                return cached.Release.Version > installed ? cached.Release : null;
+                return new CheckResult(cached.Release, installed);
             }
 
             if (response.StatusCode == HttpStatusCode.NotFound)
             {
-                // No published release yet, or a placeholder repository: nothing to offer.
+                // GitHub also returns 404 for repositories the caller cannot access.
                 SetCache(null);
-                return null;
+                return default;
             }
 
             response.EnsureSuccessStatusCode();
@@ -124,7 +136,7 @@ namespace Dzmac.Core
                 SetCache(mayStore && response.StatusCode == HttpStatusCode.OK && (entityTag != null || modified.HasValue)
                     ? new CachedRelease(latestRelease, release, entityTag, modified)
                     : null);
-                return release.Version > installed ? release : null;
+                return new CheckResult(release, installed);
             }
             catch (InvalidOperationException ex)
             {

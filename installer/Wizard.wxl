@@ -21,14 +21,14 @@
   <UI Dialog="LicenseAgreementDlg" Control="BannerBitmap" Width="373" />
   <UI Dialog="ProgressDlg" Width="373" />
   <UI Dialog="ProgressDlg" Control="BannerBitmap" Width="373" />
-  <UI Dialog="WelcomeDlg" Control="Bitmap" X="0" Y="0" Width="373" Height="43" Text="OpenMacWizardHeader" />
+  <UI Dialog="WelcomeDlg" Control="Bitmap" X="0" Y="0" Width="373" Height="42" Text="OpenMacWizardHeader" />
   <UI Dialog="WelcomeDlg" Control="Title" X="12" Y="53" Width="346" Height="25" />
   <UI Dialog="WelcomeDlg" Control="Description" X="12" Y="73" Width="346" Height="75" />
   <UI Dialog="WelcomeDlg" Control="Back" X="188" Y="245" />
   <UI Dialog="WelcomeDlg" Control="Next" X="248" Y="245" />
   <UI Dialog="WelcomeDlg" Control="Cancel" X="308" Y="245" />
   <UI Dialog="ExitDialog" Width="373" />
-  <UI Dialog="ExitDialog" Control="Bitmap" X="0" Y="0" Width="373" Height="43" Text="OpenMacWizardHeader" />
+  <UI Dialog="ExitDialog" Control="Bitmap" X="0" Y="0" Width="373" Height="42" Text="OpenMacWizardHeader" />
   <UI Dialog="ExitDialog" Control="Title" X="12" Y="53" Width="346" Height="25" />
   <UI Dialog="ExitDialog" Control="Description" X="12" Y="73" Width="346" Height="75" />
   <UI Dialog="ExitDialog" Control="Back" X="188" Y="245" />

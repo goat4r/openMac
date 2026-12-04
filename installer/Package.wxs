@@ -10,11 +10,14 @@
            UpgradeCode="B451B145-62D9-4404-898E-61CAE1CECE34"
            Scope="perMachine">
     <MediaTemplate EmbedCab="yes" />
-    <MajorUpgrade DowngradeErrorMessage="A newer version of OpenMAC is already installed." />
+    <MajorUpgrade AllowSameVersionUpgrades="yes" Schedule="afterInstallInitialize"
+                  DowngradeErrorMessage="A newer version of OpenMAC is already installed." />
     <PropertyRef Id="WIX_IS_NETFRAMEWORK_481_OR_LATER_INSTALLED" />
     <Launch Condition="Installed OR WIX_IS_NETFRAMEWORK_481_OR_LATER_INSTALLED"
             Message="OpenMAC requires .NET Framework 4.8.1." />
     <Icon Id="OpenMacIcon" SourceFile="!(bindpath.Repository)\src\DZMAC\app.ico" />
+    <!-- Keep the Windows Installer product registration and surface the custom removal command in Installed Apps. -->
+    <Property Id="ARPSYSTEMCOMPONENT" Value="1" />
     <Property Id="ARPPRODUCTICON" Value="OpenMacIcon" />
     <Property Id="ARPNOREPAIR" Value="1" />
     <SetProperty Id="ARPREADME" Value="[INSTALLFOLDER]Read Me.txt" Before="RegisterProduct" Sequence="execute" Condition='NOT (REMOVE ~= "ALL")' />
@@ -40,7 +43,7 @@
     <SetProperty Id="ProgramsForCost" Action="CostSavedPrograms" Value="[OPENMAC_SAVED_PROGRAMS]" After="CostRequestedPrograms" Sequence="execute" Condition="OPENMAC_SAVED_PROGRAMS AND (Installed OR NOT OPENMAC_PROGRAMS)" />
     <SetProperty Id="ProgramsForCostWithSlash" Value="[ProgramsForCost]\" After="CostSavedPrograms" Sequence="execute" Condition="ProgramsForCost" />
     <SetProperty Id="OpenMacPersonalLinkArguments" Before="InstallInitialize" Sequence="execute" Condition="OpenMacPersonalShortcuts"
-                 Value='personal-links "[INSTALLFOLDER]OpenMAC.exe" "[ProductCode]" "[DesktopLinkOn][StartLinkOn][ProgramsLinkOn]" "[OpenMacDesktopDestination]OpenMAC.lnk" "[OpenMacStartDestination]OpenMAC.lnk" "[OpenMacProgramsDestination]OpenMAC" "[SystemFolder]msiexec.exe"' />
+                 Value='personal-links "[INSTALLFOLDER]OpenMAC.exe" "[ProductCode]" "[DesktopLinkOn][StartLinkOn][ProgramsLinkOn]" "[OpenMacDesktopDestination]OpenMAC.lnk" "[OpenMacStartDestination]OpenMAC.lnk" "[OpenMacProgramsDestination]OpenMAC"' />
     <CustomAction Id="SyncOpenMacPersonalShortcuts" BinaryRef="OpenMacAssociationCleanup" ExeCommand="[OpenMacPersonalLinkArguments]" Execute="commit" Impersonate="yes" Return="check" />
     <CustomAction Id="SyncOpenMacPersonalWithoutRollback" BinaryRef="OpenMacAssociationCleanup" ExeCommand="[OpenMacPersonalLinkArguments]" Execute="deferred" Impersonate="yes" Return="check" />
     <InstallExecuteSequence>
@@ -92,6 +95,24 @@
 
     <StandardDirectory Id="ProgramFilesFolder">
       <Directory Id="INSTALLFOLDER" Name="OpenMAC">
+        <Component Id="OpenMacInstalledAppsEntry">
+          <RegistryKey Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenMAC">
+            <RegistryValue Name="DisplayName" Value="[ProductName]" Type="string" KeyPath="yes" />
+            <RegistryValue Name="DisplayVersion" Value="[ProductVersion]" Type="string" />
+            <RegistryValue Name="Publisher" Value="[Manufacturer]" Type="string" />
+            <RegistryValue Name="DisplayIcon" Value="&quot;[INSTALLFOLDER]OpenMAC.exe&quot;,0" Type="string" />
+            <RegistryValue Name="InstallLocation" Value="[INSTALLFOLDER]" Type="string" />
+            <RegistryValue Name="EstimatedSize" Value="$(var.OpenMacSizeKiB)" Type="integer" />
+            <RegistryValue Name="Readme" Value="[INSTALLFOLDER]Read Me.txt" Type="string" />
+            <RegistryValue Name="HelpLink" Value="[ARPHELPLINK]" Type="string" />
+            <RegistryValue Name="URLInfoAbout" Value="[ARPURLINFOABOUT]" Type="string" />
+            <RegistryValue Name="URLUpdateInfo" Value="[ARPURLUPDATEINFO]" Type="string" />
+            <RegistryValue Name="UninstallString" Value="&quot;[OpenMacRemovalDirectory]OpenMAC.Remove.exe&quot; [ProductCode]" Type="string" />
+            <RegistryValue Name="QuietUninstallString" Value="&quot;[SystemFolder]msiexec.exe&quot; /x [ProductCode] /qn /norestart" Type="string" />
+            <RegistryValue Name="NoModify" Value="1" Type="integer" />
+            <RegistryValue Name="NoRepair" Value="1" Type="integer" />
+          </RegistryKey>
+        </Component>
         <Component Id="OpenMacApplication">
           <File Id="OpenMacExecutable" Source="$(var.OpenMacFiles)\OpenMAC.exe" KeyPath="yes" />
           <RegistryValue Root="HKLM" Key="Software\Classes\OpenMAC.Preset"
@@ -160,6 +181,16 @@
       </Directory>
     </StandardDirectory>
 
+    <!-- The system removal command always uses the protected machine location. -->
+    <StandardDirectory Id="CommonFilesFolder">
+      <Directory Id="OpenMacRemovalDirectory" Name="OpenMAC">
+        <Component Id="OpenMacRemovalLauncher">
+          <File Id="OpenMacRemovalLauncherFile" Source="$(var.OpenMacRemoveLauncher)" KeyPath="yes" />
+          <RemoveFolder Id="RemoveOpenMacRemovalDirectory" On="uninstall" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
     <!-- Store the selected literal paths in aliases. Only shared links use native MSI shortcut rows. -->
     <StandardDirectory Id="TARGETDIR">
       <Directory Id="OpenMacDesktopDestination" Name="OpenMAC.Desktop" />
@@ -188,7 +219,7 @@
           <Shortcut Id="OpenMacProgramsHelp" Name="Help" Description="Help" Target="[INSTALLFOLDER]help.html" WorkingDirectory="INSTALLFOLDER" />
           <Shortcut Id="OpenMacProgramsReadMe" Name="Read Me" Description="Read Me File" Target="[INSTALLFOLDER]Read Me.txt" WorkingDirectory="INSTALLFOLDER" />
           <Shortcut Id="OpenMacProgramsLicense" Name="License" Description="GNU General Public License" Target="[INSTALLFOLDER]LICENSE.txt" WorkingDirectory="INSTALLFOLDER" />
-          <Shortcut Id="OpenMacProgramsUninstall" Name="Uninstall OpenMAC" Description="Completely Remove OpenMAC From Your Computer" Target="[SystemFolder]msiexec.exe" Arguments="/x [ProductCode] /qf" />
+          <Shortcut Id="OpenMacProgramsUninstall" Name="Uninstall OpenMAC" Description="Completely Remove OpenMAC From Your Computer" Target="[OpenMacRemovalDirectory]OpenMAC.Remove.exe" Arguments="[ProductCode]" />
           <RegistryValue Root="HKCU" Key="Software\OpenMAC\Setup\perMachine"
                          Name="ProgramMenuShortcut" Value="1" Type="integer" KeyPath="yes" />
         </Component>
@@ -196,6 +227,8 @@
     </StandardDirectory>
 
     <Feature Id="Main" Title="OpenMAC">
+      <ComponentRef Id="OpenMacInstalledAppsEntry" />
+      <ComponentRef Id="OpenMacRemovalLauncher" />
       <ComponentRef Id="OpenMacApplication" />
       <ComponentRef Id="OpenMacConfiguration" />
       <ComponentRef Id="OpenMacLicense" />

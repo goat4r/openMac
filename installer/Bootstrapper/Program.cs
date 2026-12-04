@@ -3,14 +3,36 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
 using System.Text.RegularExpressions;
 
 namespace OpenMac.Setup
 {
     internal static class Program
     {
+        private const int AttachParentProcess = -1;
+        private const uint MessageBoxErrorIcon = 0x10;
+        private const string ElevatedWizardSwitch = "--openmac-elevated-wizard";
+
+        [DllImport("kernel32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool AttachConsole(int processId);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int MessageBox(IntPtr owner, string message, string caption, uint type);
+
+        [STAThread]
         private static int Main(string[] args)
         {
+            var elevatedWizard = args.Length == 4 && args[0] == ElevatedWizardSwitch;
+            // Explorer launches the wizard without a console. Command-line callers can keep
+            // their existing console, and redirected handles remain available to Console.
+            if (args.Length != 0 && !elevatedWizard)
+            {
+                AttachConsole(AttachParentProcess);
+            }
+
             if (args.Length == 1 && (args[0].Equals("/?", StringComparison.Ordinal) || args[0].Equals("/help", StringComparison.OrdinalIgnoreCase)))
             {
                 Console.WriteLine(@"OpenMAC Setup
@@ -28,8 +50,19 @@ Omit /path to use the normal OpenMAC installation directory.");
 
             try
             {
+                if (elevatedWizard)
+                {
+                    if (!IsAdministrator())
+                    {
+                        throw new UnauthorizedAccessException("The OpenMAC setup wizard requires administrator privileges.");
+                    }
+                    return RunInstaller(SetupOptions.Parse(Array.Empty<string>()), new[] { args[1], args[2], args[3] });
+                }
+
                 var options = SetupOptions.Parse(args);
-                return RunInstaller(options);
+                return options.Interactive && !IsAdministrator()
+                    ? RunElevatedWizard(options)
+                    : RunInstaller(options);
             }
             catch (System.ComponentModel.Win32Exception exception) when (exception.NativeErrorCode == 1223)
             {
@@ -39,12 +72,40 @@ Omit /path to use the normal OpenMAC installation directory.");
                 || exception is NotSupportedException || exception is UnauthorizedAccessException
                 || exception is InvalidOperationException || exception is System.ComponentModel.Win32Exception)
             {
-                Console.Error.WriteLine(exception.Message);
+                if (args.Length == 0 || elevatedWizard)
+                {
+                    MessageBox(IntPtr.Zero, exception.Message, "OpenMAC Setup", MessageBoxErrorIcon);
+                }
+                else
+                {
+                    Console.Error.WriteLine(exception.Message);
+                }
                 return 1;
             }
         }
 
-        private static int RunInstaller(SetupOptions options)
+        private static bool IsAdministrator()
+        {
+            using var identity = WindowsIdentity.GetCurrent();
+            return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+        }
+
+        private static int RunElevatedWizard(SetupOptions options)
+        {
+            // Setup can be authorized with another account. Keep the shortcut
+            // destinations from the person who launched the wizard.
+            var folders = Array.ConvertAll(options.GetShortcutFolders(), SetupOptions.QuoteShortcutPath);
+            using var process = Process.Start(new ProcessStartInfo(
+                Assembly.GetExecutingAssembly().Location, ElevatedWizardSwitch + " " + string.Join(" ", folders))
+            {
+                UseShellExecute = true,
+                Verb = "runas",
+            }) ?? throw new InvalidOperationException("The OpenMAC setup wizard could not start.");
+            process.WaitForExit();
+            return process.ExitCode;
+        }
+
+        private static int RunInstaller(SetupOptions options, string[]? shortcutFolders = null)
         {
             var tempDirectory = Path.Combine(Path.GetTempPath(), "OpenMAC.Setup." + Guid.NewGuid().ToString("N"));
             var package = Path.Combine(tempDirectory, "OpenMAC.msi");
@@ -59,6 +120,11 @@ Omit /path to use the normal OpenMAC installation directory.");
                 }
 
                 using var packageLock = new FileStream(package, FileMode.Open, FileAccess.Read, FileShare.Read);
+                if (options.Interactive)
+                {
+                    return WindowsInstallerUi.Install(package, options.BuildInstallerProperties(shortcutFolders));
+                }
+
                 using var process = Process.Start(new ProcessStartInfo(
                     Path.Combine(Environment.SystemDirectory, "msiexec.exe"), options.BuildInstallerArguments(package))
                 {
@@ -191,27 +257,40 @@ Omit /path to use the normal OpenMAC installation directory.");
             {
                 command += $" /qn /norestart ADDLOCAL={string.Join(",", Features)}";
             }
-            if (InstallPath is { } path)
-            {
-                command += $" INSTALLFOLDER={QuotePath(path)}";
-            }
-            command += BuildShortcutArgument("OPENMAC_DESKTOP", AllUsers
-                ? Environment.SpecialFolder.CommonDesktopDirectory : Environment.SpecialFolder.DesktopDirectory);
-            command += BuildShortcutArgument("OPENMAC_STARTMENU", AllUsers
-                ? Environment.SpecialFolder.CommonStartMenu : Environment.SpecialFolder.StartMenu);
-            command += BuildShortcutArgument("OPENMAC_PROGRAMS", AllUsers
-                ? Environment.SpecialFolder.CommonPrograms : Environment.SpecialFolder.Programs);
-            return command;
+            return command + " " + BuildInstallerProperties();
         }
 
-        private static string BuildShortcutArgument(string property, Environment.SpecialFolder folder)
+        internal string BuildInstallerProperties(string[]? shortcutFolders = null)
         {
-            var path = Environment.GetFolderPath(folder, Environment.SpecialFolderOption.DoNotVerify);
+            var properties = new List<string>();
+            if (InstallPath is { } path)
+            {
+                properties.Add($"INSTALLFOLDER={QuotePath(path)}");
+            }
+            var folders = shortcutFolders ?? GetShortcutFolders();
+            properties.Add($"OPENMAC_DESKTOP={QuoteShortcutPath(folders[0])}");
+            properties.Add($"OPENMAC_STARTMENU={QuoteShortcutPath(folders[1])}");
+            properties.Add($"OPENMAC_PROGRAMS={QuoteShortcutPath(folders[2])}");
+            return string.Join(" ", properties);
+        }
+
+        internal string[] GetShortcutFolders() => new[]
+        {
+            GetShortcutFolder(AllUsers ? Environment.SpecialFolder.CommonDesktopDirectory : Environment.SpecialFolder.DesktopDirectory),
+            GetShortcutFolder(AllUsers ? Environment.SpecialFolder.CommonStartMenu : Environment.SpecialFolder.StartMenu),
+            GetShortcutFolder(AllUsers ? Environment.SpecialFolder.CommonPrograms : Environment.SpecialFolder.Programs),
+        };
+
+        private static string GetShortcutFolder(Environment.SpecialFolder folder) =>
+            Environment.GetFolderPath(folder, Environment.SpecialFolderOption.DoNotVerify);
+
+        internal static string QuoteShortcutPath(string path)
+        {
             if (string.IsNullOrWhiteSpace(path) || path.IndexOf('"') >= 0)
             {
-                throw new InvalidOperationException($"Windows could not resolve the shortcut folder for {folder}.");
+                throw new InvalidOperationException("Windows could not resolve a shortcut folder for the selected scope.");
             }
-            return $" {property}={QuotePath(path)}";
+            return QuotePath(path);
         }
 
         private static string QuotePath(string path) => "\"" + Regex.Replace(path, @"(\\+)$", "$1$1") + "\"";

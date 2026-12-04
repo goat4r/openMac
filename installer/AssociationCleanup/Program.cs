@@ -26,10 +26,13 @@ namespace OpenMac.Setup
                     || identity.User.IsWellKnown(WellKnownSidType.LocalServiceSid)
                     || identity.User.IsWellKnown(WellKnownSidType.NetworkServiceSid))
                 {
-                    return args.FirstOrDefault() == "personal-links" ? 1 : 0;
+                    // Services have no installing user's shell folders. A full removal can
+                    // continue without personal link changes, just as for another user.
+                    return args.FirstOrDefault() == "personal-links" && (args.Length != 7 || args[3].Length != 0)
+                        ? 1 : 0;
                 }
 
-                if (args.Length == 8 && args[0] == "personal-links")
+                if (args.Length == 7 && args[0] == "personal-links")
                     return PersonalShortcuts.Run(args) ? 0 : 1;
                 if (args.Length != 1) return 0;
                 if (ClearOwnedAssociation(Registry.CurrentUser, args[0]))
