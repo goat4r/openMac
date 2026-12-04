@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Runtime.InteropServices;
+using System.Text;
 using Microsoft.Win32;
 
 namespace Dzmac.Core.Presets
@@ -14,6 +15,20 @@ namespace Dzmac.Core.Presets
         private const string DefaultIconKeyPath = @"Software\Classes\dzmac.TpfPreset\DefaultIcon";
         private const string ClassName = "dzmac.TpfPreset";
 
+        public static bool IsAssociatedWith(string executablePath)
+        {
+            const uint executable = 2; // ASSOCSTR_EXECUTABLE
+            uint length = 0;
+            if (AssocQueryString(0, executable, ".tpf", "open", null, ref length) != 1 || length == 0)
+            {
+                return false;
+            }
+
+            var path = new StringBuilder(checked((int)length));
+            return AssocQueryString(0, executable, ".tpf", "open", path, ref length) == 0
+                && string.Equals(path.ToString(), executablePath, StringComparison.OrdinalIgnoreCase);
+        }
+
         public static string BuildOpenCommand(string executablePath)
         {
             if (string.IsNullOrWhiteSpace(executablePath))
@@ -21,7 +36,7 @@ namespace Dzmac.Core.Presets
                 throw new ArgumentException("Executable path cannot be empty.", nameof(executablePath));
             }
 
-            return $"\"{executablePath}\" \"%1\"";
+            return $"\"{executablePath}\" -o \"%1\"";
         }
 
         public static void AssociateWithCurrentUser(string executablePath)
@@ -73,5 +88,9 @@ namespace Dzmac.Core.Presets
 
         [DllImport("shell32.dll")]
         private static extern void SHChangeNotify(uint wEventId, uint uFlags, IntPtr dwItem1, IntPtr dwItem2);
+
+        [DllImport("shlwapi.dll", EntryPoint = "AssocQueryStringW", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        private static extern int AssocQueryString(uint flags, uint type, string association, string verb,
+            StringBuilder? result, ref uint length);
     }
 }

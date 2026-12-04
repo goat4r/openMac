@@ -1,7 +1,10 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Sockets;
 using System.Text;
 
 namespace Dzmac.Core.Reporting
@@ -16,87 +19,99 @@ namespace Dzmac.Core.Reporting
             }
 
             var report = new StringBuilder();
-            report.AppendLine($"dzmac MAC Address Changer v{productVersion}");
-            report.AppendLine("===================================================");
+            report.AppendLine($"OpenMAC v{productVersion}");
+            report.AppendLine(new string('=', 51));
             report.AppendLine();
-            report.AppendLine($"Date: {generatedAt.ToString("dddd, MMMM d, yyyy  HH:mm:ss", CultureInfo.InvariantCulture)}");
+            report.AppendLine($"Date: {generatedAt.ToString("dddd, MMMM dd, yyyy  HH:mm:ss", CultureInfo.CurrentCulture)}");
             report.AppendLine();
             report.AppendLine("Text Report");
             report.AppendLine("===========");
             report.AppendLine();
 
-            for (var index = 0; index < entries.Count; index++)
+            int index = 0;
+            foreach (var entry in entries.OrderBy(item => item?.DriverOrder ?? int.MaxValue))
             {
-                var entry = entries[index];
                 if (entry is null)
                 {
                     continue;
                 }
-                report.AppendLine($"Interface #{index + 1}");
+
+                report.AppendLine($"Interface #{++index}");
                 report.AppendLine("=============");
-                AppendField(report, "Connection Name", entry.Name ?? "N/A");
-                AppendField(report, "Device Name", entry.Device ?? "N/A");
-                AppendField(report, "Device Manufacturer", entry.DeviceManufacturer ?? "N/A");
-                AppendField(report, "Hardware ID", entry.HardwareId ?? "N/A");
-                AppendField(report, "Configuration ID", entry.ConfigId ?? "N/A");
-                AppendField(report, "Active MAC Address", entry.ActiveMac ?? "N/A");
-                AppendField(report, "Active MAC Address Vendor", entry.ActiveVendor ?? "N/A");
-                AppendField(report, "Link Speed", entry.Speed?.ToLowerInvariant() ?? "N/A");
-                AppendField(report, "Link Status", FormatLinkStatus(entry));
-                AppendField(report, "TCP/IPv4", (entry.IPv4Status == "Enabled").ToString());
-                AppendField(report, "TCP/IPv6", (entry.IPv6Status == "Enabled").ToString());
-                AppendField(report, "DHCPv4 Enabled", entry.IsDhcpEnabled.ToString());
-                AppendIpv4AddressFields(report, entry.Ipv4Addresses);
-                AppendMultiValueField(report, "IPv4 Default Gateway", entry.Ipv4Gateways, includeMetricPlaceholder: true);
-                AppendMultiValueField(report, "IPv4 DNS Server", entry.Ipv4DnsServers, includeMetricPlaceholder: false);
-                AppendField(report, "DHCPv6 Enabled", bool.FalseString);
+                AppendField(report, "Connection Name", entry.Name);
+                AppendField(report, "Device Name", entry.Device);
+                AppendField(report, "Device Manufacturer", entry.DeviceManufacturer);
+                AppendField(report, "Hardware ID", entry.HardwareId);
+                var configId = Guid.TryParse(entry.ConfigId, out var id) ? id.ToString("B").ToUpperInvariant() : entry.ConfigId;
+                AppendField(report, "Configuration ID", configId);
+                AppendField(report, "Active MAC Address", entry.ActiveMac);
+                AppendField(report, "Active MAC Address Vendor", entry.ActiveVendor);
+                AppendField(report, "Link Speed", TrafficDisplay.FormatBitRate(entry.Speed));
+                AppendField(report, "Link Status", entry.LinkStatus);
+                AppendField(report, "TCP/IPv4", entry.Ipv4Enabled.ToString());
+                AppendField(report, "TCP/IPv6", entry.Ipv6Enabled.ToString());
+
+                if (entry.Ipv4Enabled)
+                {
+                    AppendField(report, "DHCPv4 Enabled", entry.Dhcpv4Enabled.ToString());
+                    foreach (var address in entry.Ipv4Addresses)
+                    {
+                        AppendField(report, "IPv4 Address", $"{address.Address} ({address.SubnetMask})");
+                    }
+                    AppendRoutesAndDns(report, "IPv4", entry.Ipv4Gateways, entry.Ipv4DnsServers);
+                }
+
+                if (entry.Ipv6Enabled)
+                {
+                    AppendField(report, "DHCPv6 Enabled", entry.Dhcpv6Enabled.ToString());
+                    foreach (var address in entry.Ipv6Addresses)
+                    {
+                        AppendField(report, "IPv6 Address", $"{FormatIpv6Address(address.Address)}/{address.PrefixLength}");
+                    }
+                    AppendRoutesAndDns(report, "IPv6", entry.Ipv6Gateways, entry.Ipv6DnsServers);
+                }
                 report.AppendLine();
             }
 
             return report.ToString();
         }
 
-        private static void AppendIpv4AddressFields(StringBuilder report, IReadOnlyList<NetworkReportIpv4Address> addresses)
+        internal static void WriteFile(string path, string report)
         {
-            if (addresses is null || addresses.Count == 0)
-            {
-                return;
-            }
+            // VB6 Print # uses the Windows ANSI code page without a byte order mark.
+            File.WriteAllBytes(path, Encoding.Default.GetBytes(report + Environment.NewLine));
+        }
 
-            foreach (var address in addresses)
+        private static void AppendRoutesAndDns(StringBuilder report, string family,
+            IReadOnlyList<(string Address, int? Metric)> gateways, IReadOnlyList<string> dnsServers)
+        {
+            foreach (var gateway in gateways)
             {
-                var subnetMask = string.IsNullOrWhiteSpace(address.SubnetMask) ? "0.0.0.0" : address.SubnetMask;
-                AppendField(report, "IPv4 Address", $"{address.Address} ({subnetMask})");
+                var address = family == "IPv6" ? gateway.Address.ToUpperInvariant() : gateway.Address;
+                var value = gateway.Metric.HasValue ? $"{address} ({gateway.Metric})" : address;
+                AppendField(report, $"{family} Default Gateway", value);
+            }
+            foreach (var server in dnsServers)
+            {
+                AppendField(report, $"{family} DNS Server", server);
             }
         }
 
-        private static void AppendMultiValueField(StringBuilder report, string label, IReadOnlyList<string> values, bool includeMetricPlaceholder)
+        internal static string FormatIpv6Address(string text)
         {
-            if (values is null || values.Count == 0)
-            {
-                return;
-            }
-
-            foreach (var value in values.Where(v => !string.IsNullOrWhiteSpace(v)))
-            {
-                var formattedValue = includeMetricPlaceholder ? $"{value} (0)" : value;
-                AppendField(report, label, formattedValue);
-            }
+            if (!IPAddress.TryParse(text, out var address) || address.AddressFamily != AddressFamily.InterNetworkV6)
+                return text;
+            var bytes = address.GetAddressBytes();
+            var groups = new string[8];
+            for (var i = 0; i < groups.Length; i++)
+                groups[i] = ((bytes[2 * i] << 8) | bytes[2 * i + 1]).ToString("X4", CultureInfo.InvariantCulture);
+            var expanded = string.Join(":", groups);
+            return address.ScopeId != 0 ? expanded + "%" + address.ScopeId.ToString(CultureInfo.InvariantCulture) : expanded;
         }
 
-        private static void AppendField(StringBuilder report, string label, string value)
+        private static void AppendField(StringBuilder report, string label, string? value)
         {
-            var safeValue = string.IsNullOrWhiteSpace(value) ? "N/A" : value;
-            report.AppendLine($"{label,-40}{safeValue}");
-        }
-
-        private static string FormatLinkStatus(NetworkReportEntry entry)
-        {
-            var connectionState = entry.Enabled ? "Up" : "Down";
-            var operationalState = entry.Enabled && !string.Equals(entry.Speed, "0 bps", StringComparison.OrdinalIgnoreCase)
-                ? "Operational"
-                : "Non Operational";
-            return $"{connectionState}, {operationalState}";
+            report.Append(label.PadRight(40, '.')).AppendLine(value);
         }
     }
 }

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -79,7 +79,9 @@ namespace Dzmac.Core
         /// <summary>
         ///     Gets the vendor of the network adapter from registry.
         /// </summary>
-        public string? ActiveVendor => GetActiveVendor();
+        internal Vendor? ActiveVendorRecord => ActiveMacAddress is { } address
+            ? LookupVendor(address, allowWildcard: true)
+            : OriginalVendorRecord;
 
         /// <summary>
         ///     Checks if there is a registry MAC address defined to override vendor-provided address
@@ -103,6 +105,8 @@ namespace Dzmac.Core
         {
             get
             {
+                if (_networkInterface is KernelDebugNetworkInterface missing)
+                    return missing.Manufacturer;
                 EnsureWmiObjects();
                 if (_adapter is null)
                 {
@@ -151,6 +155,8 @@ namespace Dzmac.Core
         {
             get
             {
+                if (IsInventoryOnly)
+                    return false;
                 try
                 {
                     return _networkInterface.GetIPProperties().GetIPv4Properties().IsDhcpEnabled;
@@ -166,11 +172,33 @@ namespace Dzmac.Core
         public bool IsIPv4Enabled { get; }
         public bool IsIPv6Enabled { get; }
         public bool IsPhysicalAdapter { get; }
+        internal NetworkInterface TrafficInterface => _networkInterface;
+        internal KernelDebugNetworkInterface? InventoryInterface => _networkInterface as KernelDebugNetworkInterface;
+        private bool IsInventoryOnly => InventoryInterface is not null;
+        internal bool CanConfigure => _networkInterface.OperationalStatus != OperationalStatus.NotPresent;
+        internal bool HasPhysicalAddress => !IsInventoryOnly || _networkInterface.GetPhysicalAddress().GetAddressBytes().Length == 6;
 
         /// <summary>
         ///     Gets the current operational state of the network connection.
         /// </summary>
-        public string LinkStatus => _networkInterface.OperationalStatus.ToString();
+        internal uint? AdministrativeStatus { get; set; }
+        public string LinkStatus
+        {
+            get
+            {
+                try
+                {
+                    return TrafficCounters.ReadLinkStatus(_networkInterface);
+                }
+                catch (NetworkInformationException)
+                {
+                    // A disabled or disappearing adapter can be absent from the legacy IP helper table.
+                }
+                var status = _networkInterface.OperationalStatus;
+                var up = AdministrativeStatus == 1 || (AdministrativeStatus is null && status == OperationalStatus.Up);
+                return $"{(up ? "Up" : "Down")}, {(status == OperationalStatus.Up ? "Operational" : "Non Operational")}";
+            }
+        }
 
         /// <summary>
         ///     Gets the name of the network adapter.
@@ -185,7 +213,7 @@ namespace Dzmac.Core
         /// <summary>
         ///     Gets the vendor of the network adapter.
         /// </summary>
-        public string? OriginalVendor { get; }
+        internal Vendor? OriginalVendorRecord { get; }
 
         /// <summary>
         ///     Gets the speed of the network interface.
@@ -201,13 +229,40 @@ namespace Dzmac.Core
             IsPhysicalAdapter = isPhysicalAdapter;
             Name = _networkInterface.Name;
 
+            if (networkInterface is KernelDebugNetworkInterface missing)
+            {
+                _wmiResolved = true;
+                _registryResolved = true;
+                _hardwareId = missing.Instance;
+                _enabled = missing.AdministrativeStatus == 1;
+                IsIPv4Enabled = ReadProtocolBinding("Tcpip") ?? false;
+                IsIPv6Enabled = ReadProtocolBinding("Tcpip6") ?? false;
+                OriginalMacAddress = TryGetPhysicalMacAddressOrUnknown();
+                OriginalVendorRecord = HasPhysicalAddress ? LookupVendor(OriginalMacAddress) : null;
+                return;
+            }
             var props = _networkInterface.GetIPProperties();
             var ads = props.UnicastAddresses;
-            IsIPv4Enabled = ads.Any(a => a.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork);
-            IsIPv6Enabled = ads.Any(a => a.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6);
+            IsIPv4Enabled = ReadProtocolBinding("Tcpip") ?? ads.Any(a => a.Address.AddressFamily == AddressFamily.InterNetwork);
+            IsIPv6Enabled = ReadProtocolBinding("Tcpip6") ?? ads.Any(a => a.Address.AddressFamily == AddressFamily.InterNetworkV6);
             OriginalMacAddress = GetOriginalMacAddress();
-            OriginalVendor = GetOriginalVendor();
+            OriginalVendorRecord = LookupVendor(OriginalMacAddress);
             ActiveMacAddress = GetActiveMac();
+        }
+
+        private bool? ReadProtocolBinding(string service)
+        {
+            if (!Guid.TryParse(ConfigId, out var guid))
+                return null;
+            try
+            {
+                using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Services\{service}\Linkage");
+                return (key?.GetValue("Bind") as string[])?.Contains($@"\Device\{guid:B}", StringComparer.OrdinalIgnoreCase);
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException || ex is System.Security.SecurityException || ex is System.IO.IOException)
+            {
+                return null;
+            }
         }
 
         public NetworkAdapter(ManagementObject? adapterObject, ManagementObject? adapterConfig, NetworkInterface networkInterface, VendorList? vendorManager = null, bool isPhysicalAdapter = false, AdapterWmiClient? wmiClient = null, AdapterRegistryClient? registryClient = null)
@@ -403,7 +458,10 @@ namespace Dzmac.Core
 
             var parameters = _adapterConfig.GetMethodParameters("SetGateways");
             parameters["DefaultIPGateway"] = gateways;
-            parameters["GatewayCostMetric"] = metrics;
+            if (metrics.Any(m => m > 0))
+            {
+                parameters["GatewayCostMetric"] = metrics.Select(m => m > 0 ? m : 1).ToArray();
+            }
             return TryInvokeAdapterConfigMethodAndCheckSuccess("SetGateways", parameters, out _);
         }
 
@@ -457,6 +515,8 @@ namespace Dzmac.Core
 
         public IReadOnlyList<AdapterIpv4Address> GetIpv4Addresses()
         {
+            if (IsInventoryOnly)
+                return Array.Empty<AdapterIpv4Address>();
             var addresses = new List<AdapterIpv4Address>();
             try
             {
@@ -482,6 +542,8 @@ namespace Dzmac.Core
 
         public IReadOnlyList<AdapterIpv6Address> GetIpv6Addresses()
         {
+            if (IsInventoryOnly)
+                return Array.Empty<AdapterIpv6Address>();
             var addresses = new List<AdapterIpv6Address>();
             try
             {
@@ -530,6 +592,19 @@ namespace Dzmac.Core
             {
                 Diagnostics.Warning($"adapter_{action}_skipped", "Adapter WMI object is unavailable.", ("adapter", Name));
                 return false;
+            }
+
+            if (!enable)
+            {
+                // Disable like TMAC (global scope) so Enable-NetAdapter, Device Manager and TMAC -en can undo it.
+                // Win32_NetworkAdapter.Enable below clears both scopes, so enabling stays on WMI.
+                if (DeviceStateChanger.TryDisableGlobal(GetHardwareId(), out var setupError))
+                {
+                    Diagnostics.Info("adapter_disable_succeeded", ("adapter", Name), ("method", "SetupDiChangeState"));
+                    return true;
+                }
+
+                Diagnostics.Warning("adapter_disable_setupapi_failed", "SetupDiChangeState failed; using WMI.", ("adapter", Name), ("error", setupError));
             }
 
             var method = enable ? "Enable" : "Disable";
@@ -609,6 +684,8 @@ namespace Dzmac.Core
         public void EnsureNetworkAddressRegistryParameter()
         {
             var registryKey = GetRegistryKey();
+            if (string.IsNullOrWhiteSpace(registryKey))
+                throw new DzmacException("Could not locate the adapter's registry key.");
             _registryClient.EnsureNetworkAddressParameter(registryKey);
         }
 
@@ -770,7 +847,8 @@ namespace Dzmac.Core
                 }
 
                 address = _registryClient.ReadValue(registryKey, RegistryMacOverrideValueName);
-                if (address is null)
+                // An empty NetworkAddress is no override: Windows and TMAC both use the hardware address.
+                if (address is null || string.IsNullOrWhiteSpace(address.ToString()))
                 {
                     return null;
                 }
@@ -784,25 +862,14 @@ namespace Dzmac.Core
             return new MacAddress(macString);
         }
 
-        private string? GetActiveVendor()
+        internal Vendor? LookupVendor(MacAddress address, bool allowWildcard = false)
         {
-            if (ActiveMacAddress is null)
-            {
-                return OriginalVendor;
-            }
-
             if (_manager is null)
             {
                 return null;
             }
 
-            var vendor = _manager.FindByMac(ActiveMacAddress, true);
-            if (vendor is null)
-            {
-                return UnknownVendorIdentifier;
-            }
-
-            return vendor.Value.VendorName;
+            return _manager.FindAdapterDisplayVendor(address, allowWildcard) ?? new Vendor(string.Empty, UnknownVendorIdentifier);
         }
 
         private bool GetEnabled()
@@ -880,28 +947,6 @@ namespace Dzmac.Core
             }
 
             return new MacAddress(MacAddress.MacToString(physicalAddressBytes));
-        }
-
-        private string? GetOriginalVendor()
-        {
-            if (OriginalMacAddress is null)
-            {
-                return null;
-            }
-
-            if (_manager is null)
-            {
-                return null;
-            }
-
-            var vendor = _manager.FindByMac(OriginalMacAddress);
-
-            if (vendor is null)
-            {
-                return UnknownVendorIdentifier;
-            }
-
-            return vendor?.VendorName;
         }
 
         /// <summary>
@@ -1078,6 +1123,8 @@ namespace Dzmac.Core
 
         private IReadOnlyList<string> GetGateways(AddressFamily family)
         {
+            if (IsInventoryOnly)
+                return Array.Empty<string>();
             var gateways = new List<string>();
             try
             {
@@ -1104,6 +1151,8 @@ namespace Dzmac.Core
 
         private IReadOnlyList<string> GetDnsServers(AddressFamily family)
         {
+            if (IsInventoryOnly)
+                return Array.Empty<string>();
             var dnsServers = new List<string>();
             try
             {
@@ -1205,6 +1254,101 @@ namespace Dzmac.Core
             return true;
         }
 
+        public bool ClearRegistryMacOverride(bool rememberOriginalIfUnchanged = false)
+        {
+            var registryKey = GetRegistryKey();
+            if (string.IsNullOrWhiteSpace(registryKey)
+                || !_registryClient.TryValidateAdapterDescription(registryKey, _networkInterface.Description))
+            {
+                return false;
+            }
+
+            if (rememberOriginalIfUnchanged
+                && _registryClient.ReadValue(registryKey, RegistryMacOverrideValueName) is null
+                && _registryClient.ReadValue(registryKey, TmacOriginalMacValueName) is null
+                && GetLiveLinkAddress() is { } original && !original.Equals(UnknownMacAddress))
+            {
+                _registryClient.SetStringValue(registryKey, TmacOriginalMacValueName, original.ToString(MacAddress.MacDelimiter.Dash));
+            }
+
+            _registryClient.DeleteValue(registryKey, RegistryMacOverrideValueName);
+            return true;
+        }
+
+        /// <summary>
+        ///     Records the connection's current address as the dashed original-address record when none exists.
+        ///     TMAC does this for each listed connection whenever a command names a connection, even if the command
+        ///     then fails. An existing record is kept, even when it differs from the live address.
+        /// </summary>
+        public bool RecordOriginalAddressIfAbsent() => RecordOriginalAddressIfAbsent(GetLiveLinkAddress());
+
+        internal bool RecordOriginalAddressIfAbsent(MacAddress? liveAddress)
+        {
+            var registryKey = GetRegistryKey();
+            if (string.IsNullOrWhiteSpace(registryKey) || liveAddress is null || liveAddress.Equals(UnknownMacAddress)
+                || !_registryClient.TryValidateAdapterDescription(registryKey, _networkInterface.Description)
+                || !string.IsNullOrEmpty(_registryClient.ReadValue(registryKey, TmacOriginalMacValueName)?.ToString()))
+            {
+                // TMAC also replaces an empty record.
+                return false;
+            }
+
+            _registryClient.SetStringValue(registryKey, TmacOriginalMacValueName, liveAddress.ToString(MacAddress.MacDelimiter.Dash));
+            return true;
+        }
+
+        /// <summary>
+        ///     Stores or removes the persistent override without restarting the connection. Like TMAC's persistent
+        ///     command-line options, Windows applies it when the connection next restarts (for example with -re).
+        ///     The original-address record is kept.
+        /// </summary>
+        public void StoreRegistryMacOverride(MacAddress? mac)
+        {
+            var registryKey = GetRegistryKey();
+            if (string.IsNullOrWhiteSpace(registryKey) || !_registryClient.TryValidateAdapterDescription(registryKey, _networkInterface.Description))
+            {
+                throw new DzmacException("Adapter not found in registry");
+            }
+
+            if (mac is null)
+            {
+                _registryClient.DeleteValue(registryKey, RegistryMacOverrideValueName);
+                return;
+            }
+
+            var targetMac = mac.ToString();
+            if (!MacAddress.IsValidMac(targetMac))
+            {
+                throw new DzmacException(targetMac + " is not a valid mac address");
+            }
+
+            _registryClient.EnsureNetworkAddressParameter(registryKey);
+            _ = RecordOriginalAddressIfAbsent();
+            _registryClient.SetStringValue(registryKey, RegistryMacOverrideValueName, targetMac);
+        }
+
+        /// <summary>
+        ///     -ro: removes the override and the record, restarts the connection, then records the restored address,
+        ///     matching TMAC.
+        /// </summary>
+        public bool TryRestoreOriginalRecord()
+        {
+            if (!TrySetRegistryMac(null))
+            {
+                return false;
+            }
+
+            var wait = Stopwatch.StartNew();
+            MacAddress? live;
+            while ((live = GetLiveLinkAddress()) is null && wait.ElapsedMilliseconds < 15000)
+            {
+                System.Threading.Thread.Sleep(250);
+            }
+
+            _ = RecordOriginalAddressIfAbsent(live);
+            return true;
+        }
+
         private void ApplyRegistryMacValues(string registryKey, string targetMac, bool persistOriginalRecord)
         {
             if (targetMac.Length == 0)
@@ -1214,13 +1358,17 @@ namespace Dzmac.Core
                 return;
             }
 
+            // TMAC stores this record in dashed form and keeps it for non-persistent changes,
+            // recording the live hardware address when no override or record exists yet.
             if (persistOriginalRecord)
             {
-                _registryClient.SetStringValue(registryKey, TmacOriginalMacValueName, OriginalMacAddress.ToString());
+                _registryClient.SetStringValue(registryKey, TmacOriginalMacValueName, OriginalMacAddress.ToString(MacAddress.MacDelimiter.Dash));
             }
-            else
+            else if (_registryClient.ReadValue(registryKey, RegistryMacOverrideValueName) is null
+                && _registryClient.ReadValue(registryKey, TmacOriginalMacValueName) is null
+                && GetLiveLinkAddress() is { } original && !original.Equals(UnknownMacAddress))
             {
-                _registryClient.DeleteValue(registryKey, TmacOriginalMacValueName);
+                _registryClient.SetStringValue(registryKey, TmacOriginalMacValueName, original.ToString(MacAddress.MacDelimiter.Dash));
             }
 
             _registryClient.SetStringValue(registryKey, RegistryMacOverrideValueName, targetMac);

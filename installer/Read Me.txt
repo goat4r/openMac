@@ -1,0 +1,22 @@
+OpenMAC for Windows
+
+OpenMAC is a Windows network adapter utility based on DZMAC by DeltaZulu.
+It requires .NET Framework 4.8.1.
+
+Open OpenMAC.exe and select a connection to see its adapter details, traffic
+and address settings. The Help menu includes Help Topics and Command Line
+Parameters Help. You can also open help.html directly in your browser or read
+the standalone command line reference in CLIHelp.txt.
+
+OpenMAC.Setup.exe opens the setup wizard. Select an installation directory,
+choose which shortcuts to create, and select All Users or Current User Only.
+When you enable the Program Menu Group Icon, the OpenMAC group includes Help,
+Read Me, License and Uninstall OpenMAC.
+
+The bundled oui.db supplies offline vendor names and addresses. This database
+comes from Technitium MAC Address Changer 6.0.7 (https://technitium.com/tmac/).
+
+Setup supplies Default.tpf for new installations. Removing OpenMAC removes
+its untouched factory copy and preserves existing or edited presets.
+
+The OpenMAC code license is in LICENSE.txt.

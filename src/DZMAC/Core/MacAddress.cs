@@ -188,6 +188,11 @@ namespace Dzmac.Core
             return new MacAddress($"{firstOctet:X2}{_macAddress.Substring(2)}");
         }
 
+        /// <summary>
+        ///     Replaces the first octet with 0x02, as TMAC's "02" random options do.
+        /// </summary>
+        public MacAddress WithFirstOctet02() => new MacAddress("02" + _macAddress.Substring(2));
+
         /// <inheritdoc/>
         public override string ToString() => ToString(MacDelimiter.None);
 

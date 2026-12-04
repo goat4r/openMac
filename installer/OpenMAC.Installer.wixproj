@@ -1,0 +1,78 @@
+<Project Sdk="WixToolset.Sdk/6.0.2">
+  <PropertyGroup>
+    <!-- GitHub owner/name for support, about, update and issues links. Build-Setup.ps1 -GitHubRepository sets it. -->
+    <OpenMacGitHubRepository Condition="'$(OpenMacGitHubRepository)' == ''">goat4r/openMac</OpenMacGitHubRepository>
+    <DefineConstants>$(DefineConstants);AppSource=$(OpenMacAppDirectory);OpenMacGitHubRepository=$(OpenMacGitHubRepository)</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\src\DZMAC\DZMAC.csproj" Condition="'$(OpenMacAppDirectory)' == ''" />
+    <ProjectReference Include="AssociationCleanup\OpenMacAssociationCleanup.csproj" />
+    <PackageReference Include="WixToolset.Netfx.wixext" Version="6.0.2" />
+    <PackageReference Include="WixToolset.UI.wixext" Version="6.0.2" />
+    <BindPath Include="$(MSBuildProjectDirectory)\.." BindName="Repository" />
+  </ItemGroup>
+  <UsingTask TaskName="MeasureOpenMacPayload" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Sources ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <AppDirectory ParameterType="System.String" Required="true" />
+      <Repository ParameterType="System.String" Required="true" />
+      <HelpPage ParameterType="System.String" Required="true" />
+      <Kilobytes ParameterType="System.Int64" Output="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        long bytes = 0;
+        foreach (var file in Sources)
+        {
+            var source = file.ItemSpec;
+            var path = source.Replace("$" + "(var.OpenMacFiles)", AppDirectory)
+                             .Replace("$" + "(var.OpenMacHelpPage)", HelpPage)
+                             .Replace("!(bindpath.Repository)", Repository);
+            bytes += new FileInfo(path).Length;
+        }
+        Kilobytes = (bytes + 1023) / 1024;
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <UsingTask TaskName="WriteOpenMacHelpPage" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Source ParameterType="System.String" Required="true" />
+      <Destination ParameterType="System.String" Required="true" />
+      <GitHubRepository ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Text" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        // help.html links to the default repository; substitute the requested one byte-for-byte.
+        var latin1 = Encoding.GetEncoding(28591);
+        var page = latin1.GetString(File.ReadAllBytes(Source))
+            .Replace("https://github.com/goat4r/openMac", "https://github.com/" + GitHubRepository);
+        Directory.CreateDirectory(Path.GetDirectoryName(Destination));
+        File.WriteAllBytes(Destination, latin1.GetBytes(page));
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <Target Name="SetOpenMacInstallSize" BeforeTargets="CoreCompile" DependsOnTargets="ResolveReferences">
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(OpenMacGitHubRepository)', '^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$')) OR $([System.Text.RegularExpressions.Regex]::IsMatch('$(OpenMacGitHubRepository)', '/\.\.?$'))"
+           Text="OpenMacGitHubRepository must be a GitHub owner/name such as goat4r/openMac." />
+    <PropertyGroup>
+      <_AppFilesDirectory>$(OpenMacAppDirectory)</_AppFilesDirectory>
+      <_AppFilesDirectory Condition="'$(_AppFilesDirectory)' == ''">@(_WixReferencedProjectOutputs->WithMetadataValue('Filename','OpenMAC')->'%(RootDir)%(Directory)')</_AppFilesDirectory>
+      <_OpenMacHelpPage>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)','$(IntermediateOutputPath)','help.html'))</_OpenMacHelpPage>
+    </PropertyGroup>
+    <WriteOpenMacHelpPage Source="$(MSBuildProjectDirectory)\help.html" Destination="$(_OpenMacHelpPage)" GitHubRepository="$(OpenMacGitHubRepository)" />
+    <XmlPeek XmlInputPath="$(MSBuildProjectDirectory)\Package.wxs" Query="//*[local-name()='File']/@Source">
+      <Output TaskParameter="Result" ItemName="_OpenMacPayloadSources" />
+    </XmlPeek>
+    <MeasureOpenMacPayload Sources="@(_OpenMacPayloadSources)" AppDirectory="$(_AppFilesDirectory)" Repository="$(MSBuildProjectDirectory)\.." HelpPage="$(_OpenMacHelpPage)">
+      <Output TaskParameter="Kilobytes" PropertyName="_OpenMacSizeKiB" />
+    </MeasureOpenMacPayload>
+    <PropertyGroup>
+      <_OpenMacHeader>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)','$(IntermediateOutputPath)','OpenMacWizardHeader.bmp'))</_OpenMacHeader>
+      <DefineConstants>$(DefineConstants);OpenMacSizeKiB=$(_OpenMacSizeKiB);OpenMacHeader=$(_OpenMacHeader);OpenMacHelpPage=$(_OpenMacHelpPage)</DefineConstants>
+    </PropertyGroup>
+    <Exec Command="powershell.exe -NoProfile -NonInteractive -File &quot;$(MSBuildProjectDirectory)\Build-WizardHeader.ps1&quot; -Application &quot;$(_AppFilesDirectory)\OpenMAC.exe&quot; -Output &quot;$(_OpenMacHeader)&quot;" />
+  </Target>
+</Project>

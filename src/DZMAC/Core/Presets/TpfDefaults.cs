@@ -4,16 +4,7 @@ namespace Dzmac.Core.Presets
 {
     internal static class TpfDefaults
     {
-        public static TpfFile CreateDefaultFile()
-        {
-            var file = new TpfFile
-            {
-                SelectedPresetIndex = 1
-            };
-
-            file.Presets.AddRange(CreateDefaultPresets());
-            return file;
-        }
+        public static TpfFile CreateDefaultFile() => TpfSerializer.CreateNativeFile(CreateDefaultPresets());
 
         public static List<TpfPreset> CreateDefaultPresets() => new List<TpfPreset>
             {

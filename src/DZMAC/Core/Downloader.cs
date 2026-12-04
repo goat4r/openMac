@@ -1,6 +1,8 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
@@ -15,13 +17,8 @@ namespace Dzmac.Core
         private const string DefaultOuiAddress = "https://standards-oui.ieee.org/oui/oui.txt";
         private static readonly HttpClient HttpClient = new HttpClient();
 
-        public static async Task<List<Vendor>> GetAllAsync(CancellationToken cancellationToken)
-        {
-            var responseText = await DownloadAsync(cancellationToken).ConfigureAwait(false);
-            return Parse(responseText);
-        }
-
-        private static async Task<string> DownloadAsync(CancellationToken cancellationToken)
+        public static async Task<(List<Vendor>? Records, DateTimeOffset? LastModified)> GetAllAsync(
+            CancellationToken cancellationToken, DateTimeOffset? lastModified, HttpClient? client = null)
         {
             var ouiAddress = ConfigReader.Current.GetString(AppSettingKeys.OuiEndpoint);
             if (string.IsNullOrWhiteSpace(ouiAddress))
@@ -38,8 +35,12 @@ namespace Dzmac.Core
             }
 
             var timeoutSeconds = Math.Max(1, ConfigReader.Current.GetInt(AppSettingKeys.OuiDownloadTimeoutSeconds));
-
             var retryCount = Math.Max(1, ConfigReader.Current.GetInt(AppSettingKeys.OuiDownloadRetryCount));
+            var isIeee = ouiUri.Equals(new Uri(DefaultOuiAddress));
+            var checkIntegrity = !string.IsNullOrWhiteSpace(ConfigReader.Current.GetString(AppSettingKeys.OuiIntegrityManifestEndpoint));
+            // The native file has no source URL. Scope its timestamp to the built-in IEEE feed.
+            var validator = isIeee && !checkIntegrity ? lastModified : null;
+            client ??= HttpClient;
 
             for (var attempt = 1; attempt <= retryCount; attempt++)
             {
@@ -51,14 +52,29 @@ namespace Dzmac.Core
 
                     Diagnostics.Info("oui_download_attempt", ("attempt", attempt), ("endpoint", ouiAddress));
                     using var request = new HttpRequestMessage(HttpMethod.Get, ouiUri);
-                    using var response = await HttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, requestToken).ConfigureAwait(false);
+                    request.Headers.IfModifiedSince = validator;
+                    using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, requestToken).ConfigureAwait(false);
+                    if (response.StatusCode == HttpStatusCode.NotModified && validator.HasValue)
+                    {
+                        return (null, null);
+                    }
+
                     response.EnsureSuccessStatusCode();
+                    if (isIeee && !string.Equals(response.Content.Headers.ContentType?.MediaType, "text/plain", StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new DzmacException("The IEEE vendor list response was not plain text.");
+                    }
 
                     var payloadBytes = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
-                    var payload = Encoding.UTF8.GetString(payloadBytes);
                     await VerifyPayloadIntegrityAsync(payloadBytes, requestToken).ConfigureAwait(false);
-                    Diagnostics.Info("oui_download_completed", ("attempt", attempt), ("bytes", payload.Length));
-                    return payload;
+                    var records = Parse(Encoding.UTF8.GetString(payloadBytes));
+                    if (records.Count == 0)
+                    {
+                        throw new DzmacException("The vendor list contained no recognizable records.");
+                    }
+
+                    Diagnostics.Info("oui_download_completed", ("attempt", attempt), ("bytes", payloadBytes.Length));
+                    return (records, isIeee ? response.Content.Headers.LastModified : null);
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
@@ -163,15 +179,17 @@ namespace Dzmac.Core
             return builder.ToString().ToUpperInvariant();
         }
 
-        private static List<Vendor> Parse(string oui)
+        internal static List<Vendor> Parse(string oui)
         {
             Diagnostics.Info("oui_parse_start", ("contentLength", oui.Length));
             var vendors = new List<Vendor>();
             const RegexOptions options = RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant;
-            var pattern = new Regex(@"^(\w{6})\s+\(base 16\)\t+(.+)$", options);
+            var pattern = new Regex(@"^([0-9a-f]{6})[ \t]+\(base 16\)[ \t]+([^\r\n]+)((?:\r?\n[ \t]+[^\r\n]*)*)", options);
             foreach (Match item in pattern.Matches(oui))
             {
-                vendors.Add(new Vendor(item.Groups[1].Value, item.Groups[2].Value));
+                var address = string.Join(", ", item.Groups[3].Value.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                    .Select(line => line.Trim()).Where(line => line.Length != 0));
+                vendors.Add(new Vendor(item.Groups[1].Value, item.Groups[2].Value.Trim(), VendorList.NormalizePostalAddress(address)));
             }
 
             Diagnostics.Info("oui_parse_completed", ("vendorCount", vendors.Count));

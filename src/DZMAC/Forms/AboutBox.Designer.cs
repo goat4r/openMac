@@ -88,7 +88,7 @@ namespace Dzmac.Forms
             this.ProductNameLabel.Name = "ProductNameLabel";
             this.ProductNameLabel.Size = new System.Drawing.Size(66, 18);
             this.ProductNameLabel.TabIndex = 1;
-            this.ProductNameLabel.Text = "dzmac";
+            this.ProductNameLabel.Text = "OpenMAC";
             // 
             // VersionLabel
             // 
@@ -129,7 +129,7 @@ namespace Dzmac.Forms
             this.ProjectLinkLabel.Size = new System.Drawing.Size(201, 13);
             this.ProjectLinkLabel.TabIndex = 5;
             this.ProjectLinkLabel.TabStop = true;
-            this.ProjectLinkLabel.Text = "https://github.com/DeltaZulu-OU/dzmac";
+            this.ProjectLinkLabel.Text = "https://github.com/goat4r/openMac";
             this.ProjectLinkLabel.LinkClicked += new System.Windows.Forms.LinkLabelLinkClickedEventHandler(this.ProjectLinkLabel_LinkClicked);
             // 
             // CloseButton

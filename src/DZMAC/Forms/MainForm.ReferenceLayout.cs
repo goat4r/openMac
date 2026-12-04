@@ -1,0 +1,244 @@
+using System;
+using System.Runtime.InteropServices;
+using System.Drawing;
+using System.Windows.Forms;
+using BrightIdeasSoftware;
+using BrightIdeasSoftware.Rendering;
+
+namespace Dzmac.Forms
+{
+    internal partial class MainForm
+    {
+        private static readonly Color ReferencePanelColor = Color.FromArgb(240, 240, 240);
+        private static readonly Color TrafficReadoutBackground = Color.FromArgb(248, 248, 248);
+        private static readonly Color TrafficReceiveTextColor = Color.FromArgb(192, 0, 0);
+        private static readonly Color TrafficSendPlotColor = Color.FromArgb(10, 128, 10);
+        private static readonly Color TrafficBaselineColor = Color.FromArgb(100, 100, 100);
+
+        private void ConfigureReferencePalette()
+        {
+            if (SystemInformation.HighContrast)
+            {
+                return;
+            }
+
+            ApplyReferenceColors(this);
+            ApplyReferenceFont(OriginalMacLabel!, bold: true);
+            ApplyReferenceFont(ActiveMacLabel!, bold: true);
+            ApplyReferenceFont(OriginalMacValueTextbox!, bold: false);
+            ApplyReferenceFont(OriginalMacVendorTextbox!, bold: false);
+            ApplyReferenceFont(ActiveMacValueTextbox!, bold: false);
+            ApplyReferenceFont(ActiveMacVendorTextbox!, bold: false);
+            Toolbar!.BackColor = Color.FromArgb(242, 245, 250);
+            foreach (ToolStripItem entry in Toolbar.Items)
+            {
+                entry.ForeColor = Color.Black;
+            }
+
+            _presetPropertyListView!.SizeChanged += (_, _) => SizePresetPropertyColumns();
+            SizePresetPropertyColumns();
+        }
+
+        private void ApplyReferenceColors(Control control)
+        {
+            if (control is ReferenceAdapterList adapterList)
+            {
+                adapterList.UseClassicAppearance(ReferencePanelColor);
+                return;
+            }
+
+            if (control == _performanceGraphPanel)
+            {
+                control.BackColor = Color.White;
+            }
+            else if (control is TextBox { ReadOnly: true } && control.Parent == ConnectionDetailsGroup)
+            {
+                control.BackColor = ReferencePanelColor;
+                control.ForeColor = Color.Black;
+            }
+            else if (control.Parent == PerformancePanel)
+            {
+                control.BackColor = TrafficReadoutBackground;
+                control.ForeColor = control == _performanceReceivedLabel || control == _performanceReceivedSpeedLabel
+                    ? TrafficReceiveTextColor : Color.Green;
+            }
+            else
+            {
+                control.BackColor = control is ListView || control is TextBoxBase || control is ComboBox || control == macTextBox
+                    ? Color.White
+                    : ReferencePanelColor;
+                control.ForeColor = Color.Black;
+            }
+
+            if (control is TabControl || control is ComboBox)
+            {
+                UseClassicWindowTheme(control);
+            }
+            if (control is ListView list)
+            {
+                IpListViewLayout.ApplyReferenceStyle(list, ReferencePanelColor);
+            }
+            if (control is ComboBox combo)
+            {
+                combo.FlatStyle = FlatStyle.Flat;
+            }
+            if (control is ButtonBase button)
+            {
+                button.UseVisualStyleBackColor = false;
+            }
+            if (control is TabControl tabs)
+            {
+                tabs.DrawMode = TabDrawMode.OwnerDrawFixed;
+                tabs.DrawItem += (_, args) =>
+                {
+                    var selected = args.Index == tabs.SelectedIndex;
+                    using var background = new SolidBrush(selected ? ReferencePanelColor : Color.FromArgb(232, 232, 232));
+                    args.Graphics.FillRectangle(background, args.Bounds);
+                    ControlPaint.DrawBorder(args.Graphics, args.Bounds, Color.Gray, ButtonBorderStyle.Solid);
+                    TextRenderer.DrawText(args.Graphics, tabs.TabPages[args.Index].Text, tabs.Font, args.Bounds, Color.Black,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+                };
+            }
+            if (control is TabPage page)
+            {
+                page.UseVisualStyleBackColor = false;
+            }
+            foreach (Control child in control.Controls)
+            {
+                ApplyReferenceColors(child);
+            }
+        }
+
+        private void SizePresetPropertyColumns()
+        {
+            var width = Math.Max(0, _presetPropertyListView!.ClientSize.Width - SystemInformation.VerticalScrollBarWidth);
+            var propertyWidth = Math.Min(180, width * 2 / 5);
+            PresetPropertyColumnHeader!.Width = propertyWidth;
+            PresetValueColumnHeader!.Width = width - propertyWidth;
+        }
+
+        internal static void UseClassicWindowTheme(Control control)
+        {
+            control.HandleCreated += (_, _) => _ = SetWindowTheme(control.Handle, string.Empty, string.Empty);
+            if (control.IsHandleCreated)
+                _ = SetWindowTheme(control.Handle, string.Empty, string.Empty);
+        }
+
+        // GDI+ substitutes Microsoft Sans Serif for the raster face stored in the VB6 form.
+        internal static void ApplyReferenceFont(Control control, bool bold = false)
+        {
+            var font = IntPtr.Zero;
+            void SetFont()
+            {
+                if (!control.IsHandleCreated)
+                    return;
+                var height = -(int)Math.Round(8.25 * control.DeviceDpi / 72.0);
+                var replacement = CreateFontW(height, 0, 0, 0, bold ? 700 : 400, 0, 0, 0, 1, 0, 0, 0, 0, "MS Sans Serif");
+                if (replacement == IntPtr.Zero)
+                    return;
+                SendMessageW(control.Handle, 0x0030 /* WM_SETFONT */, replacement, new IntPtr(1));
+                if (font != IntPtr.Zero)
+                    DeleteObject(font);
+                font = replacement;
+            }
+            control.HandleCreated += (_, _) => SetFont();
+            control.DpiChangedAfterParent += (_, _) => SetFont();
+            control.HandleDestroyed += (_, _) =>
+            {
+                if (font != IntPtr.Zero)
+                {
+                    DeleteObject(font);
+                    font = IntPtr.Zero;
+                }
+            };
+            SetFont();
+        }
+
+        [DllImport("gdi32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        private static extern IntPtr CreateFontW(int height, int width, int escapement, int orientation, int weight,
+            uint italic, uint underline, uint strikeOut, uint charSet, uint precision, uint clip, uint quality, uint family, string name);
+
+        [DllImport("gdi32.dll", ExactSpelling = true)]
+        private static extern bool DeleteObject(IntPtr handle);
+
+        [DllImport("user32.dll", ExactSpelling = true)]
+        private static extern IntPtr SendMessageW(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("uxtheme.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        private static extern int SetWindowTheme(IntPtr window, string application, string classList);
+    }
+
+    internal sealed class ReferenceAdapterList : DataListView
+    {
+        private static readonly Color AlternateColor = Color.FromArgb(248, 248, 248);
+        private static readonly Color GridLineColor = Color.FromArgb(232, 232, 232);
+        private bool _classicAppearance;
+
+        public void UseClassicAppearance(Color headerColor)
+        {
+            _classicAppearance = true;
+            OwnerDraw = true;
+            BackColor = Color.White;
+            ForeColor = Color.Black;
+            GridLines = false;
+            RowHeight = Math.Max(17, Font.Height + 3);
+            HeaderUsesThemes = false;
+            HeaderMaximumHeight = Math.Max(17, Font.Height + 2);
+            var headers = new HeaderFormatStyle();
+            headers.SetForeColor(Color.Black);
+            headers.SetBackColor(headerColor);
+            HeaderFormatStyle = headers;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && _classicAppearance)
+            {
+                HeaderFormatStyle?.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+
+        protected override void OnDrawSubItem(DrawListViewSubItemEventArgs args)
+        {
+            if (!_classicAppearance)
+            {
+                base.OnDrawSubItem(args);
+                return;
+            }
+
+            var area = args.Bounds;
+            area.Width = Math.Min(area.Width, args.Header.Width);
+            if (area.Width <= 0 || area.Height <= 0)
+            {
+                return;
+            }
+
+            var selected = args.Item.Selected;
+            var background = selected ? SystemColors.Highlight : args.ItemIndex % 2 == 0 ? Color.White : AlternateColor;
+            using var fill = new SolidBrush(background);
+            args.Graphics.FillRectangle(fill, area);
+            if (!selected)
+            {
+                using var gridLine = new Pen(GridLineColor);
+                args.Graphics.DrawLine(gridLine, area.Left, area.Bottom - 1, area.Right - 1, area.Bottom - 1);
+                args.Graphics.DrawLine(gridLine, area.Right - 1, area.Top, area.Right - 1, area.Bottom - 1);
+            }
+
+            var textArea = Rectangle.Inflate(area, -3, 0);
+            if (args.ColumnIndex == 0)
+            {
+                var checkSize = Math.Min(area.Height - 2, Font.Height);
+                var check = new Rectangle(area.Left + 2, area.Top + (area.Height - checkSize) / 2, checkSize, checkSize);
+                ControlPaint.DrawCheckBox(args.Graphics, check, args.Item.Checked ? ButtonState.Checked : ButtonState.Normal);
+                textArea.X += checkSize + 1;
+                textArea.Width -= checkSize + 1;
+            }
+
+            var alignment = args.Header.TextAlign == HorizontalAlignment.Left ? TextFormatFlags.Left : TextFormatFlags.HorizontalCenter;
+            TextRenderer.DrawText(args.Graphics, args.SubItem.Text, Font, textArea,
+                selected ? SystemColors.HighlightText : Color.Black,
+                alignment | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+        }
+    }
+}

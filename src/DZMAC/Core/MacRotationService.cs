@@ -173,6 +173,11 @@ namespace Dzmac.Core
             var liveMac = adapter.GetLiveLinkAddress();
             if (liveMac is not null && liveMac.Equals(target))
             {
+                if (!persistOriginalRecord)
+                {
+                    adapter.ClearRegistryMacOverride();
+                }
+
                 return new MacApplyResult(true, "OK", MacApplyResultCode.Ok);
             }
 

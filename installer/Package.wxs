@@ -1,0 +1,225 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <?if "$(var.AppSource)" != "" ?>
+  <?define OpenMacFiles = "$(var.AppSource)" ?>
+  <?else?>
+  <?define OpenMacFiles = "$(var.DZMAC.TargetDir)" ?>
+  <?endif?>
+  <Package Name="OpenMAC" Manufacturer="OpenMAC"
+           Version="!(bind.FileVersion.OpenMacExecutable)"
+           UpgradeCode="B451B145-62D9-4404-898E-61CAE1CECE34"
+           Scope="perMachine">
+    <MediaTemplate EmbedCab="yes" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of OpenMAC is already installed." />
+    <PropertyRef Id="WIX_IS_NETFRAMEWORK_481_OR_LATER_INSTALLED" />
+    <Launch Condition="Installed OR WIX_IS_NETFRAMEWORK_481_OR_LATER_INSTALLED"
+            Message="OpenMAC requires .NET Framework 4.8.1." />
+    <Icon Id="OpenMacIcon" SourceFile="!(bindpath.Repository)\src\DZMAC\app.ico" />
+    <Property Id="ARPPRODUCTICON" Value="OpenMacIcon" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+    <SetProperty Id="ARPREADME" Value="[INSTALLFOLDER]Read Me.txt" Before="RegisterProduct" Sequence="execute" Condition='NOT (REMOVE ~= "ALL")' />
+    <!-- TMAC v6.0.7 registers HelpLink, URLInfoAbout and URLUpdateInfo. OpenMAC fills the same three slots from its GitHub repository. -->
+    <Property Id="ARPHELPLINK" Value="https://github.com/$(var.OpenMacGitHubRepository)" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/$(var.OpenMacGitHubRepository)" />
+    <Property Id="ARPURLUPDATEINFO" Value="https://github.com/$(var.OpenMacGitHubRepository)/releases" />
+    <Binary Id="OpenMacWizardHeader" SourceFile="$(var.OpenMacHeader)" />
+    <Binary Id="OpenMacSupportScript" SourceFile="SupportLinks.js" />
+    <Binary Id="OpenMacAssociationCleanup" SourceFile="$(var.OpenMacAssociationCleanup.TargetPath)" />
+    <CustomAction Id="ClearRemovedOpenMacAssociation" BinaryRef="OpenMacAssociationCleanup" ExeCommand="&quot;[INSTALLFOLDER]OpenMAC.exe&quot;"
+                  Execute="commit" Impersonate="yes" Return="ignore" />
+    <CustomAction Id="SeedOpenMacDefaultPreset" BinaryRef="OpenMacAssociationCleanup" ExeCommand="seed-create &quot;[INSTALLFOLDER]Default.tpf&quot;" Execute="commit" Impersonate="no" Return="ignore" />
+    <CustomAction Id="RemoveOwnedOpenMacSeed" BinaryRef="OpenMacAssociationCleanup" ExeCommand="seed-remove &quot;[INSTALLFOLDER]Default.tpf&quot;" Execute="commit" Impersonate="no" Return="ignore" />
+    <!-- Windows Installer remaps known-folder shortcuts to common shell folders in per-machine products. -->
+    <SetProperty Id="OpenMacPersonalShortcuts" Value="1" Before="InstallValidate" Sequence="execute"
+                 Condition="NOT (OpenMacDesktopDestination ~= DesktopFolder AND OpenMacStartDestination ~= StartMenuFolder AND OpenMacProgramsDestination ~= ProgramMenuFolder)" />
+    <SetProperty Id="DesktopLinkOn" Value="D" Before="InstallValidate" Sequence="execute" Condition="&amp;DesktopLink = 3 OR (&amp;DesktopLink = -1 AND !DesktopLink = 3)" />
+    <SetProperty Id="StartLinkOn" Value="S" Before="InstallValidate" Sequence="execute" Condition="&amp;StartLink = 3 OR (&amp;StartLink = -1 AND !StartLink = 3)" />
+    <SetProperty Id="ProgramsLinkOn" Value="P" Before="InstallValidate" Sequence="execute" Condition="&amp;ProgramsLink = 3 OR (&amp;ProgramsLink = -1 AND !ProgramsLink = 3)" />
+    <!-- Shell arguments may omit the final separator. The common Programs path from Windows includes it. -->
+    <SetProperty Id="ProgramsForCost" Action="CostRequestedPrograms" Value="[OPENMAC_PROGRAMS]" After="FileCost" Sequence="execute" Condition="OPENMAC_PROGRAMS AND NOT Installed" />
+    <SetProperty Id="ProgramsForCost" Action="CostSavedPrograms" Value="[OPENMAC_SAVED_PROGRAMS]" After="CostRequestedPrograms" Sequence="execute" Condition="OPENMAC_SAVED_PROGRAMS AND (Installed OR NOT OPENMAC_PROGRAMS)" />
+    <SetProperty Id="ProgramsForCostWithSlash" Value="[ProgramsForCost]\" After="CostSavedPrograms" Sequence="execute" Condition="ProgramsForCost" />
+    <SetProperty Id="OpenMacPersonalLinkArguments" Before="InstallInitialize" Sequence="execute" Condition="OpenMacPersonalShortcuts"
+                 Value='personal-links "[INSTALLFOLDER]OpenMAC.exe" "[ProductCode]" "[DesktopLinkOn][StartLinkOn][ProgramsLinkOn]" "[OpenMacDesktopDestination]OpenMAC.lnk" "[OpenMacStartDestination]OpenMAC.lnk" "[OpenMacProgramsDestination]OpenMAC" "[SystemFolder]msiexec.exe"' />
+    <CustomAction Id="SyncOpenMacPersonalShortcuts" BinaryRef="OpenMacAssociationCleanup" ExeCommand="[OpenMacPersonalLinkArguments]" Execute="commit" Impersonate="yes" Return="check" />
+    <CustomAction Id="SyncOpenMacPersonalWithoutRollback" BinaryRef="OpenMacAssociationCleanup" ExeCommand="[OpenMacPersonalLinkArguments]" Execute="deferred" Impersonate="yes" Return="check" />
+    <InstallExecuteSequence>
+      <CreateShortcuts Condition="NOT OpenMacPersonalShortcuts" />
+      <RemoveShortcuts Condition="NOT OpenMacPersonalShortcuts" />
+      <Custom Action="SyncOpenMacPersonalShortcuts" Before="InstallFinalize" Condition="OpenMacPersonalShortcuts AND NOT (RollbackDisabled OR DISABLEROLLBACK)" />
+      <Custom Action="SyncOpenMacPersonalWithoutRollback" Before="InstallFinalize" Condition="OpenMacPersonalShortcuts AND (RollbackDisabled OR DISABLEROLLBACK)" />
+      <Custom Action="SeedOpenMacDefaultPreset" Before="InstallFinalize" Condition='NOT Installed AND &amp;Main = 3 AND NOT (REMOVE ~= "ALL") AND NOT UPGRADINGPRODUCTCODE AND NOT PATCH AND NOT REINSTALL' />
+      <Custom Action="RemoveOwnedOpenMacSeed" Before="InstallFinalize" Condition='Installed AND REMOVE ~= "ALL" AND NOT UPGRADINGPRODUCTCODE AND NOT PATCH AND NOT REINSTALL' />
+      <Custom Action="ClearRemovedOpenMacAssociation" Before="InstallFinalize"
+              Condition='Installed AND REMOVE ~= "ALL" AND NOT UPGRADINGPRODUCTCODE AND NOT PATCH AND NOT REINSTALL' />
+    </InstallExecuteSequence>
+    <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize" Sequence="execute" />
+    <WixVariable Id="WixUILicenseRtf" Value="LicenseNotice.rtf" />
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <UIRef Id="OpenMacShortcutOptions" />
+    <UIRef Id="OpenMacRemovalUI" />
+
+    <Property Id="OPENMAC_DESKTOP" Secure="yes" />
+    <Property Id="OPENMAC_STARTMENU" Secure="yes" />
+    <Property Id="OPENMAC_PROGRAMS" Secure="yes" />
+    <Property Id="OPENMAC_SAVED_DESKTOP" Secure="yes">
+      <RegistrySearch Id="SavedDesktop" Root="HKLM" Key="Software\OpenMAC\Setup\perMachine" Name="DesktopPath" Type="raw" />
+    </Property>
+    <Property Id="OPENMAC_SAVED_STARTMENU" Secure="yes">
+      <RegistrySearch Id="SavedStartMenu" Root="HKLM" Key="Software\OpenMAC\Setup\perMachine" Name="StartMenuPath" Type="raw" />
+    </Property>
+    <Property Id="OPENMAC_SAVED_PROGRAMS" Secure="yes">
+      <RegistrySearch Id="SavedPrograms" Root="HKLM" Key="Software\OpenMAC\Setup\perMachine" Name="ProgramsPath" Type="raw" />
+    </Property>
+    <SetDirectory Id="OpenMacDesktopDestination" Action="DefaultOpenMacDesktop" Value="[DesktopFolder]"
+                  Condition="NOT OPENMAC_SAVED_DESKTOP AND (Installed OR NOT OPENMAC_DESKTOP)" Sequence="execute" />
+    <SetDirectory Id="OpenMacStartDestination" Action="DefaultOpenMacStartMenu" Value="[StartMenuFolder]"
+                  Condition="NOT OPENMAC_SAVED_STARTMENU AND (Installed OR NOT OPENMAC_STARTMENU)" Sequence="execute" />
+    <SetDirectory Id="OpenMacProgramsDestination" Action="DefaultOpenMacPrograms" Value="[ProgramMenuFolder]"
+                  Condition="NOT OPENMAC_SAVED_PROGRAMS AND (Installed OR NOT OPENMAC_PROGRAMS)" Sequence="execute" />
+    <SetDirectory Id="OpenMacDesktopDestination" Action="SetOpenMacDesktop" Value="[OPENMAC_DESKTOP]"
+                  Condition="OPENMAC_DESKTOP AND NOT Installed" Sequence="execute" />
+    <SetDirectory Id="OpenMacStartDestination" Action="SetOpenMacStartMenu" Value="[OPENMAC_STARTMENU]"
+                  Condition="OPENMAC_STARTMENU AND NOT Installed" Sequence="execute" />
+    <SetDirectory Id="OpenMacProgramsDestination" Action="SetOpenMacPrograms" Value="[OPENMAC_PROGRAMS]"
+                  Condition="OPENMAC_PROGRAMS AND NOT Installed" Sequence="execute" />
+    <SetDirectory Id="OpenMacDesktopDestination" Action="RestoreOpenMacDesktop" Value="[OPENMAC_SAVED_DESKTOP]"
+                  Condition="OPENMAC_SAVED_DESKTOP AND (Installed OR NOT OPENMAC_DESKTOP)" Sequence="execute" />
+    <SetDirectory Id="OpenMacStartDestination" Action="RestoreOpenMacStartMenu" Value="[OPENMAC_SAVED_STARTMENU]"
+                  Condition="OPENMAC_SAVED_STARTMENU AND (Installed OR NOT OPENMAC_STARTMENU)" Sequence="execute" />
+    <SetDirectory Id="OpenMacProgramsDestination" Action="RestoreOpenMacPrograms" Value="[OPENMAC_SAVED_PROGRAMS]"
+                  Condition="OPENMAC_SAVED_PROGRAMS AND (Installed OR NOT OPENMAC_PROGRAMS)" Sequence="execute" />
+
+    <StandardDirectory Id="ProgramFilesFolder">
+      <Directory Id="INSTALLFOLDER" Name="OpenMAC">
+        <Component Id="OpenMacApplication">
+          <File Id="OpenMacExecutable" Source="$(var.OpenMacFiles)\OpenMAC.exe" KeyPath="yes" />
+          <RegistryValue Root="HKLM" Key="Software\Classes\OpenMAC.Preset"
+                         Value="OpenMAC Preset" Type="string" />
+          <RegistryValue Root="HKLM" Key="Software\Classes\OpenMAC.Preset\DefaultIcon"
+                         Value="[#OpenMacExecutable],0" Type="string" />
+          <RegistryValue Root="HKLM" Key="Software\Classes\OpenMAC.Preset\shell\open\command"
+                         Value="&quot;[#OpenMacExecutable]&quot; -o &quot;%1&quot;" Type="string" />
+          <RegistryValue Root="HKLM" Key="Software\Classes\.tpf\OpenWithProgids"
+                         Name="OpenMAC.Preset" Value="" Type="string" />
+        </Component>
+        <Component Id="OpenMacConfiguration">
+          <File Id="OpenMacConfig" Source="$(var.OpenMacFiles)\OpenMAC.exe.config" />
+        </Component>
+        <Component Id="OpenMacShortcutLocations">
+          <RegistryValue Root="HKLM" Key="Software\OpenMAC\Setup\perMachine"
+                         Name="DesktopPath" Value="[OpenMacDesktopDestination]" Type="string" KeyPath="yes" />
+          <RegistryValue Root="HKLM" Key="Software\OpenMAC\Setup\perMachine"
+                         Name="StartMenuPath" Value="[OpenMacStartDestination]" Type="string" />
+          <RegistryValue Root="HKLM" Key="Software\OpenMAC\Setup\perMachine"
+                         Name="ProgramsPath" Value="[OpenMacProgramsDestination]" Type="string" />
+        </Component>
+        <!-- Only a shared Programs installation owns removal of the common group.
+             Maintenance and upgrade can use the absolute paths saved by older packages. -->
+        <Component Id="SharedProgramGroupCleanup"
+                   Condition="NOT ProgramsForCost OR ProgramsForCost ~= ProgramMenuFolder OR ProgramsForCostWithSlash ~= ProgramMenuFolder">
+          <RemoveFolder Id="RemoveOpenMacProgramGroup" Directory="OpenMacProgramGroup" On="uninstall" />
+          <RegistryValue Root="HKLM" Key="Software\OpenMAC\Setup\perMachine"
+                         Name="SharedProgramGroupPath" Value="[OpenMacProgramGroup]" Type="string" KeyPath="yes" />
+        </Component>
+        <Component Id="OpenMacLicense">
+          <File Id="LicenseText" Source="!(bindpath.Repository)\LICENSE" Name="LICENSE.txt" />
+        </Component>
+        <Component Id="OpenMacHelp">
+          <File Id="HelpFile" Source="$(var.OpenMacHelpPage)" Name="help.html" />
+        </Component>
+        <!-- TMAC's help stylesheet, logo and page images, installed beside help.html as TMAC does. -->
+        <Component Id="OpenMacHelpStylesheet">
+          <File Id="HelpStylesheetFile" Source="!(bindpath.Repository)\installer\Help\index.css" KeyPath="yes" />
+        </Component>
+        <Component Id="OpenMacHelpLogo">
+          <File Id="HelpLogoFile" Source="!(bindpath.Repository)\installer\Help\logo.gif" KeyPath="yes" />
+        </Component>
+        <Component Id="OpenMacHelpPageBackground">
+          <File Id="HelpPageBackgroundFile" Source="!(bindpath.Repository)\installer\Help\normal_back_blue_w800.jpg" KeyPath="yes" />
+        </Component>
+        <Component Id="OpenMacHelpFooterBackground">
+          <File Id="HelpFooterBackgroundFile" Source="!(bindpath.Repository)\installer\Help\normal_footer_back_h30.jpg" KeyPath="yes" />
+        </Component>
+        <Component Id="OpenMacHelpLogoBackground">
+          <File Id="HelpLogoBackgroundFile" Source="!(bindpath.Repository)\installer\Help\normal_logo_back.jpg" KeyPath="yes" />
+        </Component>
+        <Component Id="OpenMacCommandLineHelp">
+          <File Id="CommandLineHelpFile" Source="$(var.OpenMacFiles)\CLIHelp.txt" />
+        </Component>
+        <Component Id="OpenMacReadMe">
+          <File Id="ReadMeFile" Source="$(var.OpenMacFiles)\Read Me.txt" />
+        </Component>
+        <!-- Administrative images and rollback-disabled installs use the ordinary file component. With rollback enabled the commit action creates and identifies the seed. -->
+        <Component Id="OpenMacDefaultPreset" NeverOverwrite="yes" Permanent="yes" Condition='ACTION = "ADMIN" OR RollbackDisabled OR DISABLEROLLBACK'>
+          <File Id="FactoryPresetFile" Source="!(bindpath.Repository)\assets\Default.tpf" KeyPath="yes" />
+        </Component>
+        <Component Id="OpenMacVendorDatabase">
+          <File Id="VendorDatabaseFile" Source="$(var.OpenMacFiles)\oui.db" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <!-- Store the selected literal paths in aliases. Only shared links use native MSI shortcut rows. -->
+    <StandardDirectory Id="TARGETDIR">
+      <Directory Id="OpenMacDesktopDestination" Name="OpenMAC.Desktop" />
+      <Directory Id="OpenMacStartDestination" Name="OpenMAC.Start" />
+      <Directory Id="OpenMacProgramsDestination" Name="OpenMAC.Programs" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="DesktopFolder">
+      <Component Id="DesktopShortcut">
+        <Shortcut Id="OpenMacDesktop" Name="OpenMAC" Description="OpenMAC" Target="[INSTALLFOLDER]OpenMAC.exe" WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU" Key="Software\OpenMAC\Setup\perMachine"
+                       Name="DesktopShortcut" Value="1" Type="integer" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+    <StandardDirectory Id="StartMenuFolder">
+      <Component Id="StartMenuShortcut">
+        <Shortcut Id="OpenMacStartMenu" Name="OpenMAC" Description="OpenMAC" Target="[INSTALLFOLDER]OpenMAC.exe" WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU" Key="Software\OpenMAC\Setup\perMachine"
+                       Name="StartMenuShortcut" Value="1" Type="integer" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="OpenMacProgramGroup" Name="OpenMAC">
+        <Component Id="ProgramMenuShortcut">
+          <Shortcut Id="OpenMacPrograms" Name="OpenMAC" Description="OpenMAC" Target="[INSTALLFOLDER]OpenMAC.exe" WorkingDirectory="INSTALLFOLDER" />
+          <Shortcut Id="OpenMacProgramsHelp" Name="Help" Description="Help" Target="[INSTALLFOLDER]help.html" WorkingDirectory="INSTALLFOLDER" />
+          <Shortcut Id="OpenMacProgramsReadMe" Name="Read Me" Description="Read Me File" Target="[INSTALLFOLDER]Read Me.txt" WorkingDirectory="INSTALLFOLDER" />
+          <Shortcut Id="OpenMacProgramsLicense" Name="License" Description="GNU General Public License" Target="[INSTALLFOLDER]LICENSE.txt" WorkingDirectory="INSTALLFOLDER" />
+          <Shortcut Id="OpenMacProgramsUninstall" Name="Uninstall OpenMAC" Description="Completely Remove OpenMAC From Your Computer" Target="[SystemFolder]msiexec.exe" Arguments="/x [ProductCode] /qf" />
+          <RegistryValue Root="HKCU" Key="Software\OpenMAC\Setup\perMachine"
+                         Name="ProgramMenuShortcut" Value="1" Type="integer" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="OpenMAC">
+      <ComponentRef Id="OpenMacApplication" />
+      <ComponentRef Id="OpenMacConfiguration" />
+      <ComponentRef Id="OpenMacLicense" />
+      <ComponentRef Id="OpenMacHelp" />
+      <ComponentRef Id="OpenMacHelpStylesheet" />
+      <ComponentRef Id="OpenMacHelpLogo" />
+      <ComponentRef Id="OpenMacHelpPageBackground" />
+      <ComponentRef Id="OpenMacHelpFooterBackground" />
+      <ComponentRef Id="OpenMacHelpLogoBackground" />
+      <ComponentRef Id="OpenMacCommandLineHelp" />
+      <ComponentRef Id="OpenMacReadMe" />
+      <ComponentRef Id="OpenMacVendorDatabase" />
+      <ComponentRef Id="OpenMacDefaultPreset" />
+      <ComponentRef Id="OpenMacShortcutLocations" />
+    </Feature>
+    <Feature Id="DesktopLink" Title="Desktop shortcut" Level="2">
+      <ComponentRef Id="DesktopShortcut" />
+    </Feature>
+    <Feature Id="StartLink" Title="Start menu shortcut" Level="2">
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+    <Feature Id="ProgramsLink" Title="Program group shortcut" Level="1">
+      <ComponentRef Id="ProgramMenuShortcut" />
+      <ComponentRef Id="SharedProgramGroupCleanup" />
+    </Feature>
+  </Package>
+</Wix>

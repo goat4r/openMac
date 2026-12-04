@@ -1,0 +1,110 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Fragment>
+    <Property Id="OpenMacDesktopIcon" Value="1" />
+    <Property Id="OpenMacStartIcon" Value="1" />
+    <Property Id="OpenMacProgramsIcon" Value="1" />
+    <Property Id="OpenMacIconScope" Value="All" />
+
+    <!-- Direct MSI launches read the current user's redirected shell folders.
+         The setup EXE captures these paths before an elevation credential prompt. -->
+    <Property Id="OPENMAC_USER_DESKTOP">
+      <RegistrySearch Id="CurrentDesktop" Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders" Name="Desktop" Type="raw" />
+    </Property>
+    <Property Id="OPENMAC_USER_STARTMENU">
+      <RegistrySearch Id="CurrentStartMenu" Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders" Name="Start Menu" Type="raw" />
+    </Property>
+    <Property Id="OPENMAC_USER_PROGRAMS">
+      <RegistrySearch Id="CurrentPrograms" Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders" Name="Programs" Type="raw" />
+    </Property>
+    <SetProperty Id="OPENMAC_USER_DESKTOP" Value="[OPENMAC_DESKTOP]" After="AppSearch" Sequence="ui" Condition="OPENMAC_DESKTOP" />
+    <SetProperty Id="OPENMAC_USER_STARTMENU" Value="[OPENMAC_STARTMENU]" After="AppSearch" Sequence="ui" Condition="OPENMAC_STARTMENU" />
+    <SetProperty Id="OPENMAC_USER_PROGRAMS" Value="[OPENMAC_PROGRAMS]" After="AppSearch" Sequence="ui" Condition="OPENMAC_PROGRAMS" />
+
+    <Property Id="OpenMacCompletionTitle" Value="Setup Complete" />
+    <Property Id="OpenMacCompletionText" Value="Click Finish to close." />
+    <SetProperty Id="OpenMacCompletionTitle" Action="SetInstallCompleteTitle" Value="Installation Complete" Before="ExecuteAction" Sequence="ui" Condition="NOT Installed" />
+    <SetProperty Id="OpenMacCompletionText" Action="SetInstallCompleteText" Value="[ProductName] was successfully installed on your computer. Click Finish to close the installer." Before="ExecuteAction" Sequence="ui" Condition="NOT Installed" />
+    <SetProperty Id="OpenMacCompletionTitle" Action="SetRemoveCompleteTitle" Value="Uninstallation Complete" Before="ExecuteAction" Sequence="ui" Condition='Installed AND (REMOVE ~= "ALL" OR WixUI_InstallMode = "Remove")' />
+    <SetProperty Id="OpenMacCompletionText" Action="SetRemoveCompleteText" Value="[ProductName] was successfully uninstalled from your computer. Click Finish to close the uninstaller." Before="ExecuteAction" Sequence="ui" Condition='Installed AND (REMOVE ~= "ALL" OR WixUI_InstallMode = "Remove")' />
+
+    <UI Id="OpenMacShortcutOptions">
+      <!-- The WiX artwork has a white background in every Windows theme. -->
+      <TextStyle Id="OpenMacArtText" FaceName="Tahoma" Size="8" Red="16" Green="16" Blue="16" />
+      <TextStyle Id="OpenMacArtTitle" FaceName="Tahoma" Size="9" Bold="yes" Red="16" Green="16" Blue="16" />
+      <TextStyle Id="OpenMacArtHeading" FaceName="Tahoma" Size="12" Red="16" Green="16" Blue="16" />
+      <Publish Dialog="LicenseAgreementDlg" Control="Next" Event="NewDialog" Value="OpenMacInstallDirDlg" Order="2" Condition='LicenseAccepted = "1"' />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="OpenMacInstallDirDlg" Order="3" Condition="NOT Installed" />
+      <Dialog Id="OpenMacInstallDirDlg" Width="373" Height="270" Title="!(loc.InstallDirDlg_Title)">
+        <Control Id="Folder" Type="PathEdit" X="20" Y="82" Width="265" Height="18" Property="WIXUI_INSTALLDIR" Indirect="yes" />
+        <Control Id="ChangeFolder" Type="PushButton" X="289" Y="82" Width="61" Height="18" Text="!(loc.InstallDirDlgChange)">
+          <Publish Property="_BrowseProperty" Value="[WIXUI_INSTALLDIR]" />
+          <Publish Event="SpawnDialog" Value="BrowseDlg" />
+        </Control>
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)">
+          <Publish Event="CheckTargetPath" Value="[WIXUI_INSTALLDIR]" />
+          <Publish Event="SetTargetPath" Value="[WIXUI_INSTALLDIR]" />
+          <Publish Event="NewDialog" Value="OpenMacOptionsDlg" />
+        </Control>
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)">
+          <Publish Event="NewDialog" Value="LicenseAgreementDlg" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="373" Height="44" TabSkip="yes" Text="!(loc.InstallDirDlgBannerBitmap)" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="200" Height="15" Transparent="yes" NoPrefix="yes" Text="!(loc.InstallDirDlgTitle)" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes" Text="!(loc.InstallDirDlgDescription)" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="373" Height="0" />
+        <Control Id="FolderLabel" Type="Text" X="20" Y="65" Width="330" Height="16" NoPrefix="yes" Text="!(loc.InstallDirDlgFolderLabel)" />
+        <Control Id="RequiredSpace" Type="Text" X="20" Y="117" Width="330" Height="14" Text="Required Space: $(var.OpenMacSizeKiB) KB" />
+        <Control Id="DiskSpace" Type="VolumeCostList" X="20" Y="136" Width="330" Height="72" Sunken="yes" Fixed="yes" Remote="yes" Text="{64}{120}{120}{0}{0}" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="373" Height="0" />
+      </Dialog>
+      <Dialog Id="OpenMacOptionsDlg" Width="373" Height="270" Title="!(loc.InstallDirDlg_Title)">
+        <Control Id="Banner" Type="Bitmap" X="0" Y="0" Width="373" Height="44" TabSkip="yes" Text="WixUI_Bmp_Banner" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="320" Height="16" Transparent="yes" NoPrefix="yes" Text="{\OpenMacArtTitle}Options" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="328" Height="15" Transparent="yes" NoPrefix="yes" Text="{\OpenMacArtText}Select where to create shortcuts for OpenMAC." />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="373" Height="0" />
+        <Control Id="Desktop" Type="CheckBox" X="23" Y="58" Width="240" Height="17" Property="OpenMacDesktopIcon" CheckBoxValue="1" Text="Desktop Icon" />
+        <Control Id="StartMenu" Type="CheckBox" X="23" Y="80" Width="240" Height="17" Property="OpenMacStartIcon" CheckBoxValue="1" Text="Start Menu Icon" />
+        <Control Id="Programs" Type="CheckBox" X="23" Y="102" Width="240" Height="17" Property="OpenMacProgramsIcon" CheckBoxValue="1" Text="Program Menu Group Icon" />
+        <Control Id="ScopeLabel" Type="Text" X="20" Y="141" Width="330" Height="15" Text="Select the user for which the shortcuts must be created" />
+        <Control Id="Scope" Type="RadioButtonGroup" X="23" Y="160" Width="250" Height="45" Property="OpenMacIconScope">
+          <RadioButtonGroup Property="OpenMacIconScope">
+            <RadioButton Value="All" X="0" Y="0" Width="225" Height="17" Text="All Users" />
+            <RadioButton Value="Current" X="0" Y="22" Width="225" Height="17" Text="Current User Only" />
+          </RadioButtonGroup>
+        </Control>
+        <Control Id="InstallHint" Type="Text" X="20" Y="212" Width="330" Height="16" Text="Click Next to install OpenMAC." />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="373" Height="0" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)">
+          <Publish Event="NewDialog" Value="OpenMacInstallDirDlg" />
+        </Control>
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)">
+          <Publish Event="AddLocal" Value="DesktopLink" Condition="OpenMacDesktopIcon" />
+          <Publish Event="Remove" Value="DesktopLink" Condition="NOT OpenMacDesktopIcon" />
+          <Publish Event="AddLocal" Value="StartLink" Condition="OpenMacStartIcon" />
+          <Publish Event="Remove" Value="StartLink" Condition="NOT OpenMacStartIcon" />
+          <Publish Event="AddLocal" Value="ProgramsLink" Condition="OpenMacProgramsIcon" />
+          <Publish Event="Remove" Value="ProgramsLink" Condition="NOT OpenMacProgramsIcon" />
+          <Publish Property="OPENMAC_DESKTOP" Value="[DesktopFolder]" Condition='OpenMacIconScope = "All"' />
+          <Publish Property="OPENMAC_STARTMENU" Value="[StartMenuFolder]" Condition='OpenMacIconScope = "All"' />
+          <Publish Property="OPENMAC_PROGRAMS" Value="[ProgramMenuFolder]" Condition='OpenMacIconScope = "All"' />
+          <Publish Property="OPENMAC_DESKTOP" Value="[OPENMAC_USER_DESKTOP]" Condition='OpenMacIconScope = "Current"' />
+          <Publish Property="OPENMAC_STARTMENU" Value="[OPENMAC_USER_STARTMENU]" Condition='OpenMacIconScope = "Current"' />
+          <Publish Property="OPENMAC_PROGRAMS" Value="[OPENMAC_USER_PROGRAMS]" Condition='OpenMacIconScope = "Current"' />
+          <!-- Fresh setup proceeds directly from Options to installation.
+               Retain Windows Installer's disk-space and rollback choices. -->
+          <Publish Event="EndDialog" Value="Return" Condition="OutOfDiskSpace &lt;&gt; 1" />
+          <Publish Event="SpawnDialog" Value="OutOfRbDiskDlg" Condition='OutOfDiskSpace = 1 AND OutOfNoRbDiskSpace = 0 AND (PROMPTROLLBACKCOST="P" OR NOT PROMPTROLLBACKCOST)' />
+          <Publish Event="EndDialog" Value="Return" Condition='OutOfDiskSpace = 1 AND OutOfNoRbDiskSpace = 0 AND PROMPTROLLBACKCOST="D"' />
+          <Publish Event="EnableRollback" Value="False" Condition='OutOfDiskSpace = 1 AND OutOfNoRbDiskSpace = 0 AND PROMPTROLLBACKCOST="D"' />
+          <Publish Event="SpawnDialog" Value="OutOfDiskDlg" Condition='(OutOfDiskSpace = 1 AND OutOfNoRbDiskSpace = 1) OR (OutOfDiskSpace = 1 AND PROMPTROLLBACKCOST="F")' />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+    </UI>
+  </Fragment>
+</Wix>

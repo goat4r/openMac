@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -12,6 +13,7 @@ namespace Dzmac.Core.Presets
         private const int MaxPresetNameChars = 128;
         private const int MaxCustomMacChars = 32;
         private const int MaxIpv4FieldChars = 64;
+        private const int SelectedIndexOffset = 3;
 
         public static TpfFile Load(string path)
         {
@@ -39,7 +41,9 @@ namespace Dzmac.Core.Presets
                 throw new InvalidDataException($"TPF file is too large. Maximum supported size is {MaxTpfFileBytes} bytes.");
             }
 
-            if (bytes.Length < 4)
+            var nativeRecords = TmacTpfLayout.ReadRecords(bytes);
+            var nativeLayout = nativeRecords is not null;
+            if (!nativeLayout && bytes.Length < 4)
             {
                 Diagnostics.Warning("tpf_parse_rejected", "TPF payload is below minimum header size.", ("payloadLength", bytes.Length));
                 throw new InvalidDataException("TPF file is too small.");
@@ -48,25 +52,33 @@ namespace Dzmac.Core.Presets
             var file = new TpfFile
             {
                 Version = bytes[0],
-                Reserved = bytes[2],
-                SelectedPresetIndex = bytes[3]
+                Reserved = nativeLayout ? (byte)0 : bytes[2],
+                SelectedPresetIndex = nativeLayout ? (byte)0 : bytes[SelectedIndexOffset],
+                SourceUsesTmacLayout = nativeLayout
             };
 
-            var declaredCount = bytes[1];
+            var declaredCount = nativeRecords?.Length ?? bytes[1];
             var offset = 4;
 
-            for (var i = 0; i < declaredCount && offset < bytes.Length; i++)
+            for (var i = 0; i < declaredCount && (nativeLayout || offset < bytes.Length); i++)
             {
+                TmacTpfLayout.Record? nativeRecord = null;
+                if (nativeRecords is not null)
+                {
+                    nativeRecord = nativeRecords[i];
+                    offset = nativeRecord.Value.Start + 1;
+                }
+
                 var presetStart = offset;
                 try
                 {
-                    var preset = ReadPreset(bytes, ref offset);
+                    var preset = ReadPreset(bytes, ref offset, nativeRecord);
                     if (preset is not null)
                     {
                         file.Presets.Add(preset);
                     }
 
-                    if (i < declaredCount - 1 && offset < bytes.Length)
+                    if (!nativeLayout && i < declaredCount - 1 && offset < bytes.Length)
                     {
                         var nextHeaderLength = ReadInt32At(bytes, offset);
                         var looksLikeNextPreset = nextHeaderLength > 0
@@ -94,6 +106,11 @@ namespace Dzmac.Core.Presets
                         ("failureOffset", offset),
                         ("exceptionType", ex.GetType().Name));
 
+                    if (nativeLayout)
+                    {
+                        continue;
+                    }
+
                     var searchStart = Math.Min(Math.Max(offset, presetStart + 1), bytes.Length);
                     var nextOffset = FindNextPresetOffset(bytes, searchStart);
                     Diagnostics.Warning("tpf_parse_warning", "Preset recovery scan executed.",
@@ -111,6 +128,20 @@ namespace Dzmac.Core.Presets
             else if (file.SelectedPresetIndex >= file.Presets.Count)
             {
                 file.SelectedPresetIndex = (byte)Math.Max(0, file.Presets.Count - 1);
+            }
+
+            if (nativeLayout || file.Presets.Count != declaredCount || file.ParseWarnings.Count > 0 || offset < bytes.Length)
+            {
+                file.SourcePayload = (byte[])bytes.Clone();
+                if (nativeRecords is not null && file.Presets.Count == declaredCount)
+                {
+                    CaptureNativeRecords(file, nativeRecords);
+                    file.SourceNativeRecordsCaptured = true;
+                }
+                else if (!nativeLayout && declaredCount > 0 && file.Presets.Count == declaredCount)
+                {
+                    file.SourceSupportedSubset = WriteSupportedSubset(file);
+                }
             }
 
             Diagnostics.Info("tpf_parse_completed",
@@ -132,11 +163,85 @@ namespace Dzmac.Core.Presets
                 throw new ArgumentNullException(nameof(file));
             }
 
-            File.WriteAllBytes(path, Save(file));
+            var payload = Serialize(file, out var preservesSource);
+            TpfFile? savedNative = null;
+            if (preservesSource && HasNativeRecords(file))
+            {
+                savedNative = Load(payload);
+                if (!savedNative.SourceNativeRecordsCaptured || savedNative.Presets.Count != file.Presets.Count)
+                {
+                    throw new InvalidDataException("The edited preset data could not be reopened. The file was not saved.");
+                }
+            }
+
+            File.WriteAllBytes(path, payload);
+            if (savedNative is not null)
+            {
+                file.SourcePayload = savedNative.SourcePayload;
+                file.SourceSupportedSubset = null;
+                file.SourceUsesTmacLayout = true;
+                file.SourceNativeRecordsCaptured = true;
+                for (var index = 0; index < file.Presets.Count; index++)
+                {
+                    var preset = file.Presets[index];
+                    var savedPreset = savedNative.Presets[index];
+                    preset.NativeRecord = savedPreset.NativeRecord;
+                    preset.Ipv4 = savedPreset.Ipv4;
+                    ClearNativeEdits(preset);
+                }
+            }
+            else if (!preservesSource)
+            {
+                file.SourcePayload = null;
+                file.SourceSupportedSubset = null;
+                file.SourceUsesTmacLayout = false;
+                file.SourceNativeRecordsCaptured = false;
+                foreach (var preset in file.Presets)
+                {
+                    preset.NativeRecord = null;
+                    ClearNativeEdits(preset);
+                }
+            }
+
             Diagnostics.Info("tpf_save_completed", ("path", path), ("presetCount", file.Presets.Count));
         }
 
-        public static byte[] Save(TpfFile file)
+        private static void ClearNativeEdits(TpfPreset preset)
+        {
+            preset.EditedNativeIpv4 = null;
+            preset.EditedIpv6 = null;
+            preset.EditedProxy = null;
+        }
+
+        public static byte[] Save(TpfFile file) => Serialize(file, out _);
+
+        public static TpfFile CreateNativeFile(IEnumerable<TpfPreset> presets)
+        {
+            var file = new TpfFile();
+            file.Presets.AddRange(presets);
+            var payload = RewriteNativeRecords(file)
+                ?? throw new InvalidDataException("The presets cannot be represented together in the native TPF format.");
+            var result = Load(payload);
+            if (!result.SourceNativeRecordsCaptured)
+            {
+                throw new InvalidDataException(result.ParseWarnings.FirstOrDefault() ?? "The converted preset file could not be reopened.");
+            }
+
+            return result;
+        }
+
+        public static bool WouldDiscardSourceData(TpfFile file)
+        {
+            if (HasNativeRecords(file))
+            {
+                return (file.SourcePayload is not null && !file.SourceUsesTmacLayout)
+                    || RewriteNativeRecords(file) is null;
+            }
+
+            return file.SourcePayload is not null && !MatchesSourceSubset(file, WriteSupportedSubset(file));
+        }
+
+        private static byte[] Serialize(TpfFile file, out bool preservesSource)
         {
             if (file is null)
             {
@@ -144,6 +249,208 @@ namespace Dzmac.Core.Presets
             }
 
             Diagnostics.Info("tpf_save_start", ("presetCount", file.Presets.Count));
+            if (HasNativeRecords(file))
+            {
+                var native = RewriteNativeRecords(file);
+                preservesSource = native is not null;
+                return native ?? WriteSupportedSubset(file);
+            }
+
+            var supported = WriteSupportedSubset(file);
+            preservesSource = file.SourcePayload is not null && MatchesSourceSubset(file, supported);
+            if (!preservesSource)
+            {
+                return supported;
+            }
+
+            var original = (byte[])file.SourcePayload!.Clone();
+            original[SelectedIndexOffset] = supported[SelectedIndexOffset];
+            return original;
+        }
+
+        private static void CaptureNativeRecords(TpfFile file, TmacTpfLayout.Record[] records)
+        {
+            var source = file.SourcePayload!;
+            using var settings = new MemoryStream();
+            for (var i = 0; i < records.Length; i++)
+            {
+                var preset = file.Presets[i];
+                settings.SetLength(0);
+                WriteMacSettings(settings, preset);
+                var mac = settings.ToArray();
+                settings.SetLength(0);
+                WriteIpv4(settings, preset.Ipv4);
+                preset.NativeRecord = new TmacTpfSourceRecord(source, records[i], preset.Name, mac, settings.ToArray());
+            }
+        }
+
+        private static bool HasNativeRecords(TpfFile file) =>
+            file.SourceUsesTmacLayout || file.Presets.Any(preset => preset.NativeRecord is not null);
+
+        private static byte[]? RewriteNativeRecords(TpfFile file)
+        {
+            if ((file.SourceUsesTmacLayout && !file.SourceNativeRecordsCaptured) || file.Version != 1
+                || file.Reserved != 0 || file.Presets.Count > short.MaxValue)
+            {
+                return null;
+            }
+
+            using var output = new MemoryStream();
+            using var writer = new BinaryWriter(output);
+            output.WriteByte(file.Version);
+            WriteUInt16(output, (ushort)file.Presets.Count);
+            using var settings = new MemoryStream();
+            foreach (var preset in file.Presets)
+            {
+                if (output.Length > MaxTpfFileBytes)
+                {
+                    return null;
+                }
+
+                var record = preset.NativeRecord;
+                if (record is null)
+                {
+                    if (!WriteNewNativeRecord(writer, preset))
+                    {
+                        return null;
+                    }
+
+                    continue;
+                }
+
+                var source = record.Payload;
+                settings.SetLength(0);
+                WriteMacSettings(settings, preset);
+                var macChanged = !settings.ToArray().SequenceEqual(record.ModeledMac);
+                if (macChanged && (preset.MacMode != TpfMacMode.Excluded
+                    || !source.Skip(record.Layout.SettingsStart).Take(record.Layout.Ipv4Start - record.Layout.SettingsStart)
+                        .SequenceEqual(record.ModeledMac)))
+                {
+                    return null;
+                }
+
+                settings.SetLength(0);
+                WriteIpv4(settings, preset.Ipv4);
+                var ipv4Changed = !settings.ToArray().SequenceEqual(record.ModeledIpv4);
+                var layout = record.Layout;
+                if (preset.EditedNativeIpv4 is null && ipv4Changed && (!layout.CanEditIpv4
+                    || (preset.Ipv4 is { Enabled: true, IsStatic: false, GatewayEnabled: true })))
+                {
+                    return null;
+                }
+
+                if (string.Equals(preset.Name, record.Name, StringComparison.Ordinal))
+                {
+                    output.Write(source, layout.Start, layout.SettingsStart - layout.Start);
+                }
+                else
+                {
+                    if (!IsValidNativeName(preset.Name))
+                    {
+                        return null;
+                    }
+
+                    output.WriteByte(source[layout.Start]);
+                    WriteUtf16String(output, preset.Name);
+                }
+
+                if (macChanged)
+                {
+                    WriteMacSettings(output, preset);
+                }
+                else
+                {
+                    output.Write(source, layout.SettingsStart, layout.Ipv4Start - layout.SettingsStart);
+                }
+
+                if (preset.EditedNativeIpv4 is TpfNativeIpv4Settings nativeIpv4)
+                {
+                    TmacTpfLayout.WriteIpv4(writer, nativeIpv4);
+                }
+                else if (ipv4Changed)
+                {
+                    WriteNativeIpv4(output, preset.Ipv4);
+                }
+                else
+                {
+                    output.Write(source, layout.Ipv4Start, layout.Ipv4End - layout.Ipv4Start);
+                }
+
+                if (preset.EditedIpv6 is TpfIpv6Settings ipv6)
+                {
+                    TmacTpfLayout.WriteIpv6(writer, ipv6);
+                }
+                else
+                {
+                    output.Write(source, layout.Ipv4End, layout.ProxyStart - layout.Ipv4End);
+                }
+
+                if (preset.EditedProxy is TpfProxySettings proxy)
+                {
+                    TmacTpfLayout.WriteProxy(writer, proxy);
+                }
+                else
+                {
+                    output.Write(source, layout.ProxyStart, layout.End - layout.ProxyStart);
+                }
+            }
+
+            return output.Length <= MaxTpfFileBytes ? output.ToArray() : null;
+        }
+
+        private static bool IsValidNativeName(string name) =>
+            !string.IsNullOrWhiteSpace(name)
+            && name.Length <= MaxPresetNameChars
+            && !HasControlCharacters(name)
+            && Utf16Le.GetString(Utf16Le.GetBytes(name)) == name;
+
+        private static bool WriteNewNativeRecord(BinaryWriter writer, TpfPreset preset)
+        {
+            if (!IsValidNativeName(preset.Name) || !IsSupportedMode((byte)preset.MacMode)
+                || (preset.EditedNativeIpv4 is null && preset.Ipv4 is { Enabled: true, IsStatic: false, GatewayEnabled: true }))
+            {
+                return false;
+            }
+
+            writer.Write((byte)1);
+            var stream = writer.BaseStream;
+            WriteUtf16String(stream, preset.Name);
+            WriteMacSettings(stream, preset);
+            if (preset.EditedNativeIpv4 is TpfNativeIpv4Settings ipv4)
+            {
+                TmacTpfLayout.WriteIpv4(writer, ipv4);
+            }
+            else
+            {
+                WriteNativeIpv4(stream, preset.Ipv4);
+            }
+
+            TmacTpfLayout.WriteIpv6(writer, preset.EditedIpv6 ?? new TpfIpv6Settings());
+            TmacTpfLayout.WriteProxy(writer, preset.EditedProxy ?? new TpfProxySettings());
+            return true;
+        }
+
+        private static bool MatchesSourceSubset(TpfFile file, byte[] supported)
+        {
+            var original = file.SourceSupportedSubset;
+            if (original is null || original.Length != supported.Length)
+            {
+                return false;
+            }
+
+            for (var i = 0; i < supported.Length; i++)
+            {
+                if (i != SelectedIndexOffset && supported[i] != original[i])
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static byte[] WriteSupportedSubset(TpfFile file)
+        {
             using var ms = new MemoryStream();
             if (file.Presets.Count > 255)
             {
@@ -168,7 +475,7 @@ namespace Dzmac.Core.Presets
             return ms.ToArray();
         }
 
-        private static TpfPreset? ReadPreset(byte[] bytes, ref int offset)
+        private static TpfPreset? ReadPreset(byte[] bytes, ref int offset, TmacTpfLayout.Record? nativeRecord)
         {
             var name = ReadUtf16String(bytes, ref offset, required: true);
 
@@ -206,7 +513,12 @@ namespace Dzmac.Core.Presets
                 CustomMac = customMac
             };
 
-            if (TryReadIpv4(bytes, ref offset, out var ipv4))
+            if (nativeRecord is TmacTpfLayout.Record native)
+            {
+                preset.Ipv4 = ReadNativeIpv4(bytes, native);
+                offset = native.Ipv4End;
+            }
+            else if (TryReadIpv4(bytes, ref offset, out var ipv4))
             {
                 preset.Ipv4 = ipv4;
             }
@@ -238,15 +550,20 @@ namespace Dzmac.Core.Presets
                 preset.CustomMac = string.Join("-", Enumerable.Range(0, 6).Select(i => normalizedMac.Substring(i * 2, 2).ToUpperInvariant()));
             }
 
-            if (preset.Ipv4 is null || !preset.Ipv4.Enabled)
+            ValidateIpv4Settings(preset.Ipv4);
+        }
+
+        private static void ValidateIpv4Settings(TpfIpv4Settings? ipv4)
+        {
+            if (ipv4 is null || !ipv4.Enabled)
             {
                 return;
             }
 
-            ValidateIpv4Field(preset.Ipv4.Address, "IPv4 address", validateSubnetMask: false, required: preset.Ipv4.IsStatic);
-            ValidateIpv4Field(preset.Ipv4.SubnetMask, "IPv4 subnet mask", validateSubnetMask: true, required: preset.Ipv4.IsStatic);
-            ValidateIpv4Field(preset.Ipv4.DefaultGateway, "IPv4 default gateway", validateSubnetMask: false, required: preset.Ipv4.GatewayEnabled);
-            ValidateIpv4Field(preset.Ipv4.PrimaryDnsServer, "IPv4 DNS server", validateSubnetMask: false, required: preset.Ipv4.DnsEnabled);
+            ValidateIpv4Field(ipv4.Address, "IPv4 address", validateSubnetMask: false, required: ipv4.IsStatic);
+            ValidateIpv4Field(ipv4.SubnetMask, "IPv4 subnet mask", validateSubnetMask: true, required: ipv4.IsStatic);
+            ValidateIpv4Field(ipv4.DefaultGateway, "IPv4 default gateway", validateSubnetMask: false, required: ipv4.GatewayEnabled);
+            ValidateIpv4Field(ipv4.PrimaryDnsServer, "IPv4 DNS server", validateSubnetMask: false, required: ipv4.DnsEnabled);
         }
 
         private static void ValidateIpv4Field(string value, string fieldName, bool validateSubnetMask, bool required)
@@ -296,6 +613,12 @@ namespace Dzmac.Core.Presets
             }
 
             WriteUtf16String(stream, preset.Name);
+            WriteMacSettings(stream, preset);
+            WriteIpv4(stream, preset.Ipv4);
+        }
+
+        private static void WriteMacSettings(Stream stream, TpfPreset preset)
+        {
             stream.WriteByte((byte)preset.MacMode);
 
             if (preset.MacMode == TpfMacMode.Custom)
@@ -307,8 +630,79 @@ namespace Dzmac.Core.Presets
             {
                 WriteInt32(stream, 0);
             }
+        }
 
-            WriteIpv4(stream, preset.Ipv4);
+        private static TpfIpv4Settings? ReadNativeIpv4(byte[] bytes, TmacTpfLayout.Record record)
+        {
+            var offset = record.Ipv4Start;
+            var enabled = bytes[offset++] != 0;
+            var dhcp = bytes[offset++] != 0;
+            if (!enabled)
+            {
+                return null;
+            }
+
+            if (!record.CanReadIpv4)
+            {
+                return dhcp ? new TpfIpv4Settings { Enabled = true } : null;
+            }
+
+            var ipv4 = new TpfIpv4Settings
+            {
+                Enabled = true,
+                IsStatic = !dhcp
+            };
+            if (ReadUInt16(bytes, ref offset) == 1)
+            {
+                ipv4.Address = ReadUtf16String(bytes, ref offset, required: true);
+                ipv4.SubnetMask = ReadUtf16String(bytes, ref offset, required: true);
+            }
+
+            ipv4.GatewayEnabled = ReadUInt16(bytes, ref offset) == 1;
+            if (ipv4.GatewayEnabled)
+            {
+                ipv4.DefaultGateway = ReadUtf16String(bytes, ref offset, required: true);
+                ipv4.GatewayMetric = ReadInt32(bytes, ref offset);
+            }
+
+            ipv4.DnsEnabled = ReadUInt16(bytes, ref offset) == 1;
+            if (ipv4.DnsEnabled)
+            {
+                ipv4.PrimaryDnsServer = ReadUtf16String(bytes, ref offset, required: true);
+            }
+
+            return ipv4;
+        }
+
+        private static void WriteNativeIpv4(Stream stream, TpfIpv4Settings? ipv4)
+        {
+            ValidateIpv4Settings(ipv4);
+            var enabled = ipv4?.Enabled == true;
+            var isStatic = enabled && ipv4!.IsStatic;
+            stream.WriteByte(enabled ? (byte)1 : (byte)0);
+            stream.WriteByte(enabled && !isStatic ? (byte)1 : (byte)0);
+
+            WriteUInt16(stream, isStatic ? (ushort)1 : ushort.MaxValue);
+            if (isStatic)
+            {
+                WriteUtf16String(stream, ipv4!.Address);
+                WriteUtf16String(stream, ipv4.SubnetMask);
+            }
+
+            var hasGateway = isStatic && ipv4!.GatewayEnabled;
+            WriteUInt16(stream, hasGateway ? (ushort)1 : ushort.MaxValue);
+            if (hasGateway)
+            {
+                WriteUtf16String(stream, ipv4!.DefaultGateway);
+                WriteInt32(stream, ipv4.GatewayMetric);
+            }
+
+            var hasDns = enabled && ipv4!.DnsEnabled;
+            WriteUInt16(stream, hasDns ? (ushort)1 : ushort.MaxValue);
+            if (hasDns)
+            {
+                WriteUtf16String(stream, ipv4!.PrimaryDnsServer);
+            }
         }
 
         private static bool TryReadIpv4(byte[] bytes, ref int offset, out TpfIpv4Settings? ipv4)
@@ -417,7 +811,8 @@ namespace Dzmac.Core.Presets
             }
         }
 
-        private static bool IsSupportedMode(byte mode) => mode == (byte)TpfMacMode.Random
+        private static bool IsSupportedMode(byte mode) => mode == (byte)TpfMacMode.Excluded
+                   || mode == (byte)TpfMacMode.Random
                    || mode == (byte)TpfMacMode.Original
                    || mode == (byte)TpfMacMode.Custom
                    || mode == (byte)TpfMacMode.RandomWith02;

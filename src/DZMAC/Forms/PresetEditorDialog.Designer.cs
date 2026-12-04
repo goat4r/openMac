@@ -25,18 +25,15 @@ namespace Dzmac.Forms
             this.MacTabPage = new System.Windows.Forms.TabPage();
             this.MacLayoutPanel = new System.Windows.Forms.TableLayoutPanel();
             this.PresetNameGroupBox = new System.Windows.Forms.GroupBox();
-            this.PresetNameFlowPanel = new System.Windows.Forms.FlowLayoutPanel();
             this.PresetNameLabel = new System.Windows.Forms.Label();
             this._presetNameTextBox = new System.Windows.Forms.TextBox();
             this.MacGroupBox = new System.Windows.Forms.GroupBox();
-            this.MacInnerLayoutPanel = new System.Windows.Forms.TableLayoutPanel();
             this._includeMacCheckBox = new System.Windows.Forms.CheckBox();
             this._useRandomMacRadio = new System.Windows.Forms.RadioButton();
             this._useRandom02MacRadio = new System.Windows.Forms.RadioButton();
             this._useOriginalMacRadio = new System.Windows.Forms.RadioButton();
-            this.CustomMacFlowPanel = new System.Windows.Forms.FlowLayoutPanel();
             this._useCustomMacRadio = new System.Windows.Forms.RadioButton();
-            this._customMacTextBox = new System.Windows.Forms.TextBox();
+            this._customMacTextBox = new CustomMacTextBox();
             this.ProxyGroupBox = new System.Windows.Forms.GroupBox();
             this.ProxyPlaceholderLabel = new System.Windows.Forms.Label();
             this.Ipv4TabPage = new System.Windows.Forms.TabPage();
@@ -66,10 +63,7 @@ namespace Dzmac.Forms
             this.MacTabPage.SuspendLayout();
             this.MacLayoutPanel.SuspendLayout();
             this.PresetNameGroupBox.SuspendLayout();
-            this.PresetNameFlowPanel.SuspendLayout();
             this.MacGroupBox.SuspendLayout();
-            this.MacInnerLayoutPanel.SuspendLayout();
-            this.CustomMacFlowPanel.SuspendLayout();
             this.ProxyGroupBox.SuspendLayout();
             this.Ipv4TabPage.SuspendLayout();
             this.Ipv4LayoutPanel.SuspendLayout();
@@ -98,7 +92,7 @@ namespace Dzmac.Forms
             this.MainLayoutPanel.Name = "MainLayoutPanel";
             this.MainLayoutPanel.RowCount = 2;
             this.MainLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100F));
-            this.MainLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 44F));
+            this.MainLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 34F));
             this.MainLayoutPanel.Size = new System.Drawing.Size(744, 454);
             this.MainLayoutPanel.TabIndex = 0;
             //
@@ -119,7 +113,7 @@ namespace Dzmac.Forms
             this.MacTabPage.Controls.Add(this.MacLayoutPanel);
             this.MacTabPage.Location = new System.Drawing.Point(4, 22);
             this.MacTabPage.Name = "MacTabPage";
-            this.MacTabPage.Padding = new System.Windows.Forms.Padding(3);
+            this.MacTabPage.Padding = new System.Windows.Forms.Padding(0);
             this.MacTabPage.Size = new System.Drawing.Size(730, 378);
             this.MacTabPage.TabIndex = 0;
             this.MacTabPage.Text = "MAC Address && HTTP Proxy";
@@ -135,17 +129,18 @@ namespace Dzmac.Forms
             this.MacLayoutPanel.Dock = System.Windows.Forms.DockStyle.Fill;
             this.MacLayoutPanel.Location = new System.Drawing.Point(3, 3);
             this.MacLayoutPanel.Name = "MacLayoutPanel";
-            this.MacLayoutPanel.Padding = new System.Windows.Forms.Padding(6);
+            this.MacLayoutPanel.Padding = new System.Windows.Forms.Padding(1, 3, 1, 1);
             this.MacLayoutPanel.RowCount = 3;
-            this.MacLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 64F));
-            this.MacLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 132F));
+            this.MacLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 56F));
+            this.MacLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 128F));
             this.MacLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100F));
             this.MacLayoutPanel.Size = new System.Drawing.Size(724, 372);
             this.MacLayoutPanel.TabIndex = 0;
             //
             // PresetNameGroupBox
             //
-            this.PresetNameGroupBox.Controls.Add(this.PresetNameFlowPanel);
+            this.PresetNameGroupBox.Controls.Add(this.PresetNameLabel);
+            this.PresetNameGroupBox.Controls.Add(this._presetNameTextBox);
             this.PresetNameGroupBox.Dock = System.Windows.Forms.DockStyle.Fill;
             this.PresetNameGroupBox.Location = new System.Drawing.Point(9, 9);
             this.PresetNameGroupBox.Name = "PresetNameGroupBox";
@@ -154,38 +149,28 @@ namespace Dzmac.Forms
             this.PresetNameGroupBox.TabStop = false;
             this.PresetNameGroupBox.Text = "Preset Name";
             //
-            // PresetNameFlowPanel
-            //
-            this.PresetNameFlowPanel.Controls.Add(this.PresetNameLabel);
-            this.PresetNameFlowPanel.Controls.Add(this._presetNameTextBox);
-            this.PresetNameFlowPanel.Dock = System.Windows.Forms.DockStyle.Fill;
-            this.PresetNameFlowPanel.FlowDirection = System.Windows.Forms.FlowDirection.LeftToRight;
-            this.PresetNameFlowPanel.Location = new System.Drawing.Point(3, 16);
-            this.PresetNameFlowPanel.Name = "PresetNameFlowPanel";
-            this.PresetNameFlowPanel.Padding = new System.Windows.Forms.Padding(8, 10, 8, 8);
-            this.PresetNameFlowPanel.Size = new System.Drawing.Size(700, 39);
-            this.PresetNameFlowPanel.TabIndex = 0;
-            //
             // PresetNameLabel
             //
-            this.PresetNameLabel.Anchor = System.Windows.Forms.AnchorStyles.Left;
-            this.PresetNameLabel.AutoSize = true;
-            this.PresetNameLabel.Location = new System.Drawing.Point(11, 13);
+            this.PresetNameLabel.TextAlign = System.Drawing.ContentAlignment.MiddleRight;
+            this.PresetNameLabel.AutoSize = false;
+            this.PresetNameLabel.Location = new System.Drawing.Point(90, 14);
             this.PresetNameLabel.Name = "PresetNameLabel";
-            this.PresetNameLabel.Size = new System.Drawing.Size(70, 13);
+            this.PresetNameLabel.Size = new System.Drawing.Size(150, 20);
             this.PresetNameLabel.TabIndex = 0;
             this.PresetNameLabel.Text = "Preset Name:";
             //
             // _presetNameTextBox
             //
-            this._presetNameTextBox.Location = new System.Drawing.Point(87, 13);
+            this._presetNameTextBox.Location = new System.Drawing.Point(248, 15);
             this._presetNameTextBox.Name = "_presetNameTextBox";
-            this._presetNameTextBox.Size = new System.Drawing.Size(280, 20);
+            this._presetNameTextBox.Size = new System.Drawing.Size(168, 20);
             this._presetNameTextBox.TabIndex = 1;
             //
             // MacGroupBox
             //
-            this.MacGroupBox.Controls.Add(this.MacInnerLayoutPanel);
+            this.MacGroupBox.Controls.AddRange(new System.Windows.Forms.Control[] {
+                this._includeMacCheckBox, this._useRandomMacRadio, this._useRandom02MacRadio,
+                this._useOriginalMacRadio, this._useCustomMacRadio, this._customMacTextBox });
             this.MacGroupBox.Dock = System.Windows.Forms.DockStyle.Fill;
             this.MacGroupBox.Location = new System.Drawing.Point(9, 73);
             this.MacGroupBox.Name = "MacGroupBox";
@@ -194,32 +179,10 @@ namespace Dzmac.Forms
             this.MacGroupBox.TabStop = false;
             this.MacGroupBox.Text = "MAC Address";
             //
-            // MacInnerLayoutPanel
-            //
-            this.MacInnerLayoutPanel.ColumnCount = 1;
-            this.MacInnerLayoutPanel.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100F));
-            this.MacInnerLayoutPanel.Controls.Add(this._includeMacCheckBox, 0, 0);
-            this.MacInnerLayoutPanel.Controls.Add(this._useRandomMacRadio, 0, 1);
-            this.MacInnerLayoutPanel.Controls.Add(this._useRandom02MacRadio, 0, 2);
-            this.MacInnerLayoutPanel.Controls.Add(this._useOriginalMacRadio, 0, 3);
-            this.MacInnerLayoutPanel.Controls.Add(this.CustomMacFlowPanel, 0, 4);
-            this.MacInnerLayoutPanel.Dock = System.Windows.Forms.DockStyle.Fill;
-            this.MacInnerLayoutPanel.Location = new System.Drawing.Point(3, 16);
-            this.MacInnerLayoutPanel.Name = "MacInnerLayoutPanel";
-            this.MacInnerLayoutPanel.Padding = new System.Windows.Forms.Padding(8);
-            this.MacInnerLayoutPanel.RowCount = 5;
-            this.MacInnerLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 24F));
-            this.MacInnerLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 24F));
-            this.MacInnerLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 24F));
-            this.MacInnerLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 24F));
-            this.MacInnerLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 24F));
-            this.MacInnerLayoutPanel.Size = new System.Drawing.Size(700, 107);
-            this.MacInnerLayoutPanel.TabIndex = 0;
-            //
             // _includeMacCheckBox
             //
             this._includeMacCheckBox.AutoSize = true;
-            this._includeMacCheckBox.Location = new System.Drawing.Point(11, 11);
+            this._includeMacCheckBox.Location = new System.Drawing.Point(15, 22);
             this._includeMacCheckBox.Name = "_includeMacCheckBox";
             this._includeMacCheckBox.Size = new System.Drawing.Size(127, 17);
             this._includeMacCheckBox.TabIndex = 0;
@@ -229,7 +192,7 @@ namespace Dzmac.Forms
             // _useRandomMacRadio
             //
             this._useRandomMacRadio.AutoSize = true;
-            this._useRandomMacRadio.Location = new System.Drawing.Point(28, 35);
+            this._useRandomMacRadio.Location = new System.Drawing.Point(160, 22);
             this._useRandomMacRadio.Margin = new System.Windows.Forms.Padding(20, 0, 0, 0);
             this._useRandomMacRadio.Name = "_useRandomMacRadio";
             this._useRandomMacRadio.Size = new System.Drawing.Size(164, 17);
@@ -241,7 +204,7 @@ namespace Dzmac.Forms
             // _useRandom02MacRadio
             //
             this._useRandom02MacRadio.AutoSize = true;
-            this._useRandom02MacRadio.Location = new System.Drawing.Point(28, 59);
+            this._useRandom02MacRadio.Location = new System.Drawing.Point(160, 44);
             this._useRandom02MacRadio.Margin = new System.Windows.Forms.Padding(20, 0, 0, 0);
             this._useRandom02MacRadio.Name = "_useRandom02MacRadio";
             this._useRandom02MacRadio.Size = new System.Drawing.Size(253, 17);
@@ -253,7 +216,7 @@ namespace Dzmac.Forms
             // _useOriginalMacRadio
             //
             this._useOriginalMacRadio.AutoSize = true;
-            this._useOriginalMacRadio.Location = new System.Drawing.Point(28, 83);
+            this._useOriginalMacRadio.Location = new System.Drawing.Point(160, 66);
             this._useOriginalMacRadio.Margin = new System.Windows.Forms.Padding(20, 0, 0, 0);
             this._useOriginalMacRadio.Name = "_useOriginalMacRadio";
             this._useOriginalMacRadio.Size = new System.Drawing.Size(156, 17);
@@ -262,21 +225,10 @@ namespace Dzmac.Forms
             this._useOriginalMacRadio.Text = "Use Original MAC Address";
             this._useOriginalMacRadio.UseVisualStyleBackColor = true;
             //
-            // CustomMacFlowPanel
-            //
-            this.CustomMacFlowPanel.Controls.Add(this._useCustomMacRadio);
-            this.CustomMacFlowPanel.Controls.Add(this._customMacTextBox);
-            this.CustomMacFlowPanel.Dock = System.Windows.Forms.DockStyle.Fill;
-            this.CustomMacFlowPanel.FlowDirection = System.Windows.Forms.FlowDirection.LeftToRight;
-            this.CustomMacFlowPanel.Location = new System.Drawing.Point(11, 107);
-            this.CustomMacFlowPanel.Name = "CustomMacFlowPanel";
-            this.CustomMacFlowPanel.Size = new System.Drawing.Size(686, 1);
-            this.CustomMacFlowPanel.TabIndex = 4;
-            //
             // _useCustomMacRadio
             //
             this._useCustomMacRadio.AutoSize = true;
-            this._useCustomMacRadio.Location = new System.Drawing.Point(20, 2);
+            this._useCustomMacRadio.Location = new System.Drawing.Point(160, 88);
             this._useCustomMacRadio.Margin = new System.Windows.Forms.Padding(20, 2, 0, 2);
             this._useCustomMacRadio.Name = "_useCustomMacRadio";
             this._useCustomMacRadio.Size = new System.Drawing.Size(84, 17);
@@ -287,10 +239,11 @@ namespace Dzmac.Forms
             //
             // _customMacTextBox
             //
-            this._customMacTextBox.Location = new System.Drawing.Point(107, 2);
+            this._customMacTextBox.Location = new System.Drawing.Point(248, 87);
+            this._customMacTextBox.AccessibleName = "Custom MAC address";
             this._customMacTextBox.Margin = new System.Windows.Forms.Padding(3, 2, 3, 3);
             this._customMacTextBox.Name = "_customMacTextBox";
-            this._customMacTextBox.Size = new System.Drawing.Size(220, 20);
+            this._customMacTextBox.Size = new System.Drawing.Size(183, 20);
             this._customMacTextBox.TabIndex = 1;
             //
             // ProxyGroupBox
@@ -516,7 +469,8 @@ namespace Dzmac.Forms
             this.ButtonFlowPanel.FlowDirection = System.Windows.Forms.FlowDirection.RightToLeft;
             this.ButtonFlowPanel.Location = new System.Drawing.Point(3, 413);
             this.ButtonFlowPanel.Name = "ButtonFlowPanel";
-            this.ButtonFlowPanel.Padding = new System.Windows.Forms.Padding(0, 8, 0, 0);
+            this.ButtonFlowPanel.Margin = new System.Windows.Forms.Padding(3, 2, 0, 0);
+            this.ButtonFlowPanel.Padding = new System.Windows.Forms.Padding(0);
             this.ButtonFlowPanel.Size = new System.Drawing.Size(738, 38);
             this.ButtonFlowPanel.TabIndex = 1;
             //
@@ -525,7 +479,7 @@ namespace Dzmac.Forms
             this.CancelDialogButton.DialogResult = System.Windows.Forms.DialogResult.Cancel;
             this.CancelDialogButton.Location = new System.Drawing.Point(649, 11);
             this.CancelDialogButton.Name = "CancelDialogButton";
-            this.CancelDialogButton.Size = new System.Drawing.Size(86, 23);
+            this.CancelDialogButton.Size = new System.Drawing.Size(81, 25);
             this.CancelDialogButton.TabIndex = 0;
             this.CancelDialogButton.Text = "Cancel";
             this.CancelDialogButton.UseVisualStyleBackColor = true;
@@ -534,7 +488,7 @@ namespace Dzmac.Forms
             //
             this.SaveButton.Location = new System.Drawing.Point(557, 11);
             this.SaveButton.Name = "SaveButton";
-            this.SaveButton.Size = new System.Drawing.Size(86, 23);
+            this.SaveButton.Size = new System.Drawing.Size(81, 25);
             this.SaveButton.TabIndex = 1;
             this.SaveButton.Text = "Save";
             this.SaveButton.UseVisualStyleBackColor = true;
@@ -590,16 +544,16 @@ namespace Dzmac.Forms
             // PresetEditorDialog
             //
             this.AcceptButton = this.SaveButton;
-            this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
-            this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
+            this.AutoScaleDimensions = new System.Drawing.SizeF(96F, 96F);
+            this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Dpi;
             this.CancelButton = this.CancelDialogButton;
-            this.ClientSize = new System.Drawing.Size(760, 470);
+            this.ClientSize = new System.Drawing.Size(606, 394);
             this.Controls.Add(this.MainLayoutPanel);
-            this.FormBorderStyle = System.Windows.Forms.FormBorderStyle.FixedDialog;
+            this.FormBorderStyle = System.Windows.Forms.FormBorderStyle.FixedToolWindow;
             this.MaximizeBox = false;
             this.MinimizeBox = false;
             this.Name = "PresetEditorDialog";
-            this.Padding = new System.Windows.Forms.Padding(8);
+            this.Padding = new System.Windows.Forms.Padding(5, 5, 3, 2);
             this.ShowInTaskbar = false;
             this.StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
             this.MainLayoutPanel.ResumeLayout(false);
@@ -607,13 +561,7 @@ namespace Dzmac.Forms
             this.MacTabPage.ResumeLayout(false);
             this.MacLayoutPanel.ResumeLayout(false);
             this.PresetNameGroupBox.ResumeLayout(false);
-            this.PresetNameFlowPanel.ResumeLayout(false);
-            this.PresetNameFlowPanel.PerformLayout();
             this.MacGroupBox.ResumeLayout(false);
-            this.MacInnerLayoutPanel.ResumeLayout(false);
-            this.MacInnerLayoutPanel.PerformLayout();
-            this.CustomMacFlowPanel.ResumeLayout(false);
-            this.CustomMacFlowPanel.PerformLayout();
             this.ProxyGroupBox.ResumeLayout(false);
             this.ProxyGroupBox.PerformLayout();
             this.Ipv4TabPage.ResumeLayout(false);
@@ -644,11 +592,8 @@ namespace Dzmac.Forms
         private System.Windows.Forms.TabPage? Ipv6TabPage;
         private System.Windows.Forms.TableLayoutPanel? MacLayoutPanel;
         private System.Windows.Forms.GroupBox? PresetNameGroupBox;
-        private System.Windows.Forms.FlowLayoutPanel? PresetNameFlowPanel;
         private System.Windows.Forms.Label? PresetNameLabel;
         private System.Windows.Forms.GroupBox? MacGroupBox;
-        private System.Windows.Forms.TableLayoutPanel? MacInnerLayoutPanel;
-        private System.Windows.Forms.FlowLayoutPanel? CustomMacFlowPanel;
         private System.Windows.Forms.GroupBox? ProxyGroupBox;
         private System.Windows.Forms.Label? ProxyPlaceholderLabel;
         private System.Windows.Forms.TableLayoutPanel? Ipv4LayoutPanel;

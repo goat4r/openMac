@@ -1,8 +1,9 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Management;
 using System.Net.NetworkInformation;
+using Microsoft.Win32;
 
 namespace Dzmac.Core
 {
@@ -18,11 +19,16 @@ namespace Dzmac.Core
     {
         public bool IsPhysical { get; }
         public AdapterClassificationSource Source { get; }
+        public bool? IsWindowsConnection { get; }
+        public uint? AdministrativeStatus { get; }
 
-        public AdapterClassification(bool isPhysical, AdapterClassificationSource source)
+        public AdapterClassification(bool isPhysical, AdapterClassificationSource source,
+            bool? isWindowsConnection = null, uint? administrativeStatus = null)
         {
             IsPhysical = isPhysical;
             Source = source;
+            IsWindowsConnection = isWindowsConnection;
+            AdministrativeStatus = administrativeStatus;
         }
     }
 
@@ -45,7 +51,7 @@ namespace Dzmac.Core
                 scope.Connect();
                 using var searcher = new ManagementObjectSearcher(
                     scope,
-                    new ObjectQuery("SELECT InterfaceGuid, HardwareInterface FROM MSFT_NetAdapter WHERE InterfaceGuid IS NOT NULL"));
+                    new ObjectQuery("SELECT InterfaceGuid, HardwareInterface, Hidden, InterfaceAdminStatus, InterfaceOperationalStatus FROM MSFT_NetAdapter WHERE InterfaceGuid IS NOT NULL"));
                 foreach (var adapter in searcher.Get().Cast<ManagementObject>())
                 {
                     var guid = adapter["InterfaceGuid"] as string;
@@ -57,7 +63,12 @@ namespace Dzmac.Core
                     var hardwareInterface = adapter["HardwareInterface"];
                     if (hardwareInterface is bool isPhysical)
                     {
-                        map[guid!] = new AdapterClassification(isPhysical, AdapterClassificationSource.MsftNetAdapter);
+                        var status = adapter["InterfaceOperationalStatus"] as uint?;
+                        var visible = adapter["Hidden"] is bool hidden
+                            ? !hidden && status != (uint)OperationalStatus.NotPresent
+                            : (bool?)null;
+                        map[guid!] = new AdapterClassification(isPhysical, AdapterClassificationSource.MsftNetAdapter,
+                            visible, adapter["InterfaceAdminStatus"] as uint?);
                     }
                 }
             }
@@ -122,14 +133,67 @@ namespace Dzmac.Core
         private static readonly string[] PhysicalBusPrefixes = { "PCI\\", "USB\\", "ACPI\\" };
 
         /// <summary>
+        ///     Writes the dashed original-address record for every Windows connection that lacks one, from its live
+        ///     address. TMAC does this whenever a command names a connection and when its main window opens.
+        ///     Disabled connections have no live address and are skipped, as in TMAC.
+        /// </summary>
+        public static int RecordMissingOriginalAddresses()
+        {
+            try
+            {
+                return RecordMissingOriginalAddresses(GetNetworkAdapters(windowsConnectionsOnly: true), adapter => adapter.RecordOriginalAddressIfAbsent());
+            }
+            catch (Exception ex)
+            {
+                Diagnostics.Warning("original_record_failed", ex.Message);
+                return 0;
+            }
+        }
+
+        internal static int RecordMissingOriginalAddresses(IEnumerable<NetworkAdapter> adapters, Func<NetworkAdapter, bool> record)
+        {
+            var written = 0;
+            foreach (var adapter in adapters)
+            {
+                using (adapter)
+                {
+                    try
+                    {
+                        if (record(adapter))
+                        {
+                            written++;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Diagnostics.Warning("original_record_failed", ex.Message, ("adapter", adapter.Name));
+                    }
+                }
+            }
+
+            return written;
+        }
+
+        /// <summary>
         ///     Collect all network adapters. Returns empty list if it cannot gather data.
         /// </summary>
         /// <param name="vendorManager">Proide this parameter if there is a need to query vendor name from registry MAC value</param>
         /// <returns>Instances of <see cref="NetworkAdapter"/>.</returns>
-        public static IEnumerable<NetworkAdapter> GetNetworkAdapters(VendorList? vendorManager = null, bool physicalOnly = false)
+        public static IEnumerable<NetworkAdapter> GetNetworkAdapters(VendorList? vendorManager = null, bool physicalOnly = false,
+            bool windowsConnectionsOnly = false)
         {
             Diagnostics.Info("adapter_discovery_started", ("vendorManagerProvided", vendorManager is not null));
             var networkInterfaces = GetAll();
+            if (windowsConnectionsOnly && !physicalOnly)
+            {
+                var listedIds = new HashSet<Guid>();
+                foreach (var networkInterface in networkInterfaces)
+                {
+                    if (Guid.TryParse(networkInterface.Id, out var id))
+                        listedIds.Add(id);
+                }
+                networkInterfaces = networkInterfaces.Concat(KernelDebugNetworkInterface.FindMissing(listedIds)).ToArray();
+            }
             var hardwareIdsByConfigId = GetPnpDeviceIdsByConfigId();
             var classificationByConfigId = AdapterClassificationResolver.BuildByConfigIdMap(hardwareIdsByConfigId);
             Diagnostics.Debug("adapter_discovery_raw_count", ("totalDiscovered", networkInterfaces.Length));
@@ -143,16 +207,28 @@ namespace Dzmac.Core
                 })
                 .ToList();
 
-            var filtered = allAdapters
-                .Where(adapter => adapter.HasValidMac || adapter.Classification.IsPhysical)
-                .Select(adapter => adapter.Interface)
-                .OrderByDescending(a => a.Name)
-                .ToList();
+            var hasWindowsInventory = classificationByConfigId.Values.Any(adapter => adapter.IsWindowsConnection.HasValue);
+            var filtered = allAdapters.Where(adapter =>
+            {
+                var knownHardware = adapter.HasValidMac || adapter.Classification.IsPhysical;
+                if (!windowsConnectionsOnly)
+                {
+                    return knownHardware;
+                }
 
-            var ignored = allAdapters
-                .Where(adapter => !adapter.HasValidMac && !adapter.Classification.IsPhysical)
-                .Select(adapter => adapter.Interface)
-                .OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase)
+                if (adapter.Interface is KernelDebugNetworkInterface || adapter.Interface.OperationalStatus == OperationalStatus.NotPresent
+                    && IsKernelDebuggingConnection(adapter.Interface.Id))
+                {
+                    return true;
+                }
+
+                return hasWindowsInventory ? adapter.Classification.IsWindowsConnection == true : knownHardware;
+            }).OrderByDescending(adapter => adapter.Interface.Name).ToList();
+            var includedIds = new HashSet<string>(filtered.Select(adapter => adapter.Interface.Id), StringComparer.OrdinalIgnoreCase);
+
+            var ignored = allAdapters.Select(adapter => adapter.Interface)
+                .Where(item => !includedIds.Contains(item.Id))
+                .OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
             Diagnostics.Info(
@@ -168,12 +244,36 @@ namespace Dzmac.Core
             }
 
             Diagnostics.Info("adapter_discovery_completed", ("totalDiscovered", networkInterfaces.Length), ("usableAdapters", filtered.Count));
-            var result = filtered.Select(networkInterface =>
-                new NetworkAdapter(
-                    networkInterface,
-                    vendorManager,
-                    ResolveClassification(networkInterface.Id, classificationByConfigId, hardwareIdsByConfigId).IsPhysical));
-            return physicalOnly ? result.Where(a => a.IsPhysicalAdapter) : result;
+            return filtered.Where(adapter => !physicalOnly || adapter.Classification.IsPhysical)
+                .Select(adapter => new NetworkAdapter(adapter.Interface, vendorManager, adapter.Classification.IsPhysical)
+                {
+                    AdministrativeStatus = adapter.Interface is KernelDebugNetworkInterface missing
+                        ? missing.AdministrativeStatus : adapter.Classification.AdministrativeStatus,
+                });
+        }
+
+        private static bool IsKernelDebuggingConnection(string adapterId)
+        {
+            if (!Guid.TryParse(adapterId, out var guid))
+            {
+                return false;
+            }
+
+            const string networkClass = @"SYSTEM\CurrentControlSet\Control\Network\{4D36E972-E325-11CE-BFC1-08002BE10318}";
+            try
+            {
+                using var connection = Registry.LocalMachine.OpenSubKey($@"{networkClass}\{guid:B}\Connection");
+                return connection?.GetValue("PnpInstanceId") is string instance
+                    && instance.StartsWith(@"ROOT\KDNIC\", StringComparison.OrdinalIgnoreCase);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return false;
+            }
+            catch (System.Security.SecurityException)
+            {
+                return false;
+            }
         }
 
         /// <summary>

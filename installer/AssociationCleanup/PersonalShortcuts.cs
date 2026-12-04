@@ -1,0 +1,165 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
+
+namespace OpenMac.Setup
+{
+    internal static class PersonalShortcuts
+    {
+        private const string Receipts = @"Software\OpenMAC\Setup\PersonalShortcuts";
+
+        internal static bool Run(string[] args)
+        {
+            if (!Guid.TryParseExact(args[2], "B", out var product) || args[3].Any(c => "DSP".IndexOf(c) < 0)
+                || !MatchesPath(args[1], Path.GetFullPath(args[1])) || !MatchesPath(Path.GetFileName(args[1]), "OpenMAC.exe")
+                || !MatchesPath(Path.GetFileName(args[7]), "msiexec.exe")) return false;
+
+            var folders = new[] { Environment.SpecialFolder.DesktopDirectory, Environment.SpecialFolder.StartMenu, Environment.SpecialFolder.Programs };
+            var paths = folders.Select(f => Environment.GetFolderPath(f, Environment.SpecialFolderOption.DoNotVerify)).ToArray();
+            if (paths.Any(string.IsNullOrWhiteSpace)) return args[3].Length == 0;
+            var desktop = Path.Combine(paths[0], "OpenMAC.lnk");
+            var start = Path.Combine(paths[1], "OpenMAC.lnk");
+            var group = Path.Combine(paths[2], "OpenMAC");
+            // A different account can remove a per-machine product. Never modify its personal folders.
+            if (!MatchesPath(args[4], desktop) || !MatchesPath(args[5], start) || !MatchesPath(args[6], group))
+                return args[3].Length == 0;
+
+            Synchronize(Registry.CurrentUser, product, args[1], args[7], desktop, start, group, args[3]);
+            return true;
+        }
+
+        private static bool MatchesPath(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+        internal static void Synchronize(RegistryKey user, Guid product, string app, string installer,
+                                         string desktop, string start, string group, string selected)
+        {
+            var key = Receipts + "\\" + product.ToString("B");
+            var appDirectory = Path.GetDirectoryName(app)!;
+            var installed = new List<(string Path, string Receipt)>();
+            using var receipt = selected.Length == 0 ? user.OpenSubKey(key, writable: true) : user.CreateSubKey(key);
+            if (receipt == null) return;
+            bool createdGroup = false;
+            try
+            {
+                if (selected.Contains("P") && !Directory.Exists(group))
+                {
+                    Directory.CreateDirectory(group);
+                    receipt.SetValue("OwnsGroup", group);
+                    createdGroup = true;
+                }
+                Sync('D', desktop, "OpenMAC", app);
+                Sync('S', start, "OpenMAC", app);
+                Sync('P', Path.Combine(group, "OpenMAC.lnk"), "OpenMAC", app);
+                Sync('P', Path.Combine(group, "Help.lnk"), "Help", Path.Combine(appDirectory, "help.html"));
+                Sync('P', Path.Combine(group, "Read Me.lnk"), "Read Me File", Path.Combine(appDirectory, "Read Me.txt"));
+                Sync('P', Path.Combine(group, "License.lnk"), "GNU General Public License", Path.Combine(appDirectory, "LICENSE.txt"));
+                Sync('P', Path.Combine(group, "Uninstall OpenMAC.lnk"), "Completely Remove OpenMAC From Your Computer", installer,
+                     "/x " + product.ToString("B").ToUpperInvariant() + " /qf");
+                if (!selected.Contains("P") && Equals(receipt.GetValue("OwnsGroup"), group))
+                {
+                    RemoveEmptyGroup(group);
+                    receipt.DeleteValue("OwnsGroup", false);
+                }
+            }
+            catch
+            {
+                foreach (var link in installed)
+                {
+                    RemoveOwned(link.Path, receipt.GetValue(link.Receipt) as string);
+                    receipt.DeleteValue(link.Receipt, false);
+                }
+                if (createdGroup) { RemoveEmptyGroup(group); receipt.DeleteValue("OwnsGroup", false); }
+                throw;
+            }
+            if (receipt.ValueCount == 0 && receipt.SubKeyCount == 0) user.DeleteSubKey(key, false);
+
+            void Sync(char feature, string path, string description, string target, string arguments = "")
+            {
+                string name = feature + "-" + Path.GetFileName(path);
+                if (feature == 'P' && Directory.Exists(group) && (File.GetAttributes(group) & FileAttributes.ReparsePoint) != 0) return;
+                if (selected.IndexOf(feature) < 0)
+                {
+                    RemoveOwned(path, receipt.GetValue(name) as string);
+                    receipt.DeleteValue(name, false);
+                    return;
+                }
+                if (File.Exists(path) || Directory.Exists(path)) return;
+                var directory = Path.GetDirectoryName(path)!;
+                Directory.CreateDirectory(directory);
+                var temp = Path.Combine(directory, "." + Guid.NewGuid().ToString("N") + ".lnk");
+                try
+                {
+                    WriteLink(temp, target, arguments, description, arguments.Length == 0 ? appDirectory : "");
+                    var proof = Digest(temp);
+                    // File.Move on this volume refuses replacement, including a link added concurrently.
+                    File.Move(temp, path);
+                    try { receipt.SetValue(name, proof); }
+                    catch { RemoveOwned(path, proof); throw; }
+                    installed.Add((path, name));
+                }
+                finally { if (File.Exists(temp)) File.Delete(temp); }
+            }
+        }
+
+        private static string Digest(string path)
+        {
+            using var file = File.OpenRead(path);
+            using var sha = SHA256.Create();
+            return Convert.ToBase64String(sha.ComputeHash(file));
+        }
+
+        private static void RemoveOwned(string path, string? proof)
+        {
+            if (proof == null || !File.Exists(path) || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) return;
+            // Compare and remove the same open file while denying replacement or writes.
+            using var handle = CreateFile(path, 0x80010000, 1, IntPtr.Zero, 3, 0x00200000, IntPtr.Zero);
+            if (handle.IsInvalid) return;
+            using var stream = new FileStream(new SafeFileHandle(handle.DangerousGetHandle(), false), FileAccess.Read);
+            using var sha = SHA256.Create();
+            if (Convert.ToBase64String(sha.ComputeHash(stream)) != proof) return;
+            int delete = 1;
+            if (!SetFileInformationByHandle(handle, 4, ref delete, sizeof(int)))
+                throw new IOException("Windows could not remove the personal shortcut.");
+        }
+
+        [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern SafeFileHandle CreateFile(string path, uint access, uint share, IntPtr security,
+            uint disposition, uint flags, IntPtr template);
+        [DllImport("kernel32", SetLastError = true)]
+        private static extern bool SetFileInformationByHandle(SafeFileHandle file, int informationClass, ref int value, uint size);
+
+        private static void RemoveEmptyGroup(string path)
+        {
+            if (Directory.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0
+                && !Directory.EnumerateFileSystemEntries(path).Any()) Directory.Delete(path, false);
+        }
+
+        private static void WriteLink(string path, string target, string arguments, string description, string workingDirectory)
+        {
+            var shellType = Type.GetTypeFromProgID("WScript.Shell", throwOnError: true)!;
+            var shell = Activator.CreateInstance(shellType)!;
+            try
+            {
+                var link = shellType.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { path })!;
+                try
+                {
+                    var type = link.GetType();
+                    void Set(string property, object value) => type.InvokeMember(property, BindingFlags.SetProperty, null, link, new[] { value });
+                    Set("TargetPath", target);
+                    Set("Arguments", arguments);
+                    Set("Description", description);
+                    Set("WorkingDirectory", workingDirectory);
+                    type.InvokeMember("Save", BindingFlags.InvokeMethod, null, link, Array.Empty<object>());
+                }
+                finally { Marshal.FinalReleaseComObject(link); }
+            }
+            finally { Marshal.FinalReleaseComObject(shell); }
+        }
+    }
+}

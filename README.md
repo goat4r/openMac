@@ -1,10 +1,12 @@
-# DZMAC
+# OpenMAC
 
 [![PR Tests](https://github.com/DeltaZulu-OU/dzmac/actions/workflows/pr-tests.yml/badge.svg)](https://github.com/DeltaZulu-OU/dzmac/actions/workflows/pr-tests.yml)
 [![Dependabot Updates](https://github.com/DeltaZulu-OU/dzmac/actions/workflows/dependabot/dependabot-updates/badge.svg)](https://github.com/DeltaZulu-OU/dzmac/actions/workflows/dependabot/dependabot-updates)
 [![CodeQL](https://github.com/DeltaZulu-OU/dzmac/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/DeltaZulu-OU/dzmac/actions/workflows/github-code-scanning/codeql)
 
 ## Overview
+
+OpenMAC is this workspace's Windows fork of DZMAC. The local Release build is `OpenMAC.exe`, and `OpenMAC.Setup.exe` contains the Windows Installer package. See [BUILD-RUN.md](BUILD-RUN.md) for build and launch instructions.
 
 DZMAC is a Windows desktop application to spoof MAC address. It is a reimplementation of [Technitium MAC Address Changer (TMAC)](https://technitium.com/tmac/), not a reverse-engineering product, but does **not** aim for feature parity.
 
@@ -20,19 +22,19 @@ TMAC has existed for more than a decade and has been widely used. DZMAC tries to
 
 ## Usage
 
-DZMAC shows likely physical network adapters by default. This keeps the main adapter list focused on the devices most users want to manage day to day.
+OpenMAC shows Windows network connections by default, including virtual connections. Clear **Options → Show All Adapters** to show likely physical adapters.
 
-Use **Options → Show All Adapters** to include virtual, logical, VPN, hypervisor, filter, and other software-defined adapters.
+The adapter checkbox opens the confirmation dialog for enabling or disabling that connection.
 
 **File → Export Text Report** exports exactly what is currently visible in the adapter list. To export all adapters, enable **Show All Adapters** first.
 
-Presets are managed from the **Presets** tab. DZMAC supports `.tpf` preset files for the currently supported preset fields. You can open, save, save as, import, and export presets from the **File** menu. Launching DZMAC with a `.tpf` path opens that preset file directly:
+Presets are managed from the **Presets** tab. DZMAC supports `.tpf` preset files for the currently supported preset fields. You can open, save, save as, import, and export presets from the **File** menu. Launching OpenMAC with a `.tpf` path opens that preset file directly:
 
 ```powershell
-DZMAC.exe <path-to-file>.tpf
+OpenMAC.exe "C:\path\to\presets.tpf"
 ```
 
-DZMAC can read supported data from TMAC .tpf files, but updated files are not guaranteed to remain compatible with TMAC.
+OpenMAC reads native TMAC .tpf files. Saving supported edits or exporting native records preserves the native format. Round-tripping edited files in the original TMAC application is still unverified.
 
 See the [wiki](https://github.com/zbalkan/DZMAC/wiki/Help) for help.
 
@@ -67,11 +69,23 @@ DZMAC supports `.tpf` preset workflows, including:
 - creating, editing, deleting, and applying presets from the Presets tab
 - opening, saving, importing, and exporting preset files from the File menu
 - opening a preset file directly at startup
-- optional current-user `.tpf` file association through **File → Associate with Preset Files (.tpf)**
+- optional current-user `.tpf` association through **File → Associate with Preset Files (.tpf)**. Opening an associated file restores an existing OpenMAC window and opens the preset there.
 
 The parser is resilient by design. It reads the supported preset subset and ignores unsupported or unparseable residual data where possible.
 
-It is not backwards compatible. So, DZMAC `.tpf` files cannot be read by TMAC. 
+OpenMAC saves the selected index in its own files. A selection change leaves native TMAC files byte-identical. Native edits preserve unrelated record data, including explicit empty collections. If a save or export would discard unsupported data, OpenMAC asks before converting it.
+
+Choose **New** or **Edit** on the Presets tab to open the three-tab editor. Select the included settings with the IPv4, IPv6, DHCP, DNS, and proxy checkboxes. Right-click a list to add, remove, or copy an entry, or change DNS priority. Choose **File → Save Preset** or **Save Preset As** to write the file. For a preset with **Include MAC Address** cleared, **Apply** reviews the network groups before applying them.
+
+Use **File → Open Preset** to preview a legacy TMAC `.cpf` file. The preview shows the file version, preset names, stored fields and how the TMAC v6 importer reads the IPv4 and proxy flags. It leaves the current preset list and source file intact. Legacy text uses the Windows system code page.
+
+Use **File → Import Presets** to add editable network settings from a `.cpf` file. OpenMAC converts IPv4 and HTTP proxy fields into native TPF records. Legacy network imports use OpenMAC's **Use Original** MAC mode. Saving a mixture of supported OpenMAC presets and native TMAC presets produces one native TPF file.
+
+### Notification area
+
+Enable **System Tray Icon** under **Options**. Click the OpenMAC tray icon once to hide or restore the main window, or right-click it and choose **Hide Window** or **Show Window**. The tray menu also provides updates, help, about, and exit.
+
+Under **Options**, **System Tray Icon** keeps the icon visible while the window is open. **System Tray Animation** cycles through the four original tray frames. **Options → Import TMAC settings** also imports speed units, startup file-association checks, and the automatic-updates preference. OpenMAC saves these preferences in `%LocalAppData%\OpenMAC\tmacv6.set`.
 
 ### Event logs are used for diagnostics
 
@@ -81,21 +95,21 @@ See the [Event Log Catalog](https://github.com/DeltaZulu-OU/dzmac/wiki/Event-Log
 
 ### Portable by design
 
-DZMAC does not currently ship with an installer. It is distributed as a small executable that relies on .NET Framework 4.8.1, which is available by default on supported Windows 10 and Windows 11 endpoints.
+OpenMAC ships as a portable .NET Framework 4.8.1 application and as a Windows installer. Both builds include the offline Help Topics and Read Me.
 
-### Narrower feature scope
+### Windows network settings
 
-The following TMAC-adjacent features are intentionally out of scope for the current DZMAC version:
+**Help → Update OUI List** downloads the IEEE vendor list and saves a version 1 `oui.db` cache in `%LocalAppData%\Dzmac.Core`. It uses the saved `Last-Modified` timestamp for later requests to IEEE and keeps the cache when the list is current. OpenMAC also reads existing CSV caches and can use the vendor database from a standard TMAC v6 installation for offline lookups. The adapter details show the vendor’s postal address when available.
 
-| Feature| DZMAC status |
-|---|---|
-| DHCPv6 | Not supported |
-| Proxy management | Not supported |
-| Auto-updater | Not included |
-| System tray mode | Not included |
-| Tray animation | Not included |
+On **IP Address**, right-click an IPv4 or IPv6 list to add or remove an address, gateway, or DNS server. DNS lists also provide **Move Up** and **Move Down**. Address and gateway removal applies to manually configured entries. Changes to DNS order are saved as manual settings for that adapter and IP version.
 
-Only DHCPv4 is currently supported. Internet Explorer / system proxy configuration, background tray behavior, tray animation, and built-in update infrastructure are deliberately excluded.
+Select an adapter and a native preset, then choose **Apply IPv6**. Static mode adds missing addresses and default routes. Automatic mode enables router discovery and DHCPv6 addressing. An included DNS group updates IPv6 DNS servers. The **Action → DHCPv6** menu controls DHCPv6 mode and renews or releases a lease on the selected adapter.
+
+Use **Options → Internet Explorer HTTP Proxy** for manual proxy settings or **Apply proxy** to review the proxy values from a native preset. Saving updates the default connection for the current Windows account and preserves automatic detection, setup scripts, and bypass settings. Windows policy can make the editor read-only.
+
+### Release check
+
+**Help → Check For Software Updates** compares the installed version with the latest GitHub release of the configured repository (`goat4r/openMac` by default). When a newer version is available, the user can open its setup download or release page. See [BUILD-RUN.md](BUILD-RUN.md) for the repository setting.
 
 ## Development setup
 

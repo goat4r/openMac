@@ -1,5 +1,8 @@
-﻿using System;
+using System;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Security.Principal;
+using System.Threading;
 using System.Windows.Forms;
 using Dzmac.Cli;
 using Dzmac.Core;
@@ -19,27 +22,89 @@ namespace Dzmac
             Application.ApplicationExit += ApplicationExitHandler;
             ConfigReader.Current.ValidateAndWarn();
 
-            if (args is null || args.Length == 0)
+            if (TryGetGuiLaunch(args, out var path))
             {
-                Diagnostics.Info("application_start", ("host", "gui"));
-                Application.EnableVisualStyles();
-                Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new MainForm());
-                return 0;
-            }
-
-            if (args.Length == 1 && args[0].EndsWith(".tpf", StringComparison.OrdinalIgnoreCase))
-            {
-                Diagnostics.Info("application_start", ("host", "gui"), ("source", "file_association"));
-                Application.EnableVisualStyles();
-                Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new MainForm(args[0]));
-                return 0;
+                return RunGui(path);
             }
 
             Diagnostics.Info("application_start", ("host", "cli"));
             EnsureConsole();
             return CliHandler.Run(args);
+        }
+
+        internal static bool TryGetGuiLaunch(string[] args, out string? path)
+        {
+            path = null;
+            if (args.Length == 0
+                || (args.Length == 1 && (string.Equals(args[0], "-help", StringComparison.OrdinalIgnoreCase) || args[0] == "/?")))
+            {
+                return true;
+            }
+
+            return (args.Length == 1 && PresetOpenWindow.TryNormalizePath(args[0], out path))
+                || (args.Length == 2 && string.Equals(args[0], "-o", StringComparison.OrdinalIgnoreCase)
+                    && PresetOpenWindow.TryNormalizePath(args[1], out path));
+        }
+
+        private static int RunGui(string? path)
+        {
+            using var identity = WindowsIdentity.GetCurrent();
+            var channel = "OpenMAC.PresetOpen." + identity.User!.Value;
+            using var instance = new Mutex(false, @"Local\" + channel);
+            var wait = Stopwatch.StartNew();
+            do
+            {
+                if (TryOwnGuiInstance(instance))
+                {
+                    try
+                    {
+                        Diagnostics.Info("application_start", ("host", "gui"), ("source", path is null ? "launch" : "file_association"));
+                        Application.EnableVisualStyles();
+                        Application.SetCompatibleTextRenderingDefault(false);
+                        using var form = new MainForm(path);
+                        using var receiver = new PresetOpenWindow(channel, form.QueuePresetOpen);
+                        Application.Run(form);
+                        return 0;
+                    }
+                    finally
+                    {
+                        instance.ReleaseMutex();
+                    }
+                }
+
+                var window = PresetOpenWindow.Find(channel);
+                if (window != IntPtr.Zero)
+                {
+                    if (PresetOpenWindow.TrySend(window, path))
+                    {
+                        return 0;
+                    }
+
+                    // If the primary exited during the handoff, the next iteration can take over.
+                    if (PresetOpenWindow.Find(channel) != IntPtr.Zero)
+                    {
+                        break;
+                    }
+                }
+
+                Thread.Sleep(50);
+            }
+            while (wait.ElapsedMilliseconds < 5000);
+
+            MessageBox.Show("The existing OpenMAC window could not accept this request.", "OpenMAC", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return 1;
+        }
+
+        private static bool TryOwnGuiInstance(Mutex instance)
+        {
+            try
+            {
+                return instance.WaitOne(0);
+            }
+            catch (AbandonedMutexException)
+            {
+                return true;
+            }
         }
 
         private static void ApplicationExitHandler(object sender, EventArgs e)

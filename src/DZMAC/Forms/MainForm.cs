@@ -1,11 +1,11 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
+using System.Configuration;
 using System.Diagnostics;
 using System.Drawing;
 using System.Linq;
+using System.Management;
 using System.Net.NetworkInformation;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -21,18 +21,7 @@ namespace Dzmac.Forms
 {
     internal partial class MainForm : Form
     {
-        private readonly struct PerformanceSample
-        {
-            public double Value { get; }
-
-            public PerformanceSample(double value)
-            {
-                Value = value;
-            }
-        }
-
         private const string zeroMacValue = "00-00-00-00-00-00";
-        private const int performanceSampleCapacity = 120;
         private const int performanceRefreshMs = 1000;
         private const int vendorComboBatchSize = 200;
         private const int vendorComboLoadAheadThreshold = 20;
@@ -40,22 +29,14 @@ namespace Dzmac.Forms
         private readonly VendorList _vm;
         private readonly AdapterAdminService _adminService;
         private readonly TextNetworkReportBuilder _networkReportBuilder;
-        private readonly object _performanceBufferSync = new object();
+        private readonly OpenMacReleaseCheck _releaseCheck;
+        private static readonly TrafficHistory EmptyTraffic = new TrafficHistory();
+        private readonly Dictionary<string, TrafficHistory> _trafficHistories = new Dictionary<string, TrafficHistory>(StringComparer.OrdinalIgnoreCase);
+        private TrafficHistory _visibleTraffic = EmptyTraffic;
         private readonly System.Windows.Forms.Timer _loadingProgressTimer;
         private readonly System.Windows.Forms.Timer _performanceTimer;
-        private readonly PerformanceSample[] _receivedSamples = new PerformanceSample[performanceSampleCapacity];
-        private readonly PerformanceSample[] _sentSamples = new PerformanceSample[performanceSampleCapacity];
-        private readonly double[] _receivedPaintBuffer = new double[performanceSampleCapacity];
-        private readonly double[] _sentPaintBuffer = new double[performanceSampleCapacity];
-        private int _sampleCount;
-        private int _sampleWriteIndex;
-        private NetworkInterface? _selectedNetworkInterface;
-        private long? _previousReceivedBytes;
-        private long? _previousSentBytes;
-        private long _peakReceivedBitsPerSecond;
-        private long _peakSentBitsPerSecond;
-        private long _previousPerformanceTimestamp;
-        private string? _performanceHistoryConfigId;
+        private readonly double[] _receivedPaintBuffer = new double[TrafficHistory.Capacity];
+        private readonly double[] _sentPaintBuffer = new double[TrafficHistory.Capacity];
         private bool _isRefreshing;
         private bool _isVendorListLoading;
         private bool _isVendorListReady;
@@ -64,27 +45,48 @@ namespace Dzmac.Forms
         private bool _isStartupInitialized;
         private bool _locallyAdministered;
         private bool _persistOriginalMacRecord = true;
+        private bool _changingAdapterState;
         private bool _reenableOnChange;
         private CancellationTokenSource? _refreshCancellation;
         private CancellationTokenSource? _vendorRefreshCancellation;
         private NetworkConnection? _selected;
-        private IReadOnlyDictionary<string, NetworkInterface> _networkInterfacesById = new ReadOnlyDictionary<string, NetworkInterface>(new Dictionary<string, NetworkInterface>());
         private List<Vendor>? _vendorComboItems;
         private int _vendorComboLoadedCount;
-        private readonly List<TpfPreset> _presets = new List<TpfPreset>();
+        private TpfFile _presetFile = new TpfFile();
+        private List<TpfPreset> _presets => _presetFile.Presets;
         private string? _currentPresetFilePath;
-        private readonly string? _startupPresetPath;
-
-        public MainForm(string? startupPresetPath = null)
+        private readonly Button _applyPresetIpv6Button;
+        private readonly Button _applyPresetProxyButton;
+        private readonly ToolStripMenuItem _dhcpv6Menu;
+        private bool _changingIpSettings;
+        private bool _applyingPreset;
+        public MainForm(string? startupPresetPath = null) : this(startupPresetPath, TmacSettings.LocalPath)
         {
+        }
+
+        internal MainForm(string? startupPresetPath, string preferencesPath)
+        {
+            _preferencesPath = preferencesPath;
+            _releaseCheck = new OpenMacReleaseCheck(preferencesPath + ".release-cache.json");
+            _preferences = LoadPreferences(preferencesPath);
             _vm = new VendorList();
             _adminService = new AdapterAdminService();
             _networkReportBuilder = new TextNetworkReportBuilder();
             _connectionDetailsTooltip = new ToolTip();
-            _startupPresetPath = startupPresetPath;
             InitializeComponent();
             Icon = AppIconProvider.GetIcon();
+            ConfigureNotificationArea();
+            _presetOpenTimer = new System.Windows.Forms.Timer(components) { Interval = 100 };
+            _presetOpenTimer.Tick += PresetOpenTimer_Tick;
             ConfigureV1Surface();
+            ConfigureCompactStatus();
+            _dhcpv6Menu = new ToolStripMenuItem("DHCPv6") { Enabled = false };
+            _dhcpv6Menu.DropDownItems.Add("Release lease...", null, async (_, _) => await ChangeDhcpv6LeaseAsync(renew: false));
+            _dhcpv6Menu.DropDownItems.Add("Renew lease...", null, async (_, _) => await ChangeDhcpv6LeaseAsync(renew: true));
+            ActionMenu!.DropDownItems.Add(_dhcpv6Menu);
+            ConfigureIpContextMenus();
+            ConfigureUpdatePreference();
+            ConfigureOptionsMenu();
             _loadingPanel!.BringToFront();
             _loadingPanel.Visible = true;
             _loadingProgressTimer = new System.Windows.Forms.Timer { Interval = 60 };
@@ -95,7 +97,13 @@ namespace Dzmac.Forms
 
             InfoTabs!.SelectedIndexChanged += InfoTabs_SelectedIndexChanged;
             Shown += MainForm_ShownAsync;
-            ConnectionsGrid!.EmptyListMsg = Resources.StatusNoAdaptersLoaded;
+            ConnectionsGrid!.CheckBoxes = true;
+            ConnectionsGrid.BooleanCheckStateGetter = row => ((NetworkConnection)row).DisplayChecked;
+            ConnectionsGrid.BooleanCheckStatePutter = OnAdapterChecked;
+            ConnectionsGrid.GridLines = true;
+            ConnectionsGrid.UseAlternatingBackColors = !SystemInformation.HighContrast;
+            ConnectionsGrid.AlternateRowBackColor = SystemColors.Window.GetBrightness() < 0.5f ? Color.FromArgb(28, 28, 28) : Color.FromArgb(240, 240, 240);
+            ConnectionsGrid.EmptyListMsg = Resources.StatusNoAdaptersLoaded;
             VendorComboBox!.Enabled = false;
             VendorComboBox.DropDown += VendorComboBox_DropDown;
             VendorComboBox.SelectionChangeCommitted += VendorComboBox_SelectionChangeCommitted;
@@ -103,15 +111,37 @@ namespace Dzmac.Forms
             VendorComboBox.MouseWheel += VendorComboBox_MouseWheel;
             VendorComboBox.KeyDown += VendorComboBox_KeyDown;
             PersistentAddressCheckBox!.Checked = true;
-            _currentPresetFilePath = !string.IsNullOrWhiteSpace(_startupPresetPath)
-                ? _startupPresetPath
-                : System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "default.tpf");
-            _presetListBox!.SelectedIndexChanged += (_, __) => BindSelectedPresetDetails();
+            _currentPresetFilePath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "default.tpf");
+            _presetListBox!.SelectionMode = SelectionMode.MultiExtended;
+            _presetListBox.SelectedIndexChanged += (_, __) => BindSelectedPresetDetails();
+            _presetListBox.DoubleClick += PresetEditButton_Click;
+            _presetListBox.KeyDown += PresetListBox_KeyDown;
             _presetNewButton!.Click += PresetNewButton_Click;
             _presetEditButton!.Click += PresetEditButton_Click;
             _presetDeleteButton!.Click += PresetDeleteButton_Click;
             _presetApplyButton!.Click += PresetApplyButton_Click;
-            LoadPresetFileIfExists(_currentPresetFilePath, mustExist: !string.IsNullOrWhiteSpace(_startupPresetPath));
+            _applyPresetIpv6Button = new Button { Text = "Apply IPv6...", AutoSize = true, Height = _presetApplyButton.Height, Enabled = false };
+            _applyPresetIpv6Button.Click += ApplyPresetIpv6Button_Click;
+            PresetButtonFlowPanel!.Controls.Add(_applyPresetIpv6Button);
+            _applyPresetProxyButton = new Button { Text = "Apply proxy...", AutoSize = true, Height = _presetApplyButton.Height, Enabled = false };
+            _applyPresetProxyButton.Click += (_, _) =>
+            {
+                if (GetPresetProxy(GetSelectedPreset()) is { Included: true } proxy)
+                {
+                    EditWindowsProxy(proxy);
+                }
+            };
+            PresetButtonFlowPanel.Controls.Add(_applyPresetProxyButton);
+            ConfigureReferencePalette();
+            if (!string.IsNullOrWhiteSpace(startupPresetPath) && LoadPresetFileIfExists(startupPresetPath, mustExist: true))
+            {
+                InfoTabs.SelectedTab = PresetsPage;
+            }
+            else
+            {
+                LoadPresetFileIfExists(_currentPresetFilePath);
+            }
+            BindPreferences();
             UpdateSelectionState();
         }
 
@@ -121,7 +151,9 @@ namespace Dzmac.Forms
 
         private void AboutItem_Click(object sender, EventArgs e) => new AboutBox().Show(this);
 
-        private void AssociateItem_Click(object sender, EventArgs e)
+        private void AssociateItem_Click(object sender, EventArgs e) => OfferPresetAssociation();
+
+        private void OfferPresetAssociation()
         {
             var executablePath = Application.ExecutablePath;
             var approvalResult = MessageBox.Show(
@@ -138,8 +170,11 @@ namespace Dzmac.Forms
             try
             {
                 TpfFileAssociationService.AssociateWithCurrentUser(executablePath);
-                MainStatusBar!.Text = "Associated .tpf files with dzmac for current user.";
-                _ = MessageBox.Show("Successfully associated .tpf files with dzmac.", Resources.Success_Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                var message = TpfFileAssociationService.IsAssociatedWith(executablePath)
+                    ? "Successfully associated .tpf files with OpenMAC."
+                    : "OpenMAC is registered for .tpf files. Select OpenMAC in Windows Default apps to change the current handler.";
+                MainStatusBar!.Text = message;
+                _ = MessageBox.Show(this, message, Resources.Success_Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (Exception ex)
             {
@@ -205,7 +240,58 @@ namespace Dzmac.Forms
             }
         }
 
-        private void CheckUpdateItem_Click(object sender, EventArgs e) => NotImplemented();
+        private async void CheckUpdateItem_Click(object sender, EventArgs e) => await CheckForReleaseAsync(manual: true);
+
+        private async Task CheckForReleaseAsync(bool manual)
+        {
+            const string title = "OpenMAC updates";
+            if (!CheckUpdateItem!.Enabled || IsDisposed)
+            {
+                return;
+            }
+
+            var feed = OpenMacProject.LatestReleaseApi(OpenMacProject.Repository);
+            CheckUpdateItem.Enabled = false;
+            var installed = OpenMacReleaseCheck.InstalledVersion;
+            try
+            {
+                var release = await _releaseCheck.CheckAsync(feed, installed, revalidate: !manual);
+                if (IsDisposed || (!manual && !_preferences.AutomaticUpdatesEnabled))
+                {
+                    return;
+                }
+
+                SaveNextUpdateCheck(DateTime.Now);
+                if (release is { } update)
+                {
+                    var action = update.Setup is null ? "Open the release page?" : "Open the setup download in your browser?";
+                    if (MessageBox.Show(this, $"OpenMAC {update.Version} is available. {action}", title,
+                        MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
+                    {
+                        VisitUrl((update.Setup ?? update.Page).AbsoluteUri);
+                    }
+                }
+                else if (manual)
+                {
+                    MessageBox.Show(this, $"OpenMAC {installed} is up to date.", title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+            }
+            catch (Exception ex) when (ex is System.Net.Http.HttpRequestException || ex is System.IO.InvalidDataException
+                || ex is OperationCanceledException)
+            {
+                if (manual && !IsDisposed)
+                {
+                    MessageBox.Show(this, ex.Message, title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+            }
+            finally
+            {
+                if (!IsDisposed)
+                {
+                    CheckUpdateItem.Enabled = true;
+                }
+            }
+        }
 
         private void CliParamsHelpItem_Click(object sender, EventArgs e) => new CommandLineParametersHelpForm().Show(this);
 
@@ -338,6 +424,77 @@ namespace Dzmac.Forms
 
         private void ExitItem_Click(object sender, EventArgs e) => Close();
 
+        private void ConfigureNotificationArea()
+        {
+            components ??= new System.ComponentModel.Container();
+            var trayCommands = new ToolStripItem[]
+            {
+                new ToolStripSeparator(),
+                new ToolStripMenuItem("Check For Software &Updates", null, CheckUpdateItem_Click),
+                new ToolStripSeparator(),
+                new ToolStripMenuItem("OpenMAC &Issues", null, ProjectIssuesItem_Click),
+                new ToolStripMenuItem("OpenMAC &Website", null, ProjectWebsiteItem_Click),
+                new ToolStripSeparator(),
+                new ToolStripMenuItem("&Help Topics", null, HelpTopicsItem_Click),
+                new ToolStripMenuItem("&About OpenMAC", null, AboutItem_Click),
+                new ToolStripSeparator(),
+            };
+            _notificationArea = new NotificationArea(this, _preferences.ShowTrayIcon, _preferences.AnimateTrayIcon, trayCommands);
+            components.Add(_notificationArea);
+
+            _showTrayIconItem = new ToolStripMenuItem("System Tray &Icon")
+            {
+                CheckOnClick = true
+            };
+            _showTrayIconItem.CheckedChanged += (_, _) =>
+            {
+                SavePreferencesFromMenu();
+                _notificationArea.SetShowIcon(_showTrayIconItem.Checked);
+            };
+
+            _animateTrayIconItem = new ToolStripMenuItem("System Tray &Animation")
+            {
+                CheckOnClick = true
+            };
+            _animateTrayIconItem.CheckedChanged += (_, _) =>
+            {
+                SavePreferencesFromMenu();
+                _notificationArea.SetAnimateIcon(_animateTrayIconItem.Checked);
+            };
+        }
+
+        private void ConfigureUpdatePreference()
+        {
+            _automaticUpdateTimer = new System.Windows.Forms.Timer(components) { Interval = 10_000 };
+            _automaticUpdateTimer.Tick += AutomaticUpdateTimer_Tick;
+            _automaticUpdatesItem = new ToolStripMenuItem("Automatic &Updates Enabled")
+            {
+                CheckOnClick = true,
+            };
+            _automaticUpdatesItem.CheckedChanged += (_, _) =>
+            {
+                if (!_bindingPreferences)
+                {
+                    SavePreferencesFromMenu();
+                    ResetAutomaticUpdateTimer();
+                }
+            };
+        }
+
+        private void EditWindowsProxy(TpfProxySettings? preset = null)
+        {
+            try
+            {
+                using var dialog = new WindowsProxyDialog(WindowsProxySettings.Read(), WindowsProxySettings.IsManaged(), preset);
+                dialog.ShowDialog(this);
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception || ex is UnauthorizedAccessException
+                || ex is System.Security.SecurityException)
+            {
+                MessageBox.Show(this, ex.Message, "Windows proxy", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
         private void ExportPresetItem_Click(object sender, EventArgs e)
         {
             if (_presets.Count == 0)
@@ -371,9 +528,20 @@ namespace Dzmac.Forms
                 exportFile.Presets.Add(ClonePreset(_presets[selectedIndex]));
             }
 
-            exportFile.SelectedPresetIndex = 0;
-            TpfSerializer.Save(saveDialog.FileName, exportFile);
-            MainStatusBar!.Text = $"Exported {exportFile.Presets.Count} preset(s) to {saveDialog.FileName}.";
+            try
+            {
+                if (!ConfirmPresetSave(exportFile, "Export Presets"))
+                {
+                    return;
+                }
+
+                TpfSerializer.Save(saveDialog.FileName, exportFile);
+                MainStatusBar!.Text = $"Exported {exportFile.Presets.Count} preset(s) to {saveDialog.FileName}.";
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.Message, "Export Presets", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
         }
 
         private void ExportReportItem_Click(object sender, EventArgs e)
@@ -385,10 +553,9 @@ namespace Dzmac.Forms
             }
 
             using var dialog = new SaveFileDialog();
-            dialog.Title = Resources.ExportTextReport_Title;
-            dialog.Filter = Resources.ExportFileFilter;
+            dialog.Title = "Save Text Report As";
+            dialog.Filter = "Text File (*.txt)|*.txt";
             dialog.DefaultExt = "txt";
-            dialog.FileName = $"dzmac-Text-Report-{DateTime.Now:yyyyMMdd-HHmmss}.txt";
 
             if (dialog.ShowDialog(this) != DialogResult.OK)
             {
@@ -398,23 +565,45 @@ namespace Dzmac.Forms
             try
             {
                 var report = BuildTextReport();
-                System.IO.File.WriteAllText(dialog.FileName, report, Encoding.UTF8);
+                TextNetworkReportBuilder.WriteFile(dialog.FileName, report);
                 MainStatusBar!.Text = $"Report exported: {dialog.FileName}";
             }
             catch (Exception ex)
             {
                 MainStatusBar!.Text = Resources.ExportFailed;
                 _ = MessageBox.Show(ex.Message, Resources.ExportTextReport_Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            if (string.Equals(System.IO.Path.GetExtension(dialog.FileName), ".txt", StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    using var viewer = Process.Start(new ProcessStartInfo(dialog.FileName) { UseShellExecute = true, Verb = "open" });
+                }
+                catch (System.ComponentModel.Win32Exception ex)
+                {
+                    MainStatusBar!.Text = $"Report saved. The text viewer could not open it. {ex.Message}";
+                }
             }
         }
 
-        private void HelpTopicsItem_Click(object sender, EventArgs e) => VisitUrl("https://github.com/DeltaZulu-OU/dzmac/wiki/Help");
+        // TMAC's Blog and Website slots now open the project's GitHub issues and repository pages.
+        private void ProjectIssuesItem_Click(object sender, EventArgs e) => VisitUrl(OpenMacProject.IssuesPage(OpenMacProject.Repository).AbsoluteUri);
+
+        private void ProjectWebsiteItem_Click(object sender, EventArgs e) => VisitUrl(OpenMacProject.HomePage(OpenMacProject.Repository).AbsoluteUri);
+
+        private void HelpTopicsItem_Click(object sender, EventArgs e)
+        {
+            var help = System.IO.Path.Combine(AppContext.BaseDirectory, "help.html");
+            VisitUrl(System.IO.File.Exists(help) ? help : OpenMacProject.HomePage(OpenMacProject.Repository).AbsoluteUri);
+        }
 
         private void ImportPresetItem_Click(object sender, EventArgs e)
         {
             using var openDialog = new OpenFileDialog
             {
-                Filter = "TPF Preset Files (*.tpf)|*.tpf|All Files (*.*)|*.*",
+                Filter = "Preset files (*.tpf;*.cpf)|*.tpf;*.cpf|TPF preset files (*.tpf)|*.tpf|Legacy CPF presets (*.cpf)|*.cpf|All files (*.*)|*.*",
                 DefaultExt = "tpf",
                 CheckFileExists = true
             };
@@ -424,10 +613,11 @@ namespace Dzmac.Forms
                 return;
             }
 
+            bool legacyFile;
             TpfFile imported;
             try
             {
-                imported = TpfSerializer.Load(openDialog.FileName);
+                imported = LegacyCpfImporter.LoadForImport(openDialog.FileName, out legacyFile);
             }
             catch (Exception ex)
             {
@@ -441,12 +631,14 @@ namespace Dzmac.Forms
                 return;
             }
 
-            using var picker = new PresetSelectionDialog("Import Presets", imported.Presets);
+            var importTitle = legacyFile ? "Import Legacy Network Settings" : "Import Presets";
+            using var picker = new PresetSelectionDialog(importTitle, imported.Presets);
             if (picker.ShowDialog(this) != DialogResult.OK || picker.SelectedIndices.Count == 0)
             {
                 return;
             }
 
+            var firstImportedIndex = _presets.Count;
             var importedCount = 0;
             var duplicatePresetNames = new List<string>();
             foreach (var selectedIndex in picker.SelectedIndices)
@@ -479,11 +671,18 @@ namespace Dzmac.Forms
             }
 
             BindPresetList();
+            _presetListBox!.SelectedIndex = firstImportedIndex;
             MainStatusBar!.Text = $"Imported {importedCount} preset(s) from {openDialog.FileName}.";
         }
 
         private void MainForm_FormClosing(object sender, FormClosingEventArgs e)
         {
+            if (e.CloseReason == CloseReason.UserClosing && (_changingIpSettings || _applyingPreset))
+            {
+                e.Cancel = true;
+                return;
+            }
+
             _refreshCancellation?.Cancel();
             _refreshCancellation?.Dispose();
             _vendorRefreshCancellation?.Cancel();
@@ -500,7 +699,6 @@ namespace Dzmac.Forms
 
         private void MainForm_LoadAsync(object sender, EventArgs e)
         {
-            ShowSpeedInKBytesPerSecItem!.Checked = Settings.Default.ShowSpeedInKBytesPerSec;
             ShowAllAdaptersItem!.Checked = Settings.Default.ShowAllAdapters;
         }
 
@@ -525,10 +723,16 @@ namespace Dzmac.Forms
         {
             try
             {
-                var interfaceCacheTask = InitializeNetworkInterfaceCacheAsync();
+                // Like TMAC's main window, record missing original addresses before the connections are shown.
+                _ = await Task.Run(() => NetworkAdapterFactory.RecordMissingOriginalAddresses());
                 var refreshTask = RefreshConnectionsBackground(clearListWhileLoading: true);
                 _ = LoadVendorsInBackground();
-                await Task.WhenAll(interfaceCacheTask, refreshTask);
+                ResetAutomaticUpdateTimer();
+                if (_preferences.CheckFileAssociation && !TpfFileAssociationService.IsAssociatedWith(Application.ExecutablePath))
+                {
+                    OfferPresetAssociation();
+                }
+                await refreshTask;
             }
             catch (Exception ex)
             {
@@ -561,7 +765,31 @@ namespace Dzmac.Forms
             Diagnostics.Warning("dhcp_action_failed", $"Could not {actionName} for '{selectedAdapterName}'. {operationMessage}", ("operationCode", operationResult.Code.ToString()));
         }
 
-        private void MainForm_Resize(object sender, EventArgs e) => ConnectionsGrid!.AutoResizeColumns();
+        private void MainForm_Resize(object sender, EventArgs e) => SizeConnectionColumns();
+
+        private void SizeConnectionColumns()
+        {
+            if (ConnectionsGrid is null)
+            {
+                return;
+            }
+
+            var scale = DeviceDpi / 96.0;
+            foreach (OLVColumn column in ConnectionsGrid.Columns)
+            {
+                var width = column.AspectName switch
+                {
+                    nameof(NetworkConnection.ConnectionName) => 197,
+                    nameof(NetworkConnection.Changed) => 63,
+                    nameof(NetworkConnection.MacAddress) => 116,
+                    nameof(NetworkConnection.LinkStatus) => 130,
+                    nameof(NetworkConnection.Speed) => 62,
+                    _ => column.Width,
+                };
+                column.Width = (int)Math.Round(width * scale);
+                column.TextAlign = column.AspectName == nameof(NetworkConnection.ConnectionName) ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+            }
+        }
 
         private void LoadingProgressTimer_Tick(object sender, EventArgs e)
         {
@@ -576,39 +804,24 @@ namespace Dzmac.Forms
 
         private void NetworkConnectionsItem_Click(object sender, EventArgs e) => OpenNetworkConnections();
 
-        private void SetConnectionDetailValue(Label? label, string? value)
+        private void SetConnectionDetailValue(Control? field, string? value)
         {
-            if (label is null)
+            if (field is null)
             {
                 return;
             }
             var displayValue = string.IsNullOrWhiteSpace(value) ? "..." : value;
-            label.Text = displayValue;
-            _connectionDetailsTooltip.SetToolTip(label, displayValue == "..." ? string.Empty : displayValue);
+            field.Text = displayValue;
+            _connectionDetailsTooltip.SetToolTip(field, displayValue == "..." ? string.Empty : displayValue);
         }
 
-        private void InfoTabs_SelectedIndexChanged(object sender, EventArgs e)
-        {
-            if (_selected is null)
-            {
-                StopPerformanceMonitoring();
-                return;
-            }
-
-            if (!IsPerformanceTabVisible())
-            {
-                StopPerformanceMonitoring(resetPerformanceState: false);
-                return;
-            }
-
-            RestartPerformanceMonitoring(_selected.ConfigId);
-        }
+        private void InfoTabs_SelectedIndexChanged(object sender, EventArgs e) => ShowSelectedTraffic();
 
         private void OpenPresetItem_Click(object sender, EventArgs e)
         {
             using var openDialog = new OpenFileDialog
             {
-                Filter = "TPF Preset Files (*.tpf)|*.tpf|All Files (*.*)|*.*",
+                Filter = "Preset files (*.tpf;*.cpf)|*.tpf;*.cpf|TPF preset files (*.tpf)|*.tpf|Legacy CPF presets (*.cpf)|*.cpf|All files (*.*)|*.*",
                 DefaultExt = "tpf",
                 CheckFileExists = true
             };
@@ -618,7 +831,23 @@ namespace Dzmac.Forms
                 return;
             }
 
-            LoadPresetFileIfExists(openDialog.FileName, mustExist: true);
+            var path = openDialog.FileName;
+            if (string.Equals(System.IO.Path.GetExtension(path), ".cpf", StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    using var preview = new LegacyCpfPreview(path, LegacyCpfReader.Load(path));
+                    preview.ShowDialog(this);
+                }
+                catch (Exception ex) when (ex is System.IO.IOException || ex is System.IO.InvalidDataException || ex is UnauthorizedAccessException)
+                {
+                    MessageBox.Show(this, ex.Message, "Open Legacy Preset", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+
+                return;
+            }
+
+            LoadPresetFileIfExists(path, mustExist: true);
         }
 
         private void PersistentAddressCheckBox_CheckedChanged(object sender, EventArgs e) => _persistOriginalMacRecord = PersistentAddressCheckBox?.Checked ?? false;
@@ -762,35 +991,20 @@ namespace Dzmac.Forms
                 return;
             }
 
-            _currentPresetFilePath = saveDialog.FileName;
-            SavePresetsToCurrentPath();
+            SavePresetsToCurrentPath(saveDialog.FileName);
         }
 
         private void SavePresetItem_Click(object sender, EventArgs e) => SavePresetsToCurrentPath();
 
-        private void ShowSpeedInKBytesPerSecItem_CheckedChanged(object sender, EventArgs e)
-        {
-            var showSpeedInKBytesPerSec = ShowSpeedInKBytesPerSecItem!.Checked;
-            Settings.Default.ShowSpeedInKBytesPerSec = showSpeedInKBytesPerSec;
-            Settings.Default.Save();
+        private void ShowSpeedInKBytesPerSecItem_CheckedChanged(object sender, EventArgs e) => SavePreferencesFromMenu();
 
-            if (NetworkConnections is null || NetworkConnections.Count == 0)
+        private async void ShowAllAdaptersItem_CheckedChanged(object sender, EventArgs e)
+        {
+            if (!_isStartupInitialized)
             {
                 return;
             }
 
-            foreach (var networkConnection in NetworkConnections)
-            {
-                networkConnection.ShowSpeedInKBytesPerSec = showSpeedInKBytesPerSec;
-            }
-
-            ConnectionsGrid!.BeginUpdate();
-            ConnectionsGrid.RefreshObjects(NetworkConnections);
-            ConnectionsGrid.EndUpdate();
-        }
-
-        private async void ShowAllAdaptersItem_CheckedChanged(object sender, EventArgs e)
-        {
             Settings.Default.ShowAllAdapters = ShowAllAdaptersItem!.Checked;
             Settings.Default.Save();
             await RefreshConnectionsBackground();
@@ -822,9 +1036,14 @@ namespace Dzmac.Forms
 
             try
             {
-                await _vm.RefreshAsync(_vendorRefreshCancellation.Token);
-                _ = MessageBox.Show(Resources.VendorListUpdated, Resources.UpdateOui_Title, MessageBoxButtons.OK);
-                ResetVendorComboData();
+                var changed = await _vm.RefreshAsync(_vendorRefreshCancellation.Token);
+                _ = MessageBox.Show(changed ? Resources.VendorListUpdated : Resources.VendorListAlreadyCurrent,
+                    Resources.UpdateOui_Title, MessageBoxButtons.OK);
+                if (changed)
+                {
+                    ResetVendorComboData();
+                    await RefreshConnectionsBackground();
+                }
                 MainStatusBar.Text = Resources.StatusReady;
             }
             catch (OperationCanceledException)
@@ -921,7 +1140,7 @@ namespace Dzmac.Forms
                 listView.Items.Add(new ListViewItem(fallback));
             }
 
-            listView.AutoResizeColumns(ColumnHeaderAutoResizeStyle.ColumnContent);
+            IpListViewLayout.FitColumns(listView);
             listView.EndUpdate();
         }
 
@@ -970,28 +1189,50 @@ namespace Dzmac.Forms
                 SetConnectionDetailValue(ActiveMacVendorTextbox, null);
                 DhcpEnabledItem!.Checked = false;
                 BindIpAddressDetails();
-                StopPerformanceMonitoring();
+                ShowSelectedTraffic();
                 UpdateSelectionState();
                 return;
             }
 
-            SetConnectionDetailValue(ConnectionValueTextbox, _selected!.Name);
-            SetConnectionDetailValue(DeviceValueTextbox, _selected!.Device);
-            SetConnectionDetailValue(HardwareIdValueTextbox, _selected!.HardwareId);
-            SetConnectionDetailValue(ConfigIdValueTextbox, _selected!.ConfigId);
-            SetConnectionDetailValue(Ipv4ValueTextbox, _selected!.IPv4Status);
-            SetConnectionDetailValue(Ipv6ValueTextbox, _selected!.IPv6Status);
-            SetConnectionDetailValue(OriginalMacValueTextbox, _selected!.OriginalMac);
-            SetConnectionDetailValue(OriginalMacVendorTextbox, _selected!.OriginalVendor);
-            SetConnectionDetailValue(ActiveMacValueTextbox, _selected!.ActiveMac);
-            SetConnectionDetailValue(ActiveMacVendorTextbox, _selected!.ActiveVendor);
-            DhcpEnabledItem!.Checked = _selected!.IsDhcpEnabled;
+            var selected = _selected!;
+            SetConnectionDetailValue(ConnectionValueTextbox, selected.Name);
+            SetConnectionDetailValue(DeviceValueTextbox, selected.Device);
+            SetConnectionDetailValue(HardwareIdValueTextbox, ReportNetworkSettings.ReadHardwareId(selected.HardwareId));
+            SetConnectionDetailValue(ConfigIdValueTextbox, selected.ConfigId.ToUpperInvariant());
+            SetConnectionDetailValue(Ipv4ValueTextbox, selected.IPv4Status);
+            SetConnectionDetailValue(Ipv6ValueTextbox, selected.IPv6Status);
+
+            SetConnectionDetailValue(OriginalMacValueTextbox, selected.OriginalMac);
+            SetConnectionDetailValue(OriginalMacVendorTextbox, selected.OriginalVendorDetails ?? "Unknown Vendor");
+            SetConnectionDetailValue(ActiveMacValueTextbox, selected.DisplayMac);
+            SetConnectionDetailValue(ActiveMacVendorTextbox, selected.ActiveVendorDetails ?? "Unknown Vendor");
+            DhcpEnabledItem!.Checked = selected.IsDhcpEnabled;
             BindIpAddressDetails();
-            if (IsPerformanceTabVisible())
-            {
-                RestartPerformanceMonitoring(_selected!.ConfigId);
-            }
+            ShowSelectedTraffic();
             UpdateSelectionState();
+        }
+
+        private void ConfigureCompactStatus()
+        {
+            MainStatusBar!.Visible = false;
+            var status = new ToolStripLabel
+            {
+                Alignment = ToolStripItemAlignment.Right,
+                AccessibleName = "OpenMAC status",
+                AutoSize = false,
+                Size = new Size(365, 19),
+                TextAlign = ContentAlignment.MiddleRight,
+            };
+            Toolbar!.ShowItemToolTips = true;
+            Toolbar.AutoSize = false;
+            Toolbar.Height = Math.Max(Toolbar.Font.Height + 6, status.Height + 2);
+            Toolbar.Items.Add(status);
+            MainStatusBar.TextChanged += (_, _) =>
+            {
+                var text = MainStatusBar.Text;
+                status.Text = text == "Ready" ? string.Empty : text;
+                status.ToolTipText = text;
+            };
         }
 
         private void ConfigureV1Surface()
@@ -1009,7 +1250,7 @@ namespace Dzmac.Forms
             toolStripSeparator7!.Visible = false;
             CliParamsHelpItem!.Visible = true;
             toolStripSeparator6!.Visible = true;
-            CheckUpdateItem!.Visible = false;
+            CheckUpdateItem!.Visible = true;
 
             PersistentAddressCheckBox!.Visible = true;
         }
@@ -1019,7 +1260,7 @@ namespace Dzmac.Forms
             var draft = new TpfPreset
             {
                 Name = string.Empty,
-                MacMode = TpfMacMode.Original,
+                MacMode = TpfMacMode.Excluded,
                 CustomMac = string.Empty,
                 Ipv4 = null
             };
@@ -1074,40 +1315,188 @@ namespace Dzmac.Forms
             _presetListBox.SelectedIndex = selectedIndex;
         }
 
+        private void PresetListBox_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Delete)
+            {
+                e.SuppressKeyPress = true;
+                PresetDeleteButton_Click(sender, e);
+            }
+        }
+
         private void PresetDeleteButton_Click(object sender, EventArgs e)
         {
-            var selectedIndex = _presetListBox!.SelectedIndex;
-            if (selectedIndex < 0 || selectedIndex >= _presets.Count)
+            var indices = _presetListBox!.SelectedIndices.Cast<int>().OrderByDescending(index => index).ToArray();
+            if (indices.Length == 0)
             {
                 return;
             }
 
-            var selectedPreset = _presets[selectedIndex];
-            var confirmDelete = MessageBox.Show(
-                $"Delete preset '{selectedPreset.Name}'?",
-                "Delete Preset",
-                MessageBoxButtons.YesNo,
-                MessageBoxIcon.Warning);
+            var message = indices.Length == 1
+                ? $"Delete preset '{_presets[indices[0]].Name}'?"
+                : $"Delete the {indices.Length} selected presets?";
+            var confirmDelete = MessageBox.Show(this, message, "Delete Preset",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
             if (confirmDelete != DialogResult.Yes)
             {
                 return;
             }
 
-            _presets.RemoveAt(selectedIndex);
+            foreach (var index in indices)
+            {
+                _presets.RemoveAt(index);
+            }
+
             BindPresetList();
+        }
+
+        private static TpfIpv6Settings? GetPresetIpv6(TpfPreset? preset)
+        {
+            return preset?.NativeRecord is TmacTpfSourceRecord record ? preset.EditedIpv6 ?? TmacTpfLayout.ReadIpv6(record) : null;
+        }
+
+        private static TpfProxySettings? GetPresetProxy(TpfPreset? preset)
+        {
+            return preset?.NativeRecord is TmacTpfSourceRecord record ? preset.EditedProxy ?? TmacTpfLayout.ReadProxy(record) : null;
+        }
+
+        private void UpdatePresetNetworkActions()
+        {
+            var preset = GetSelectedPreset();
+            var canChangeIpv6 = CanEditLiveIp;
+            _presetApplyButton!.Enabled = canChangeIpv6 && preset is not null;
+            _applyPresetIpv6Button.Enabled = canChangeIpv6 && GetPresetIpv6(preset) is { Included: true };
+            _dhcpv6Menu.Enabled = canChangeIpv6;
+            _applyPresetProxyButton.Enabled = GetPresetProxy(preset) is { Included: true };
+        }
+
+        private async Task ChangeDhcpv6LeaseAsync(bool renew)
+        {
+            var connection = _selected;
+            if (connection is null || !CanEditLiveIp)
+            {
+                return;
+            }
+
+            var action = renew ? "Renew" : "Release";
+            var title = $"{action} DHCPv6 lease";
+            if (MessageBox.Show(this, $"{action} the DHCPv6 lease on '{connection.Name}'?", title,
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            {
+                return;
+            }
+
+            _changingIpSettings = true;
+            _presetApplyButton!.Enabled = false;
+            UpdatePresetNetworkActions();
+            try
+            {
+                MainStatusBar!.Text = $"{title} on '{connection.Name}'...";
+                await Task.Run(() => Ipv6PresetPlan.ChangeDhcpLeaseAsync(connection.ConfigId, renew));
+                MainStatusBar.Text = $"DHCPv6 lease {(renew ? "renewed" : "released")} on '{connection.Name}'.";
+            }
+            catch (Exception ex) when (ex is InvalidOperationException || ex is NetworkInformationException
+                || ex is System.ComponentModel.Win32Exception || ex is TimeoutException)
+            {
+                MainStatusBar!.Text = $"DHCPv6 lease action failed on '{connection.Name}'.";
+                MessageBox.Show(this, ex.Message, title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            finally
+            {
+                _changingIpSettings = false;
+                _ = RefreshConnectionsBackground();
+                UpdatePresetNetworkActions();
+            }
+        }
+
+        private async void ApplyPresetIpv6Button_Click(object sender, EventArgs e)
+        {
+            var preset = GetSelectedPreset();
+            var connection = _selected;
+            var settings = GetPresetIpv6(preset);
+            if (preset is null || connection is null || settings is not { Included: true } || !CanEditLiveIp)
+            {
+                return;
+            }
+
+            _changingIpSettings = true;
+            _presetApplyButton!.Enabled = false;
+            UpdatePresetNetworkActions();
+            try
+            {
+                var plan = await Task.Run(() => Ipv6PresetPlan.ReadAdapterAndPlan(connection.ConfigId, settings));
+                if (plan.Count == 0)
+                {
+                    MainStatusBar!.Text = "The preset has no pending IPv6 changes for this adapter.";
+                    return;
+                }
+
+                var message = $"Apply {plan.Count} IPv6 setting change(s) from '{preset.Name}' to '{connection.Name}'?"
+                    + $"{Environment.NewLine}{Environment.NewLine}This adds missing static addresses and default routes or enables automatic addressing. If the preset specifies DNS, it updates the adapter's IPv6 DNS settings.";
+                if (MessageBox.Show(this, message, "Apply IPv6 Settings", MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                {
+                    return;
+                }
+
+                MainStatusBar!.Text = $"Applying IPv6 settings to '{connection.Name}'...";
+                try
+                {
+                    await Task.Run(plan.ApplyAsync);
+                    MainStatusBar.Text = $"Applied IPv6 settings to '{connection.Name}'.";
+                }
+                finally
+                {
+                    _ = RefreshConnectionsBackground();
+                }
+            }
+            catch (Exception ex) when (ex is InvalidOperationException || ex is System.IO.InvalidDataException
+                || ex is ManagementException || ex is NetworkInformationException
+                || ex is System.ComponentModel.Win32Exception || ex is UnauthorizedAccessException)
+            {
+                MainStatusBar!.Text = $"IPv6 settings could not be applied to '{connection.Name}'.";
+                MessageBox.Show(this, ex.Message, "Apply IPv6 Settings", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            finally
+            {
+                _changingIpSettings = false;
+                UpdatePresetNetworkActions();
+            }
         }
 
         private async void PresetApplyButton_Click(object sender, EventArgs e)
         {
             var selectedPreset = GetSelectedPreset();
             var selectedConnection = _selected;
-            if (selectedPreset is null || selectedConnection is null)
+            if (selectedPreset is null || selectedConnection is null || !CanEditLiveIp)
             {
                 return;
             }
 
+            if (selectedPreset.MacMode == TpfMacMode.Excluded)
+            {
+                await ApplyNetworkOnlyPresetAsync(selectedPreset, selectedConnection);
+                return;
+            }
+
+            if (selectedPreset.EditedNativeIpv4 is not null)
+            {
+                MessageBox.Show(this, "Save and reopen this preset file to load the edited IPv4 settings before applying the preset.",
+                    "Apply Preset", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            var applyPrompt = $"Apply preset '{selectedPreset.Name}' to '{selectedConnection.Name}'?";
+            if (selectedPreset.NativeRecord is TmacTpfSourceRecord record
+                && ((selectedPreset.EditedIpv6 ?? TmacTpfLayout.ReadIpv6(record)).Included
+                    || (selectedPreset.EditedProxy ?? TmacTpfLayout.ReadProxy(record)).Included
+                    || (!record.Layout.CanReadIpv4 && TmacTpfLayout.ReadIpv4(record).Included)))
+            {
+                applyPrompt += $"{Environment.NewLine}{Environment.NewLine}This applies the preset's MAC and supported IPv4 settings.";
+            }
+
             var confirmApply = MessageBox.Show(
-                $"Apply preset '{selectedPreset.Name}' to '{selectedConnection.Name}'?",
+                applyPrompt,
                 "Apply Preset",
                 MessageBoxButtons.YesNo,
                 MessageBoxIcon.Question);
@@ -1116,36 +1505,106 @@ namespace Dzmac.Forms
                 return;
             }
 
-            var progress = new Progress<string>(status => MainStatusBar!.Text = status);
-            MainStatusBar!.Text = $"Applying preset '{selectedPreset.Name}' to '{selectedConnection.Name}'...";
-            await Task.Yield();
-
-            var (macApplied, macError) = await Task.Run(() => {
-                var success = TryApplyPresetMac(selectedPreset, selectedConnection, progress, out var error);
-                return (success, error);
-            });
-
-            if (!macApplied)
+            _applyingPreset = true;
+            UpdatePresetNetworkActions();
+            try
             {
-                MessageBox.Show(macError, "Apply Preset", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                MainStatusBar.Text = $"Failed to apply preset '{selectedPreset.Name}' to '{selectedConnection.Name}'.";
-                return;
+                var progress = new Progress<string>(status => MainStatusBar!.Text = status);
+                MainStatusBar!.Text = $"Applying preset '{selectedPreset.Name}' to '{selectedConnection.Name}'...";
+                await Task.Yield();
+
+                var (macApplied, macError) = await Task.Run(() => {
+                    var success = TryApplyPresetMac(selectedPreset, selectedConnection, progress, out var error);
+                    return (success, error);
+                });
+
+                if (!macApplied)
+                {
+                    MessageBox.Show(macError, "Apply Preset", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MainStatusBar.Text = $"Failed to apply preset '{selectedPreset.Name}' to '{selectedConnection.Name}'.";
+                    return;
+                }
+
+                var (ipv4Applied, ipv4Error) = await Task.Run(() => {
+                    var success = TryApplyPresetIpv4(selectedPreset.Ipv4, selectedConnection, out var error);
+                    return (success, error);
+                });
+
+                if (!ipv4Applied)
+                {
+                    MessageBox.Show(ipv4Error, "Apply Preset", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MainStatusBar.Text = $"Failed to apply preset '{selectedPreset.Name}' to '{selectedConnection.Name}'.";
+                    return;
+                }
+
+                MainStatusBar.Text = $"Applied preset '{selectedPreset.Name}' successfully.";
             }
-
-            var (ipv4Applied, ipv4Error) = await Task.Run(() => {
-                var success = TryApplyPresetIpv4(selectedPreset.Ipv4, selectedConnection, out var error);
-                return (success, error);
-            });
-
-            if (!ipv4Applied)
+            finally
             {
-                MessageBox.Show(ipv4Error, "Apply Preset", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                MainStatusBar.Text = $"Failed to apply preset '{selectedPreset.Name}' to '{selectedConnection.Name}'.";
-                return;
+                _applyingPreset = false;
+                UpdatePresetNetworkActions();
+                _ = RefreshConnectionsBackground();
             }
+        }
 
-            MainStatusBar.Text = $"Applied preset '{selectedPreset.Name}' successfully.";
-            _ = RefreshConnectionsBackground();
+        private async Task ApplyNetworkOnlyPresetAsync(TpfPreset preset, NetworkConnection connection)
+        {
+            const string title = "Apply Preset";
+            var refreshAdapter = false;
+            try
+            {
+                var settings = NetworkPresetSettings.FromPreset(preset);
+                var groups = new List<string>();
+                if (settings.Ipv4 is not null)
+                {
+                    groups.Add("IPv4");
+                }
+                if (settings.Ipv6 is not null)
+                {
+                    groups.Add("IPv6");
+                }
+                if (settings.Proxy is not null)
+                {
+                    groups.Add("Windows proxy");
+                }
+
+                var prompt = $"Apply {string.Join(", ", groups)} settings from '{preset.Name}' to '{connection.Name}'?";
+                if (settings.Proxy is not null)
+                {
+                    prompt += $"{Environment.NewLine}{Environment.NewLine}Proxy settings apply to your Windows account.";
+                }
+                if (MessageBox.Show(this, prompt, title, MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+                        MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                {
+                    return;
+                }
+
+                refreshAdapter = true;
+                _applyingPreset = true;
+                UpdatePresetNetworkActions();
+                MainStatusBar!.Text = $"Applying preset '{preset.Name}' to '{connection.Name}'...";
+                var proxyNotified = await Task.Run(() => settings.Apply(connection.Adapter));
+                MainStatusBar.Text = $"Applied preset '{preset.Name}'.";
+                if (!proxyNotified)
+                {
+                    MessageBox.Show(this, "Windows saved the proxy, but other WinINet applications could not be notified.",
+                        title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+            }
+            catch (Exception error)
+            {
+                MainStatusBar!.Text = $"Failed to apply preset '{preset.Name}'.";
+                MessageBox.Show(this, error.Message, title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            finally
+            {
+                _applyingPreset = false;
+                UpdatePresetNetworkActions();
+                if (refreshAdapter)
+                {
+                    _ = RefreshConnectionsBackground();
+                }
+            }
         }
 
         private bool TryApplyPresetMac(TpfPreset preset, NetworkConnection selectedConnection, IProgress<string> progress, out string? error)
@@ -1154,6 +1613,8 @@ namespace Dzmac.Forms
 
             switch (preset.MacMode)
             {
+                case TpfMacMode.Excluded:
+                    return true;
                 case TpfMacMode.Original:
                     var resetResult = _adminService.ResetRegistryMac(selectedConnection.Adapter);
                     if (!resetResult.IsSuccess)
@@ -1307,6 +1768,9 @@ namespace Dzmac.Forms
             _presetPropertyListView.Items.Clear();
 
             var selected = GetSelectedPreset();
+            _presetEditButton!.Enabled = selected is not null;
+            _presetDeleteButton!.Enabled = _presetListBox!.SelectedIndices.Count > 0;
+            UpdatePresetNetworkActions();
             if (selected is not null)
             {
                 foreach (var pair in TpfPresetFormatter.ToProperties(selected))
@@ -1321,7 +1785,7 @@ namespace Dzmac.Forms
         private TpfPreset? GetSelectedPreset()
         {
             var index = _presetListBox!.SelectedIndex;
-            if (index < 0 || index >= _presets.Count)
+            if (_presetListBox.SelectedIndices.Count != 1 || index < 0 || index >= _presets.Count)
             {
                 return null;
             }
@@ -1334,6 +1798,10 @@ namespace Dzmac.Forms
             Name = preset.Name,
             MacMode = preset.MacMode,
             CustomMac = preset.CustomMac,
+            NativeRecord = preset.NativeRecord,
+            EditedNativeIpv4 = preset.EditedNativeIpv4,
+            EditedIpv6 = preset.EditedIpv6,
+            EditedProxy = preset.EditedProxy,
             Ipv4 = preset.Ipv4 is null
                     ? null
                     : new TpfIpv4Settings
@@ -1369,80 +1837,77 @@ namespace Dzmac.Forms
             return false;
         }
 
-        private void LoadPresetFileIfExists(string? path, bool mustExist = false)
+        private bool LoadPresetFileIfExists(string? path, bool mustExist = false)
         {
             if (string.IsNullOrWhiteSpace(path))
             {
                 if (mustExist)
                 {
-                    MessageBox.Show("Preset file path is empty.", "Open Preset", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    _currentPresetFilePath = path;
-                    _presets.Clear();
-                    BindPresetList();
+                    MessageBox.Show(this, "Preset file path is empty.", "Open Preset", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
-                return;
+                return false;
             }
 
             if (!System.IO.File.Exists(path))
             {
                 if (mustExist)
                 {
-                    MessageBox.Show($"Preset file not found: {path}", "Open Preset", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    _currentPresetFilePath = path;
-                    _presets.Clear();
-                    BindPresetList();
-                    return;
+                    MessageBox.Show(this, $"Preset file not found: {path}", "Open Preset", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return false;
                 }
 
                 _currentPresetFilePath = path;
-                var defaultFile = TpfDefaults.CreateDefaultFile();
-                _presets.Clear();
-                _presets.AddRange(defaultFile.Presets.Select(ClonePreset));
+                _presetFile = TpfDefaults.CreateDefaultFile();
                 BindPresetList();
 
                 if (_presets.Count > 0)
                 {
-                    _presetListBox!.SelectedIndex = defaultFile.SelectedPresetIndex < _presets.Count
-                        ? defaultFile.SelectedPresetIndex
-                        : 0;
+                    _presetListBox!.SelectedIndex = _presetFile.SelectedPresetIndex;
                 }
 
                 SavePresetsToCurrentPath();
                 MainStatusBar!.Text = $"Created default preset file at {path}.";
-                return;
+                return true;
             }
 
             try
             {
-                var file = TpfSerializer.Load(path!);
-                _presets.Clear();
-                _presets.AddRange(file.Presets.Select(ClonePreset));
+                _presetFile = TpfSerializer.Load(path!);
                 _currentPresetFilePath = path;
                 BindPresetList();
+                if (_presets.Count > 0)
+                {
+                    _presetListBox!.SelectedIndex = _presetFile.SelectedPresetIndex;
+                }
+
                 MainStatusBar!.Text = $"Loaded {_presets.Count} preset(s) from {path}.";
+                return true;
             }
             catch (Exception ex)
             {
-                MessageBox.Show(ex.Message, "Open Preset", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, ex.Message, "Open Preset", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
             }
         }
 
-        private void SavePresetsToCurrentPath()
+        private void SavePresetsToCurrentPath(string? saveAsPath = null)
         {
             try
             {
-                var file = new TpfFile();
-                foreach (var preset in _presets)
-                {
-                    file.Presets.Add(ClonePreset(preset));
-                }
-
                 if (_presetListBox!.SelectedIndex >= 0 && _presetListBox.SelectedIndex < _presets.Count)
                 {
-                    file.SelectedPresetIndex = (byte)_presetListBox.SelectedIndex;
+                    _presetFile.SelectedPresetIndex = (byte)_presetListBox.SelectedIndex;
                 }
 
-                TpfSerializer.Save(_currentPresetFilePath!, file);
+                if (!ConfirmPresetSave(_presetFile, "Save Preset"))
+                {
+                    return;
+                }
+
+                var path = saveAsPath ?? _currentPresetFilePath;
+                TpfSerializer.Save(path!, _presetFile);
+                BindSelectedPresetDetails();
+                _currentPresetFilePath = path;
                 MainStatusBar!.Text = $"Saved {_presets.Count} preset(s) to {_currentPresetFilePath}.";
             }
             catch (Exception ex)
@@ -1451,10 +1916,30 @@ namespace Dzmac.Forms
             }
         }
 
+        private bool ConfirmPresetSave(TpfFile file, string title) =>
+            !TpfSerializer.WouldDiscardSourceData(file)
+            || MessageBox.Show(this,
+                "This operation will discard some TMAC preset data. Continue with the supported settings only?",
+                title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+
         private string BuildTextReport()
         {
-            var entries = NetworkConnections.Select(connection => ToReportEntry(connection)).ToList();
-            return _networkReportBuilder.BuildReport(entries, DateTime.Now, Application.ProductVersion);
+            var entries = CreateReportEntries(NetworkConnections!);
+            return _networkReportBuilder.BuildReport(entries, DateTime.Now, OpenMacReleaseCheck.InstalledVersion.ToString());
+        }
+
+        private static IReadOnlyList<NetworkReportEntry> CreateReportEntries(IEnumerable<NetworkConnection> connections)
+        {
+            var order = ReportNetworkSettings.ReadDeviceOrder();
+            var entries = new List<NetworkReportEntry>();
+            foreach (var connection in connections)
+            {
+                var entry = ToReportEntry(connection);
+                if (order.TryGetValue(connection.HardwareId, out var index))
+                    entry.DriverOrder = index;
+                entries.Add(entry);
+            }
+            return entries;
         }
 
         private static NetworkReportEntry ToReportEntry(NetworkConnection connection)
@@ -1464,54 +1949,29 @@ namespace Dzmac.Forms
                 throw new ArgumentNullException(nameof(connection));
             }
 
-            var ipv4Addresses = new List<NetworkReportIpv4Address>();
-            if (connection.Ipv4Addresses is not null)
-            {
-                foreach (var address in connection.Ipv4Addresses)
-                {
-                    ipv4Addresses.Add(new NetworkReportIpv4Address
-                    {
-                        Address = address.Address,
-                        SubnetMask = address.SubnetMask
-                    });
-                }
-            }
-
+            var dhcpv6 = ReportNetworkSettings.ReadDhcpv6(connection.ConfigId);
             return new NetworkReportEntry
             {
                 Name = connection.Name,
                 Device = connection.Device,
                 DeviceManufacturer = connection.DeviceManufacturer,
-                HardwareId = connection.HardwareId,
+                HardwareId = ReportNetworkSettings.ReadHardwareId(connection.HardwareId),
                 ConfigId = connection.ConfigId,
                 ActiveMac = connection.ActiveMac,
                 ActiveVendor = connection.ActiveVendor,
-                Speed = connection.Speed,
-                Enabled = connection.Enabled,
-                IPv4Status = connection.IPv4Status,
-                IPv6Status = connection.IPv6Status,
-                IsDhcpEnabled = connection.IsDhcpEnabled,
-                Ipv4Addresses = ipv4Addresses,
-                Ipv4Gateways = connection.Ipv4Gateways ?? Array.Empty<string>(),
-                Ipv4DnsServers = connection.Ipv4DnsServers ?? Array.Empty<string>()
+                Speed = connection.Adapter.Speed,
+                LinkStatus = connection.LinkStatus,
+                Ipv4Enabled = connection.Adapter.IsIPv4Enabled,
+                Ipv6Enabled = connection.Adapter.IsIPv6Enabled,
+                Dhcpv4Enabled = ReportNetworkSettings.ReadDhcpv4(connection.ConfigId, connection.IsDhcpEnabled),
+                Dhcpv6Enabled = dhcpv6,
+                Ipv4Addresses = connection.Ipv4Addresses,
+                Ipv6Addresses = ReportNetworkSettings.ReadIpv6Addresses(connection.ConfigId, connection.Ipv6Addresses),
+                Ipv4Gateways = ReportNetworkSettings.ReadGateways(connection.ConfigId, connection.Ipv4Gateways, false, connection.Enabled),
+                Ipv6Gateways = ReportNetworkSettings.ReadGateways(connection.ConfigId, connection.Ipv6Gateways, true, connection.Enabled),
+                Ipv4DnsServers = connection.Ipv4DnsServers,
+                Ipv6DnsServers = ReportNetworkSettings.ReadIpv6Dns(connection.ConfigId, dhcpv6)
             };
-        }
-
-        private async Task InitializeNetworkInterfaceCacheAsync()
-        {
-            try
-            {
-                var map = await Task.Run(() => NetworkInterface
-                        .GetAllNetworkInterfaces()
-                        .GroupBy(nic => nic.Id)
-                        .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase));
-
-                _networkInterfacesById = new ReadOnlyDictionary<string, NetworkInterface>(map);
-            }
-            catch
-            {
-                _networkInterfacesById = new ReadOnlyDictionary<string, NetworkInterface>(new Dictionary<string, NetworkInterface>());
-            }
         }
 
         private async Task LoadVendorsInBackground()
@@ -1725,7 +2185,7 @@ namespace Dzmac.Forms
                 Ipv4AddressListView.Items.Add(new ListViewItem(new[] { Resources.FallbackNoIpv4Address, string.Empty }));
             }
 
-            Ipv4AddressListView.AutoResizeColumns(ColumnHeaderAutoResizeStyle.ColumnContent);
+            IpListViewLayout.FitColumns(Ipv4AddressListView);
             Ipv4AddressListView.EndUpdate();
         }
 
@@ -1744,13 +2204,13 @@ namespace Dzmac.Forms
                 Ipv6AddressListView.Items.Add(new ListViewItem(new[] { Resources.FallbackNoIpv6Address, string.Empty }));
             }
 
-            Ipv6AddressListView.AutoResizeColumns(ColumnHeaderAutoResizeStyle.ColumnContent);
+            IpListViewLayout.FitColumns(Ipv6AddressListView);
             Ipv6AddressListView.EndUpdate();
         }
 
         private async Task RefreshConnectionsBackground(bool clearListWhileLoading = false)
         {
-            if (_isRefreshing)
+            if (_isRefreshing || _applyingPreset)
             {
                 return;
             }
@@ -1769,14 +2229,16 @@ namespace Dzmac.Forms
                 var updatedConnections = await Task.Run(() => {
                     cancellationToken.ThrowIfCancellationRequested();
 
+                    var deviceOrder = physicalOnly ? null : ReportNetworkSettings.ReadDeviceOrder();
                     var adapters = NetworkAdapterFactory
-                        .GetNetworkAdapters(_vm, physicalOnly)
-                        .OrderByDescending(adapter => adapter.Enabled)
+                        .GetNetworkAdapters(_vm, physicalOnly, windowsConnectionsOnly: !physicalOnly)
+                        .OrderBy(adapter => deviceOrder != null && deviceOrder.TryGetValue(adapter.HardwareId, out var index) ? index : int.MaxValue)
+                        .ThenByDescending(adapter => adapter.Enabled)
                         .ThenBy(adapter => adapter.Name, StringComparer.CurrentCultureIgnoreCase)
                         .ToList();
                     cancellationToken.ThrowIfCancellationRequested();
 
-                    return adapters.Select(adapter => new NetworkConnection(adapter, ShowSpeedInKBytesPerSecItem!.Checked, _adminService)).ToList();
+                    return adapters.Select(adapter => new NetworkConnection(adapter, _adminService)).ToList();
                 }, cancellationToken);
 
                 if (cancellationToken.IsCancellationRequested || IsDisposed)
@@ -1805,9 +2267,10 @@ namespace Dzmac.Forms
                     ConnectionsGrid!.BeginUpdate();
                     DisposeConnections(NetworkConnections, new HashSet<NetworkConnection>(retainedDisabledConnections));
                     NetworkConnections = updatedConnections;
+                    RefreshTrafficScope(updatedConnections);
                     ConnectionsGrid.DataSource = NetworkConnections;
                     ConnectionsGrid.EndUpdate();
-                    ConnectionsGrid.AutoResizeColumns();
+                    SizeConnectionColumns();
                     RestoreSelection(selectedConfigId);
                     BindSelection();
                     MainStatusBar!.Text = $"Loaded {NetworkConnections.Count} adapters.";
@@ -1925,7 +2388,8 @@ namespace Dzmac.Forms
         private void UpdateSelectionState()
         {
             var hasSelection = _selected is not null;
-            var enableActions = hasSelection && !_isRefreshing;
+            var enableActions = _selected?.CanConfigure == true && !_isRefreshing;
+            UpdatePresetNetworkActions();
 
             ChangeMacButton!.Enabled = enableActions;
             RestoreMacButton!.Enabled = enableActions;
@@ -1950,7 +2414,7 @@ namespace Dzmac.Forms
                 StringComparer.OrdinalIgnoreCase);
 
             var retainedConnections = NetworkConnections
-                .Where(connection => !connection.Enabled
+                .Where(connection => connection.CanConfigure && !connection.Enabled
                                   && !refreshedConfigIds.Contains(connection.ConfigId)
                                   && (!physicalOnly || connection.Adapter.IsPhysicalAdapter))
                 .ToList();
@@ -1966,327 +2430,228 @@ namespace Dzmac.Forms
             return retainedConnections;
         }
 
+        private bool OnAdapterChecked(object row, bool requestedState)
+        {
+            var connection = (NetworkConnection)row;
+            if (connection.CanConfigure && requestedState != connection.Enabled && !_isRefreshing && !_changingAdapterState)
+            {
+                BeginInvoke(new Action(() =>
+                {
+                    if (NetworkConnections?.Contains(connection) == true && requestedState != connection.Enabled)
+                    {
+                        _ = ToggleAdapterEnabledAsync(connection);
+                    }
+                }));
+            }
+            return connection.DisplayChecked;
+        }
+
         private async Task ToggleAdapterEnabledAsync(NetworkConnection connection)
         {
-            if (_isRefreshing || connection is null)
+            if (!connection.CanConfigure || _isRefreshing || _changingAdapterState || _changingIpSettings || _applyingPreset)
             {
                 return;
             }
 
-            var shouldEnable = !connection.Enabled;
-            var selectedAdapterName = connection.Name;
-            var targetState = shouldEnable ? "enable" : "disable";
-            Diagnostics.Info("adapter_toggle_requested", ("adapter", selectedAdapterName), ("targetState", targetState));
-
-            var approvalResult = MessageBox.Show(
-                $"Are you sure you want to {targetState} '{selectedAdapterName}'?",
-                Resources.ConfirmAdapterStateChange_Title,
-                MessageBoxButtons.YesNo,
-                MessageBoxIcon.Question);
-
-            if (approvalResult != DialogResult.Yes)
+            _changingAdapterState = true;
+            try
             {
-                MainStatusBar!.Text = $"Adapter {targetState} canceled for {selectedAdapterName}.";
-                Diagnostics.Info("adapter_toggle_cancelled", ("adapter", selectedAdapterName), ("targetState", targetState));
-                return;
-            }
+                var shouldEnable = !connection.Enabled;
+                var selectedAdapterName = connection.Name;
+                var targetState = shouldEnable ? "enable" : "disable";
+                Diagnostics.Info("adapter_toggle_requested", ("adapter", selectedAdapterName), ("targetState", targetState));
 
-            MainStatusBar!.Text = $"{(shouldEnable ? "Enabling" : "Disabling")} {selectedAdapterName}...";
+                var approvalResult = MessageBox.Show(
+                    $"Are you sure you want to {targetState} '{selectedAdapterName}'?",
+                    Resources.ConfirmAdapterStateChange_Title,
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
 
-            var operationResult = await Task.Run(() => connection.TrySetEnabled(shouldEnable));
-            if (operationResult.IsSuccess)
-            {
-                MainStatusBar!.Text = $"{(shouldEnable ? "Enabled" : "Disabled")} {selectedAdapterName}.";
-                Diagnostics.Info("adapter_toggle_succeeded", ("adapter", selectedAdapterName), ("targetState", targetState));
-                _selected = connection;
-                UpdateSelectionState();
+                if (approvalResult != DialogResult.Yes)
+                {
+                    MainStatusBar!.Text = $"Adapter {targetState} canceled for {selectedAdapterName}.";
+                    Diagnostics.Info("adapter_toggle_cancelled", ("adapter", selectedAdapterName), ("targetState", targetState));
+                    return;
+                }
+
+                MainStatusBar!.Text = $"{(shouldEnable ? "Enabling" : "Disabling")} {selectedAdapterName}...";
+
+                var operationResult = await Task.Run(() => connection.TrySetEnabled(shouldEnable));
+                if (operationResult.IsSuccess)
+                {
+                    MainStatusBar!.Text = $"{(shouldEnable ? "Enabled" : "Disabled")} {selectedAdapterName}.";
+                    Diagnostics.Info("adapter_toggle_succeeded", ("adapter", selectedAdapterName), ("targetState", targetState));
+                    _selected = connection;
+                    UpdateSelectionState();
+                    ConnectionsGrid!.RefreshObject(connection);
+                    _ = RefreshConnectionsBackground();
+                    return;
+                }
+
+                MainStatusBar.Text = $"Failed to {targetState} {selectedAdapterName}.";
+                Diagnostics.Warning(
+                    "adapter_toggle_failed",
+                    operationResult.Message,
+                    ("adapter", selectedAdapterName),
+                    ("targetState", targetState),
+                    ("operationCode", operationResult.Code.ToString()));
+                _ = MessageBox.Show(
+                    $"{operationResult.Message} (Code: {operationResult.Code})",
+                    Resources.AdapterStateChangeFailed_Title,
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
                 ConnectionsGrid!.RefreshObject(connection);
-                _ = RefreshConnectionsBackground();
+            }
+            finally
+            {
+                _changingAdapterState = false;
+            }
+        }
+
+        private bool ShouldMonitorPerformance() =>
+            InfoTabs!.SelectedTab == InformationPage;
+
+        private static void DrawSampleSeries(Graphics graphics, Rectangle plot, double[] samples, double maxSample, Color color)
+        {
+            // At the compact size the original distributes its 120 sample centres
+            // over 225.75 pixels. The last centre rounds to panel coordinate 227.
+            var step = (plot.Width - 1.25d) / (samples.Length - 1);
+            var right = plot.Right - 1.16d;
+            // The native plot keeps fractional vertical coordinates until rasterizing each sample.
+            var baseline = plot.Bottom - 7d / 30d;
+            var height = plot.Height + 0.60d;
+            var points = new Point[samples.Length];
+            for (var i = 0; i < samples.Length; i++)
+            {
+                var x = right - (samples.Length - 1 - i) * step;
+                var y = baseline - height * samples[i] / maxSample;
+                points[i] = new Point((int)Math.Round(x), (int)Math.Round(y));
+            }
+
+            DrawTrafficPolyline(graphics, points, color);
+        }
+
+        private void PerformancePanel_Paint(object sender, PaintEventArgs e)
+        {
+            var bounds = PerformancePanel!.ClientRectangle;
+            if (bounds.Width < 2 || bounds.Height < 2)
                 return;
-            }
 
-            MainStatusBar.Text = $"Failed to {targetState} {selectedAdapterName}.";
-            Diagnostics.Warning(
-                "adapter_toggle_failed",
-                operationResult.Message,
-                ("adapter", selectedAdapterName),
-                ("targetState", targetState),
-                ("operationCode", operationResult.Code.ToString()));
-            _ = MessageBox.Show(
-                $"{operationResult.Message} (Code: {operationResult.Code})",
-                Resources.AdapterStateChangeFailed_Title,
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Warning);
-            ConnectionsGrid!.RefreshObject(connection);
-        }
-
-        private static string FormatBitsPerSecond(long bitsPerSecond)
-        {
-            if (bitsPerSecond >= 1000000000)
-            {
-                return $"{bitsPerSecond / 1000000000f:F2} Gbps";
-            }
-
-            if (bitsPerSecond >= 1000000)
-            {
-                return $"{bitsPerSecond / 1000000f:F2} Mbps";
-            }
-
-            if (bitsPerSecond >= 1000)
-            {
-                return $"{bitsPerSecond / 1000f:F2} Kbps";
-            }
-
-            return $"{bitsPerSecond} bps";
-        }
-
-        private static string FormatDataSize(long bytes)
-        {
-            string[] units = { "B", "KB", "MB", "GB", "TB" };
-            double value = bytes;
-            var unitIndex = 0;
-
-            while (value >= 1024d && unitIndex < units.Length - 1)
-            {
-                value /= 1024d;
-                unitIndex++;
-            }
-
-            return $"{value:F2} {units[unitIndex]}";
-        }
-
-        private bool IsPerformanceTabVisible() => InfoTabs!.SelectedTab == InformationPage;
-
-        private void DrawSampleSeries(Graphics graphics, double[] samples, double maxSample, Color color)
-        {
-            if (samples.Length < 2 || _performanceGraphPanel!.Width < 2 || _performanceGraphPanel.Height < 2)
-            {
-                return;
-            }
-
-            var step = (_performanceGraphPanel.Width - 1f) / (performanceSampleCapacity - 1f);
-
-            using var pen = new Pen(color, 1f);
-            for (var i = 1; i < samples.Length; i++)
-            {
-                var x1 = (i - 1) * step;
-                var x2 = i * step;
-                var y1 = _performanceGraphPanel.Height - 1f - (float)(samples[i - 1] / maxSample * (_performanceGraphPanel.Height - 1f));
-                var y2 = _performanceGraphPanel.Height - 1f - (float)(samples[i] / maxSample * (_performanceGraphPanel.Height - 1f));
-                graphics.DrawLine(pen, x1, y1, x2, y2);
-            }
+            using var border = new Pen(SystemInformation.HighContrast ? SystemColors.WindowText : TrafficBaselineColor);
+            e.Graphics.DrawRectangle(border, 0, 0, bounds.Width - 1, bounds.Height - 1);
         }
 
         private void PerformanceGraphPanel_Paint(object sender, PaintEventArgs e)
         {
-            var maxSample = 1d;
-
-            lock (_performanceBufferSync)
+            var panel = _performanceGraphPanel!;
+            var bounds = panel.ClientRectangle;
+            e.Graphics.Clear(panel.BackColor);
+            if (bounds.Width < 4 || bounds.Height < 4)
             {
-                var startFillIndex = performanceSampleCapacity - _sampleCount;
-                if (startFillIndex > 0)
-                {
-                    Array.Clear(_receivedPaintBuffer, 0, startFillIndex);
-                    Array.Clear(_sentPaintBuffer, 0, startFillIndex);
-                }
-
-                var start = (_sampleWriteIndex - _sampleCount + performanceSampleCapacity) % performanceSampleCapacity;
-                for (var i = 0; i < _sampleCount; i++)
-                {
-                    var sourceIndex = (start + i) % performanceSampleCapacity;
-                    var targetIndex = performanceSampleCapacity - _sampleCount + i;
-                    var receivedValue = _receivedSamples[sourceIndex].Value;
-                    var sentValue = _sentSamples[sourceIndex].Value;
-                    _receivedPaintBuffer[targetIndex] = receivedValue;
-                    _sentPaintBuffer[targetIndex] = sentValue;
-
-                    if (receivedValue > maxSample)
-                    {
-                        maxSample = receivedValue;
-                    }
-
-                    if (sentValue > maxSample)
-                    {
-                        maxSample = sentValue;
-                    }
-                }
+                return;
             }
 
-            e.Graphics.Clear(Color.White);
-            DrawSampleSeries(e.Graphics, _receivedPaintBuffer, maxSample, Color.Red);
-            DrawSampleSeries(e.Graphics, _sentPaintBuffer, maxSample, Color.Green);
+            var maxSample = _visibleTraffic.CopyPlot(_receivedPaintBuffer, _sentPaintBuffer);
+
+            var plot = Rectangle.Inflate(bounds, -1, -1);
+            var highContrast = SystemInformation.HighContrast;
+            var scaleMax = TrafficDisplay.ComputeAutoScaleMax(maxSample, plot.Height);
+            DrawSampleSeries(e.Graphics, plot, _sentPaintBuffer, scaleMax, highContrast ? SystemColors.Highlight : TrafficSendPlotColor);
+            DrawSampleSeries(e.Graphics, plot, _receivedPaintBuffer, scaleMax, highContrast ? SystemColors.WindowText : Color.Red);
+            using var border = new Pen(highContrast ? SystemColors.WindowText : Color.Black);
+            e.Graphics.DrawRectangle(border, bounds.Left, bounds.Top, bounds.Width - 1, bounds.Height - 1);
+            using var baseline = new Pen(highContrast ? SystemColors.WindowText : TrafficBaselineColor);
+            e.Graphics.DrawLine(baseline, bounds.Left, bounds.Bottom - 1, bounds.Right - 1, bounds.Bottom - 1);
+        }
+
+        private void RefreshTrafficScope(List<NetworkConnection> connections)
+        {
+            var activeIds = new HashSet<string>(connections
+                .Where(connection => connection.Adapter.TrafficInterface.OperationalStatus == OperationalStatus.Up)
+                .Select(connection => connection.ConfigId), StringComparer.OrdinalIgnoreCase);
+            foreach (var removed in _trafficHistories.Keys.Where(id => !activeIds.Contains(id)).ToArray())
+                _trafficHistories.Remove(removed);
+
+            _performanceTimer.Enabled = activeIds.Count > 0;
         }
 
         private void PerformanceTimer_Tick(object? sender, EventArgs e)
         {
-            var networkInterface = _selectedNetworkInterface;
-
-            if (networkInterface is null
-                || !IsPerformanceTabVisible()
-                || networkInterface.OperationalStatus != OperationalStatus.Up)
-            {
-                StopPerformanceMonitoring();
+            if (NetworkConnections is null)
                 return;
+
+            foreach (var connection in NetworkConnections)
+            {
+                var networkInterface = connection.Adapter.TrafficInterface;
+                if (networkInterface.OperationalStatus != OperationalStatus.Up)
+                {
+                    _trafficHistories.Remove(connection.ConfigId);
+                    continue;
+                }
+
+                TrafficHistory.RecordReading(_trafficHistories, connection.ConfigId,
+                    () => TrafficCounters.Read(networkInterface));
             }
 
-            try
-            {
-                var stats = networkInterface.GetIPv4Statistics();
-                ProcessPerformanceSample(stats.BytesReceived, stats.BytesSent);
-            }
-            catch (NetworkInformationException)
-            {
-                StopPerformanceMonitoring();
-            }
+            if (_selected != null && _selected.Adapter.InventoryInterface is null)
+                ShowSelectedTraffic();
         }
 
-        private void ProcessPerformanceSample(long receivedBytes, long sentBytes)
+        private void UpdatePerformanceDisplay(long receivedBytes, long sentBytes, long receivedBitsPerSecond,
+            long sentBitsPerSecond, long receivedDelta, long sentDelta)
         {
-            var timestamp = Stopwatch.GetTimestamp();
-
-            if (!_previousReceivedBytes.HasValue
-                || !_previousSentBytes.HasValue
-                || _previousPerformanceTimestamp == 0)
-            {
-                SetPerformanceBaseline(receivedBytes, sentBytes, timestamp);
-                return;
-            }
-
-            if (receivedBytes < _previousReceivedBytes.Value
-                || sentBytes < _previousSentBytes.Value)
-            {
-                SetPerformanceBaseline(receivedBytes, sentBytes, timestamp);
-                return;
-            }
-
-            var elapsedSeconds = (timestamp - _previousPerformanceTimestamp) / (double)Stopwatch.Frequency;
-            if (elapsedSeconds <= 0)
-            {
-                return;
-            }
-
-            var receivedDelta = receivedBytes - _previousReceivedBytes.Value;
-            var sentDelta = sentBytes - _previousSentBytes.Value;
-            var receivedBitsPerSecond = (long)(receivedDelta * 8d / elapsedSeconds);
-            var sentBitsPerSecond = (long)(sentDelta * 8d / elapsedSeconds);
-
-            SetPerformanceBaseline(receivedBytes, sentBytes, timestamp);
-
-            _peakReceivedBitsPerSecond = Math.Max(_peakReceivedBitsPerSecond, receivedBitsPerSecond);
-            _peakSentBitsPerSecond = Math.Max(_peakSentBitsPerSecond, sentBitsPerSecond);
-
-            AddPerformanceSample(receivedBitsPerSecond, sentBitsPerSecond);
-            UpdatePerformanceDisplay(receivedBytes, sentBytes, receivedBitsPerSecond, sentBitsPerSecond);
-        }
-
-        private void SetPerformanceBaseline(long receivedBytes, long sentBytes, long timestamp)
-        {
-            _previousReceivedBytes = receivedBytes;
-            _previousSentBytes = sentBytes;
-            _previousPerformanceTimestamp = timestamp;
-        }
-
-        private void AddPerformanceSample(long receivedBitsPerSecond, long sentBitsPerSecond)
-        {
-            lock (_performanceBufferSync)
-            {
-                _receivedSamples[_sampleWriteIndex] = new PerformanceSample(receivedBitsPerSecond);
-                _sentSamples[_sampleWriteIndex] = new PerformanceSample(sentBitsPerSecond);
-                _sampleWriteIndex = (_sampleWriteIndex + 1) % performanceSampleCapacity;
-                _sampleCount = Math.Min(_sampleCount + 1, performanceSampleCapacity);
-            }
-        }
-
-        private void UpdatePerformanceDisplay(long receivedBytes, long sentBytes, long receivedBitsPerSecond, long sentBitsPerSecond)
-        {
-            _performanceReceivedLabel!.Text = $"Received: {FormatDataSize(receivedBytes)}";
-            _performanceReceivedSpeedLabel!.Text = $"-Speed  : {FormatBitsPerSecond(receivedBitsPerSecond)} (Peak {FormatBitsPerSecond(_peakReceivedBitsPerSecond)})";
-            _performanceSentLabel!.Text = $"Sent    : {FormatDataSize(sentBytes)}";
-            _performanceSentSpeedLabel!.Text = $"-Speed  : {FormatBitsPerSecond(sentBitsPerSecond)} (Peak {FormatBitsPerSecond(_peakSentBitsPerSecond)})";
+            var inBytes = ShowSpeedInKBytesPerSecItem!.Checked;
+            _performanceReceivedLabel!.Text = $"Received   {TrafficDisplay.FormatTotal(receivedBytes)}";
+            _performanceReceivedSpeedLabel!.Text = $"   --Speed   {TrafficDisplay.FormatRate(receivedBitsPerSecond, receivedDelta, inBytes)}";
+            _performanceSentLabel!.Text = $"Sent           {TrafficDisplay.FormatTotal(sentBytes)}";
+            _performanceSentSpeedLabel!.Text = $"   --Speed   {TrafficDisplay.FormatRate(sentBitsPerSecond, sentDelta, inBytes)}";
             _performanceGraphPanel!.Invalidate();
         }
 
-        private void RestartPerformanceMonitoring(string networkConfigId)
+        private void ShowSelectedTraffic()
         {
-            var shouldResetPerformanceState = !string.Equals(_performanceHistoryConfigId, networkConfigId, StringComparison.OrdinalIgnoreCase);
-            StopPerformanceMonitoring(resetPerformanceState: shouldResetPerformanceState);
+            if (!ShouldMonitorPerformance())
+                return;
 
-            if (shouldResetPerformanceState)
+            _visibleTraffic = EmptyTraffic;
+            if (_selected is null)
             {
-                _performanceReceivedLabel!.Text = Resources.PerfReceivedResolving;
-                _performanceReceivedSpeedLabel!.Text = Resources.PerfSpeedWaiting;
-                _performanceSentLabel!.Text = Resources.PerfSentResolving;
-                _performanceSentSpeedLabel!.Text = Resources.PerfSpeedWaiting;
-                ResetPerformanceBuffers();
-                _performanceGraphPanel!.Invalidate();
-            }
-
-            _networkInterfacesById.TryGetValue(networkConfigId, out var resolvedInterface);
-
-            if (IsDisposed || !IsPerformanceTabVisible() || _selected is null || _selected.ConfigId != networkConfigId)
-            {
+                UpdatePerformanceDisplay(0, 0, 0, 0, 0, 0);
                 return;
             }
 
-            _selectedNetworkInterface = resolvedInterface;
-            if (resolvedInterface is null)
+            if (_trafficHistories.TryGetValue(_selected.ConfigId, out var history))
             {
-                _performanceHistoryConfigId = null;
-                _performanceReceivedLabel!.Text = Resources.PerfReceivedUnavailable;
-                _performanceReceivedSpeedLabel!.Text = Resources.PerfSpeedUnavailable;
-                _performanceSentLabel!.Text = Resources.PerfSentUnavailable;
-                _performanceSentSpeedLabel!.Text = Resources.PerfSpeedUnavailable;
+                _visibleTraffic = history;
+                UpdatePerformanceDisplay(history.ReceivedBytes, history.SentBytes, history.ReceivedDelta * 8,
+                    history.SentDelta * 8, history.ReceivedDelta, history.SentDelta);
                 return;
             }
 
-            ResetPerformanceSamplingState();
-            _performanceHistoryConfigId = networkConfigId;
+            if (_selected.Adapter.InventoryInterface is { } inventory)
+            {
+                try
+                {
+                    var counters = TrafficCounters.Read(inventory);
+                    UpdatePerformanceDisplay(counters.Received, counters.Sent, 0, 0, 0, 0);
+                }
+                catch (NetworkInformationException)
+                {
+                    // TMAC raises no traffic event for a failed GetIfEntry; the readout keeps its values.
+                }
+                return;
+            }
+
+            if (_selected.Adapter.TrafficInterface.OperationalStatus != OperationalStatus.Up)
+            {
+                UpdatePerformanceDisplay(0, 0, 0, 0, 0, 0);
+                return;
+            }
+
             _performanceReceivedLabel!.Text = Resources.PerfReceivedWaiting;
-            _performanceReceivedSpeedLabel!.Text = Resources.PerfSpeedWaiting;
             _performanceSentLabel!.Text = Resources.PerfSentWaiting;
-            _performanceSentSpeedLabel!.Text = Resources.PerfSpeedWaiting;
-
-            _performanceTimer.Start();
-        }
-
-        private void StopPerformanceMonitoring(bool resetPerformanceState = true)
-        {
-            _performanceTimer.Stop();
-            _selectedNetworkInterface = null;
-            ResetPerformanceSamplingState();
-
-            if (!resetPerformanceState)
-            {
-                return;
-            }
-
-            _performanceHistoryConfigId = null;
-            ResetPerformanceBuffers();
-            _performanceReceivedLabel!.Text = Resources.PerfReceivedZero;
-            _performanceReceivedSpeedLabel!.Text = Resources.PerfSpeedZero;
-            _performanceSentLabel!.Text = Resources.PerfSentZero;
-            _performanceSentSpeedLabel!.Text = Resources.PerfSpeedZero;
+            _performanceReceivedSpeedLabel!.Text = _performanceSentSpeedLabel!.Text = Resources.PerfSpeedWaiting;
             _performanceGraphPanel!.Invalidate();
-        }
-
-        private void ResetPerformanceSamplingState()
-        {
-            _previousReceivedBytes = null;
-            _previousSentBytes = null;
-            _peakReceivedBitsPerSecond = 0;
-            _peakSentBitsPerSecond = 0;
-            _previousPerformanceTimestamp = 0;
-        }
-
-        private void ResetPerformanceBuffers()
-        {
-            lock (_performanceBufferSync)
-            {
-                Array.Clear(_receivedSamples, 0, _receivedSamples.Length);
-                Array.Clear(_sentSamples, 0, _sentSamples.Length);
-                _sampleWriteIndex = 0;
-                _sampleCount = 0;
-            }
         }
 
         #endregion Private Methods

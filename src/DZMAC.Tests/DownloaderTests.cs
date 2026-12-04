@@ -1,10 +1,27 @@
-﻿using Dzmac.Core;
+using Dzmac.Core;
 
 namespace Dzmac.Tests
 {
     [TestClass]
     public class DownloaderTests
     {
+        [TestMethod]
+        public void ParsePreservesIndentedAddressLinesAndSeparatesAssignments()
+        {
+            const string text = "00-11-22   (hex)\t\tExample, Inc.\r\n"
+                + "001122     (base 16)\t\tExample, Inc.\r\n"
+                + "\t\t\tNo. 10 Example Road\r\n\t\t\tExample City  10101\r\n\t\t\tUS\r\n\r\n"
+                + "00-11-23   (hex)\t\tAnother Vendor\r\n"
+                + "001123     (base 16)\t\tAnother Vendor\r\n\r\n";
+            var records = Downloader.Parse(text);
+
+            Assert.AreEqual(2, records.Count);
+            Assert.AreEqual("001122", records[0].Oui);
+            Assert.AreEqual("Example, Inc.", records[0].VendorName);
+            Assert.AreEqual("No. 10 Example Road, Example City  10101, US", records[0].PostalAddress);
+            Assert.IsNull(records[1].PostalAddress);
+        }
+
         [TestMethod]
         public void TryExtractSha256ShouldReadHashFromManifestText()
         {

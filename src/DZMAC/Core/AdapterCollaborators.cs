@@ -118,8 +118,37 @@ namespace Dzmac.Core
                 return false;
             }
 
-            return string.Equals(key.GetValue("AdapterModel") as string, description, StringComparison.Ordinal)
-                   || string.Equals(key.GetValue("DriverDesc") as string, description, StringComparison.Ordinal);
+            return MatchesAdapterDescription(key.GetValue("AdapterModel") as string, description)
+                   || MatchesAdapterDescription(key.GetValue("DriverDesc") as string, description);
+        }
+
+        private static bool MatchesAdapterDescription(string? registryDescription, string description)
+        {
+            if (string.IsNullOrEmpty(registryDescription))
+            {
+                return false;
+            }
+
+            if (string.Equals(registryDescription, description, StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            var suffixIndex = description.LastIndexOf(" #", StringComparison.Ordinal);
+            if (suffixIndex > 0 && suffixIndex + 2 < description.Length)
+            {
+                for (var i = suffixIndex + 2; i < description.Length; i++)
+                {
+                    if (!char.IsDigit(description[i]))
+                    {
+                        return false;
+                    }
+                }
+
+                return string.Equals(registryDescription, description.Substring(0, suffixIndex), StringComparison.Ordinal);
+            }
+
+            return false;
         }
 
         public virtual void SetStringValue(string registryKey, string valueName, string value)

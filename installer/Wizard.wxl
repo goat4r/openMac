@@ -1,0 +1,73 @@
+<WixLocalization Culture="en-US" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="WixUIBack" Value="&lt; &amp;Back" />
+  <String Id="WixUINext" Value="&amp;Next &gt;" />
+  <String Id="WixUICancel" Value="&amp;Cancel" />
+  <String Id="WelcomeDlgTitle" Value="{\WixUI_Font_Title}[ProductName] Installer" />
+  <String Id="WelcomeDlgDescription" Value="{\WixUI_Font_Normal}[ProductName] will now be installed on your computer. Close running applications before proceeding. Installation requires administrator privileges." />
+  <String Id="LicenseAgreementDlgTitle" Value="{\OpenMacArtTitle}End-User License Agreement" />
+  <String Id="LicenseAgreementDlgDescription" Value="{\OpenMacArtText}Please read and agree the terms below before installing." />
+  <String Id="LicenseAgreementDlgLicenseAcceptedCheckBox" Value="I &amp;agree to above terms of agreement." />
+  <String Id="InstallDirDlgTitle" Value="{\OpenMacArtTitle}Select installation directory" />
+  <String Id="InstallDirDlgDescription" Value="{\OpenMacArtText}Select a path where the installer must copy the software application files" />
+  <String Id="InstallDirDlgChange" Value="Bro&amp;wse" />
+  <String Id="BrowseDlg_Title" Value="Browse Installation Folder" />
+  <String Id="BrowseDlgTitle" Value="{\OpenMacArtTitle}Browse Installation Folder" />
+  <String Id="BrowseDlgDescription" Value="{\OpenMacArtText}Browse to the destination folder" />
+  <String Id="ExitDialogTitle" Value="{\WixUI_Font_Title}[OpenMacCompletionTitle]" />
+  <String Id="ExitDialogDescription" Value="{\WixUI_Font_Normal}[OpenMacCompletionText]" />
+
+  <UI Dialog="WelcomeDlg" Width="373" />
+  <UI Dialog="LicenseAgreementDlg" Width="373" />
+  <UI Dialog="LicenseAgreementDlg" Control="BannerBitmap" Width="373" />
+  <UI Dialog="ProgressDlg" Width="373" />
+  <UI Dialog="ProgressDlg" Control="BannerBitmap" Width="373" />
+  <UI Dialog="WelcomeDlg" Control="Bitmap" X="0" Y="0" Width="373" Height="43" Text="OpenMacWizardHeader" />
+  <UI Dialog="WelcomeDlg" Control="Title" X="12" Y="53" Width="346" Height="25" />
+  <UI Dialog="WelcomeDlg" Control="Description" X="12" Y="73" Width="346" Height="75" />
+  <UI Dialog="WelcomeDlg" Control="Back" X="188" Y="245" />
+  <UI Dialog="WelcomeDlg" Control="Next" X="248" Y="245" />
+  <UI Dialog="WelcomeDlg" Control="Cancel" X="308" Y="245" />
+  <UI Dialog="ExitDialog" Width="373" />
+  <UI Dialog="ExitDialog" Control="Bitmap" X="0" Y="0" Width="373" Height="43" Text="OpenMacWizardHeader" />
+  <UI Dialog="ExitDialog" Control="Title" X="12" Y="53" Width="346" Height="25" />
+  <UI Dialog="ExitDialog" Control="Description" X="12" Y="73" Width="346" Height="75" />
+  <UI Dialog="ExitDialog" Control="Back" X="188" Y="245" />
+  <UI Dialog="ExitDialog" Control="Finish" X="248" Y="245" />
+  <UI Dialog="ExitDialog" Control="Cancel" X="308" Y="245" />
+
+  <!-- Standard WiX progress, maintenance and error pages use the same artwork. -->
+  <UI Dialog="WelcomeDlg" Control="PatchDescription" X="12" Y="73" Width="346" Height="75" Text="{\WixUI_Font_Normal}!(loc.WelcomeUpdateDlgDescriptionUpdate)" />
+  <UI Dialog="ExitDialog" Control="OptionalText" X="12" Y="153" Width="346" Height="40" Text="{\WixUI_Font_Normal}[WIXUI_EXITDIALOGOPTIONALTEXT]" />
+  <UI Dialog="VerifyReadyDlg" Control="InstallTitle" Text="{\OpenMacArtTitle}Ready to install [ProductName]" />
+  <UI Dialog="VerifyReadyDlg" Control="ChangeTitle" Text="{\OpenMacArtTitle}Ready to change [ProductName]" />
+  <UI Dialog="VerifyReadyDlg" Control="RepairTitle" Text="{\OpenMacArtTitle}Ready to repair [ProductName]" />
+  <UI Dialog="VerifyReadyDlg" Control="RemoveTitle" Text="{\OpenMacArtTitle}Ready to remove [ProductName]" />
+  <UI Dialog="VerifyReadyDlg" Control="UpdateTitle" Text="{\OpenMacArtTitle}Ready to update [ProductName]" />
+  <UI Dialog="OutOfRbDiskDlg" Control="Title" Text="{\OpenMacArtTitle}Out of Disk Space" />
+  <UI Dialog="OutOfRbDiskDlg" Control="Description" Text="{\OpenMacArtText}!(loc.OutOfRbDiskDlgDescription)" />
+  <UI Dialog="OutOfDiskDlg" Control="Title" Text="{\OpenMacArtTitle}Out of Disk Space" />
+  <UI Dialog="OutOfDiskDlg" Control="Description" Text="{\OpenMacArtText}!(loc.OutOfDiskDlgDescription)" />
+  <UI Dialog="MaintenanceTypeDlg" Control="Title" Text="{\OpenMacArtTitle}Change, repair, or remove installation" />
+  <UI Dialog="MaintenanceTypeDlg" Control="Description" Text="{\OpenMacArtText}!(loc.MaintenanceTypeDlgDescription)" />
+  <UI Dialog="MaintenanceWelcomeDlg" Control="Title" Text="{\OpenMacArtHeading}Welcome to the [ProductName] Setup Wizard" />
+  <UI Dialog="MaintenanceWelcomeDlg" Control="Description" Text="{\OpenMacArtText}!(loc.MaintenanceWelcomeDlgDescription)" />
+  <UI Dialog="DiskCostDlg" Control="Title" Text="{\OpenMacArtTitle}Disk Space Requirements" />
+  <UI Dialog="DiskCostDlg" Control="Description" Text="{\OpenMacArtText}!(loc.DiskCostDlgDescription)" />
+  <UI Dialog="FatalError" Control="Title" Text="{\OpenMacArtHeading}[ProductName] Setup Wizard ended prematurely" />
+  <UI Dialog="FatalError" Control="Description" Text="{\OpenMacArtText}!(loc.FatalErrorDescription1) !(loc.FatalErrorDescription2)" />
+  <UI Dialog="FilesInUse" Control="Title" Text="{\OpenMacArtTitle}Files in Use" />
+  <UI Dialog="FilesInUse" Control="Description" Text="{\OpenMacArtText}!(loc.FilesInUseDescription)" />
+  <UI Dialog="MsiRMFilesInUse" Control="Title" Text="{\OpenMacArtTitle}Files in Use" />
+  <UI Dialog="MsiRMFilesInUse" Control="Description" Text="{\OpenMacArtText}!(loc.MsiRMFilesInUseDescription)" />
+  <UI Dialog="PrepareDlg" Control="Title" Text="{\OpenMacArtHeading}Welcome to the [ProductName] Setup Wizard" />
+  <UI Dialog="PrepareDlg" Control="Description" Text="{\OpenMacArtText}!(loc.PrepareDlgDescription)" />
+  <UI Dialog="ProgressDlg" Control="TitleInstalling" Text="{\OpenMacArtTitle}Installing [ProductName]" />
+  <UI Dialog="ProgressDlg" Control="TitleChanging" Text="{\OpenMacArtTitle}Changing [ProductName]" />
+  <UI Dialog="ProgressDlg" Control="TitleRepairing" Text="{\OpenMacArtTitle}Repairing [ProductName]" />
+  <UI Dialog="ProgressDlg" Control="TitleRemoving" Text="{\OpenMacArtTitle}Removing [ProductName]" />
+  <UI Dialog="ProgressDlg" Control="TitleUpdating" Text="{\OpenMacArtTitle}Updating [ProductName]" />
+  <UI Dialog="ResumeDlg" Control="Title" Text="{\OpenMacArtHeading}Resuming the [ProductName] Setup Wizard" />
+  <UI Dialog="ResumeDlg" Control="Description" Text="{\OpenMacArtText}!(loc.ResumeDlgDescription)" />
+  <UI Dialog="UserExit" Control="Title" Text="{\OpenMacArtHeading}[ProductName] Setup Wizard was interrupted" />
+  <UI Dialog="UserExit" Control="Description" Text="{\OpenMacArtText}!(loc.UserExitDescription1) !(loc.UserExitDescription2)" />
+</WixLocalization>

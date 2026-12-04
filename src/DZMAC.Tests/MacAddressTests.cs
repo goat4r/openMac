@@ -82,5 +82,14 @@ namespace Dzmac.Tests
 
             Assert.AreEqual("BAB2C3D4E5F6", updated.ToString());
         }
+
+        [TestMethod]
+        [DataRow("8EAB8E1F6DC3", "02AB8E1F6DC3")]
+        [DataRow("162971316FDC", "022971316FDC")]
+        [DataRow("02404E3A3709", "02404E3A3709")]
+        public void WithFirstOctet02ShouldReplaceTheWholeFirstOctetLikeTmacR02(string vendorAddress, string expected)
+        {
+            Assert.AreEqual(expected, new MacAddress(vendorAddress).WithFirstOctet02().ToString());
+        }
     }
 }

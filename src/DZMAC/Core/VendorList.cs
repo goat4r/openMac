@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -13,27 +14,42 @@ namespace Dzmac.Core
 {
     /// <summary>
     ///     A persistent key-value store for vendor data downloaded from the IEEE OUI list.
-    ///     Handles CSV storage, OUI lookups, and async refresh coordination.
+    ///     Handles native and CSV storage, OUI lookups, and async refresh coordination.
     /// </summary>
     internal class VendorList : IDisposable, IReadOnlyList<Vendor>
     {
-        private const string DatabaseFileName = "oui.csv";
+        private const string DatabaseFileName = "oui.db";
 
         private static readonly Regex OuiPattern = new Regex("^[0-9A-F]{6}$");
+        private static readonly Lazy<List<Vendor>> BundledDisplayVendors = new Lazy<List<Vendor>>(
+            () => LoadNativeRecords(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, DatabaseFileName), out _));
 
-        private readonly string _csvPath;
+        private readonly string _cachePath;
+        private readonly string? _tmacDatabasePath;
+        private readonly string? _bundledDatabasePath;
         private readonly object _sync = new object();
         private readonly object _refreshSync = new object();
         private readonly Random _random = new Random();
         private CancellationTokenSource? _refreshCancellation;
         private List<Vendor>? _records;
+        private DateTimeOffset? _nativeCacheLastModified;
         private bool _disposedValue;
 
-        public VendorList(string? csvPath = null)
+        public VendorList(string? csvPath = null, string? tmacDatabasePath = null)
+            : this(csvPath, tmacDatabasePath,
+                csvPath is null && tmacDatabasePath is null ? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, DatabaseFileName) : null)
         {
-            _csvPath = csvPath ?? ResolveDatabasePath();
-            Diagnostics.Info("vendor_list_initialized", ("csvPath", _csvPath), ("isEmpty", IsEmpty));
         }
+
+        internal VendorList(string? csvPath, string? tmacDatabasePath, string? bundledDatabasePath)
+        {
+            _cachePath = csvPath is null ? ResolveDatabasePath() : Path.GetFullPath(csvPath);
+            _tmacDatabasePath = tmacDatabasePath ?? (csvPath is null ? TmacOuiDatabase.InstalledPath : null);
+            _bundledDatabasePath = bundledDatabasePath;
+            Diagnostics.Info("vendor_list_initialized", ("cachePath", _cachePath), ("isEmpty", IsEmpty));
+        }
+
+        private bool UsesNativeCache => string.Equals(Path.GetExtension(_cachePath), ".db", StringComparison.OrdinalIgnoreCase);
 
         // ── IReadOnlyList<Vendor> ────────────────────────────────────────────────
 
@@ -75,6 +91,25 @@ namespace Dzmac.Core
         public Vendor? FindByMac(MacAddress macAddress, bool useWildcard = false)
             => FindByMac(macAddress.ToString(), useWildcard);
 
+        internal Vendor? FindAdapterDisplayVendor(MacAddress address, bool allowWildcard)
+        {
+            var prefix = address.ToString().Substring(0, 6);
+            if (TryGetValue(prefix, out var cached))
+                return cached;
+
+            var bundled = BundledDisplayVendors.Value;
+            var exact = bundled.FirstOrDefault(vendor => vendor.Oui == prefix);
+            if (exact.Oui != null)
+                return exact;
+            if (!allowWildcard)
+                return null;
+
+            if (TryGetValue(prefix, out cached, useWildcard: true))
+                return cached;
+            var matched = bundled.FirstOrDefault(vendor => MatchesIgnoringSecondNibble(vendor.Oui, prefix));
+            return matched.Oui != null ? matched : (Vendor?)null;
+        }
+
         public Vendor GetRandom()
         {
             var records = Records;
@@ -83,13 +118,13 @@ namespace Dzmac.Core
                 throw new DzmacException("Vendor list is empty. Update the OUI list from the About menu.");
             }
 
-            return GetByIndex(_random.Next(records.Count))!.Value;
+            return records[_random.Next(records.Count)];
         }
 
         // This wrapper intentionally uses Task.Run() to avoid SynchronizationContext deadlocks on UI threads.
         public void Refresh() => Task.Run(() => RefreshAsync(CancellationToken.None)).GetAwaiter().GetResult();
 
-        public Task RefreshAsync(CancellationToken cancellationToken)
+        public Task<bool> RefreshAsync(CancellationToken cancellationToken, HttpClient? client = null)
         {
             lock (_refreshSync)
             {
@@ -97,12 +132,12 @@ namespace Dzmac.Core
                 _refreshCancellation?.Dispose();
                 _refreshCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 var token = _refreshCancellation.Token;
-                return RefreshCoreAsync(token);
+                return RefreshCoreAsync(token, client);
             }
         }
 
         /// <summary>
-        ///     Adds normalized vendors to the in-memory list and persists to CSV.
+        ///     Adds normalized vendors to the persistent cache.
         ///     Normalization (sanitization) is applied here, making it safe to call after download.
         /// </summary>
         public void AddRange(IEnumerable<Vendor> vendors)
@@ -115,18 +150,21 @@ namespace Dzmac.Core
             Debug.WriteLine("Adding to vendor list...");
             lock (_sync)
             {
-                var records = _records ??= Load(_csvPath);
+                var records = new List<Vendor>(_records ??= LoadRecords());
                 var seenOui = new HashSet<string>(records.Select(v => v.Oui), StringComparer.OrdinalIgnoreCase);
                 NormalizeInto(vendors, records, seenOui, "AddRange");
                 Save(records);
+                _records = records;
             }
         }
 
         /// <summary>
-        ///     Replaces all records with the provided vendors after normalizing them, then persists to CSV.
-        ///     Normalization (sanitization) is applied here — not when loading back from CSV.
+        ///     Replaces all cached records with the normalized input.
         /// </summary>
         public void ReplaceAll(IEnumerable<Vendor> vendors)
+            => ReplaceAll(vendors, null, CancellationToken.None);
+
+        private void ReplaceAll(IEnumerable<Vendor> vendors, DateTimeOffset? lastModified, CancellationToken cancellationToken)
         {
             if (vendors is null)
             {
@@ -140,10 +178,11 @@ namespace Dzmac.Core
 
             lock (_sync)
             {
+                cancellationToken.ThrowIfCancellationRequested();
+                Save(newList, lastModified);
                 _records = newList;
             }
 
-            Save(newList);
             Diagnostics.Info("vendor_list_replaced", ("recordCount", newList.Count));
         }
 
@@ -152,22 +191,36 @@ namespace Dzmac.Core
             Debug.WriteLine("Clearing vendor list...");
             lock (_sync)
             {
-                var records = _records ??= Load(_csvPath);
-                records.Clear();
+                var records = new List<Vendor>();
                 Save(records);
+                _records = records;
             }
         }
 
         // ── Private implementation ───────────────────────────────────────────────
 
-        private async Task RefreshCoreAsync(CancellationToken cancellationToken)
+        private async Task<bool> RefreshCoreAsync(CancellationToken cancellationToken, HttpClient? client)
         {
             Diagnostics.Info("vendor_refresh_started", ("wasEmpty", IsEmpty));
             try
             {
-                var downloaded = await Downloader.GetAllAsync(cancellationToken).ConfigureAwait(false);
-                ReplaceAll(downloaded);
+                DateTimeOffset? lastModified;
+                lock (_sync)
+                {
+                    lastModified = (_records ??= LoadRecords()).Count == 0 ? null : _nativeCacheLastModified;
+                }
+
+                var downloaded = await Downloader.GetAllAsync(cancellationToken, lastModified, client).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (downloaded.Records is null)
+                {
+                    Diagnostics.Info("vendor_refresh_unchanged", ("recordCount", Count));
+                    return false;
+                }
+
+                ReplaceAll(downloaded.Records, downloaded.LastModified, cancellationToken);
                 Diagnostics.Info("vendor_refresh_succeeded", ("recordCount", Count));
+                return true;
             }
             catch (OperationCanceledException)
             {
@@ -198,7 +251,7 @@ namespace Dzmac.Core
             {
                 lock (_sync)
                 {
-                    return _records ??= Load(_csvPath);
+                    return _records ??= LoadRecords();
                 }
             }
         }
@@ -212,7 +265,7 @@ namespace Dzmac.Core
         {
             foreach (var input in vendors)
             {
-                var normalized = CreateNormalizedVendor(input.Oui, input.VendorName);
+                var normalized = new Vendor(NormalizeOui(input.Oui), NormalizeVendorName(input.VendorName), NormalizePostalAddress(input.PostalAddress));
 
                 if (string.IsNullOrWhiteSpace(normalized.VendorName))
                 {
@@ -230,8 +283,6 @@ namespace Dzmac.Core
             }
         }
 
-        private static Vendor CreateNormalizedVendor(string oui, string vendor)
-            => new Vendor(NormalizeOui(oui), NormalizeVendorName(vendor));
 
         private static string NormalizeOui(string oui)
         {
@@ -249,7 +300,7 @@ namespace Dzmac.Core
             return normalized;
         }
 
-        private static string NormalizeVendorName(string vendor)
+        internal static string NormalizeVendorName(string vendor)
         {
             if (vendor is null)
             {
@@ -264,32 +315,136 @@ namespace Dzmac.Core
             return sanitized;
         }
 
-        // ── CSV persistence ──────────────────────────────────────────────────────
-
-        private void Save(List<Vendor> records)
+        internal static string? NormalizePostalAddress(string? address)
         {
-            var directory = Path.GetDirectoryName(_csvPath);
-            if (!string.IsNullOrWhiteSpace(directory))
+            var value = NormalizeVendorName(address ?? string.Empty).Replace('\t', ' ');
+            return string.IsNullOrWhiteSpace(value) ? null : value;
+        }
+
+        // ── Cache persistence ────────────────────────────────────────────────────
+
+        private void Save(IReadOnlyList<Vendor> records, DateTimeOffset? lastModified = null)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_cachePath)!);
+            var stagedPath = _cachePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
             {
-                Directory.CreateDirectory(directory);
+                if (UsesNativeCache)
+                {
+                    TmacOuiDatabase.Write(stagedPath, records, lastModified);
+                }
+                else
+                {
+                    SaveCsv(stagedPath, records);
+                }
+
+                if (File.Exists(_cachePath))
+                {
+                    File.Replace(stagedPath, _cachePath, null);
+                }
+                else
+                {
+                    File.Move(stagedPath, _cachePath);
+                }
+            }
+            finally
+            {
+                File.Delete(stagedPath);
             }
 
-            using var writer = new StreamWriter(_csvPath, false, Encoding.UTF8);
+            _nativeCacheLastModified = UsesNativeCache ? lastModified : null;
+        }
+
+        private static void SaveCsv(string path, IReadOnlyList<Vendor> records)
+        {
+            using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            using var writer = new StreamWriter(stream, Encoding.UTF8);
+            var includePostalAddress = records.Any(record => record.PostalAddress is not null);
+            if (includePostalAddress)
+            {
+                writer.WriteLine("Registry,Assignment,Organization Name,Organization Address");
+            }
+
             foreach (var record in records)
             {
+                if (includePostalAddress)
+                {
+                    writer.Write("MA-L,");
+                }
                 writer.Write(Escape(record.Oui));
                 writer.Write(',');
                 writer.Write(Escape(record.VendorName));
+                if (includePostalAddress)
+                {
+                    writer.Write(',');
+                    writer.Write(Escape(record.PostalAddress ?? string.Empty));
+                }
                 writer.WriteLine();
             }
         }
 
-        private static List<Vendor> Load(string csvPath)
+        private List<Vendor> LoadRecords()
         {
-            if (!File.Exists(csvPath))
+            if (UsesNativeCache && File.Exists(_cachePath))
+            {
+                return LoadNativeRecords(_cachePath, out _nativeCacheLastModified);
+            }
+
+            var csvPath = UsesNativeCache ? Path.ChangeExtension(_cachePath, ".csv") : _cachePath;
+            if (File.Exists(csvPath))
+            {
+                var records = LoadCsv(csvPath);
+                if (records.Count > 0 && records.All(record => record.PostalAddress is null))
+                {
+                    EnrichLegacyCache(records);
+                }
+                return records;
+            }
+
+            var installed = LoadNativeRecords(_tmacDatabasePath, out _);
+            // Like TMAC, fall back to the oui.db shipped beside the executable when no cache or installed copy exists.
+            return installed.Count == 0 && _bundledDatabasePath is not null
+                ? LoadNativeRecords(_bundledDatabasePath, out _)
+                : installed;
+        }
+
+        private void EnrichLegacyCache(List<Vendor> records)
+        {
+            var available = LoadNativeRecords(_tmacDatabasePath, out _).Where(vendor => vendor.PostalAddress is not null)
+                .ToDictionary(vendor => vendor.Oui, StringComparer.Ordinal);
+            for (var index = 0; index < records.Count; index++)
+            {
+                var cached = records[index];
+                if (available.TryGetValue(cached.Oui, out var native)
+                    && string.Equals(cached.VendorName, native.VendorName, StringComparison.OrdinalIgnoreCase))
+                {
+                    records[index] = new Vendor(cached.Oui, cached.VendorName, native.PostalAddress);
+                }
+            }
+        }
+
+        private static List<Vendor> LoadNativeRecords(string? path, out DateTimeOffset? lastModified)
+        {
+            lastModified = null;
+            if (path is null || !File.Exists(path))
             {
                 return new List<Vendor>();
             }
+
+            try
+            {
+                return TmacOuiDatabase.Read(path, out lastModified);
+            }
+            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException || ex is DecoderFallbackException)
+            {
+                Diagnostics.Warning("vendor_tmac_database_unreadable", "Could not read the TMAC vendor database.",
+                    ("path", path), ("error", ex.Message));
+                return new List<Vendor>();
+            }
+        }
+
+        private static List<Vendor> LoadCsv(string csvPath)
+        {
 
             var records = new List<Vendor>();
             var seenOui = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -362,7 +517,8 @@ namespace Dzmac.Core
                     return false;
                 }
 
-                vendor = new Vendor(oui, vendorName);
+                var postalAddress = fields.Count > 3 ? NormalizePostalAddress(string.Join(",", fields.Skip(3))) : null;
+                vendor = new Vendor(oui, vendorName, postalAddress);
                 return true;
             }
 

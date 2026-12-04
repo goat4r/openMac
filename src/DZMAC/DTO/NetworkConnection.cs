@@ -13,29 +13,28 @@ namespace Dzmac.DTO
     [DebuggerDisplay("{" + nameof(GetDebuggerDisplay) + "(),nq}")]
     internal class NetworkConnection : IDisposable
     {
-        [OLVColumn("Enabled", CheckBoxes = true, IsEditable = false, DisplayIndex = 0)]
+        [OLVIgnore]
         public bool Enabled
         {
             get => _enabled;
             set => _ = TrySetEnabled(value);
         }
 
-        [OLVColumn("Network Connections", DisplayIndex = 1)]
+        [OLVColumn("Network Connections", DisplayIndex = 0)]
         public string ConnectionName => Name;
 
-        [OLVColumn("Changed", DisplayIndex = 2)]
+        [OLVColumn("Changed", DisplayIndex = 1)]
         public string Changed => _adapter.Changed ? "Yes" : "No";
 
-        [OLVColumn("Link Status", DisplayIndex = 4)]
+        [OLVColumn("MAC Address", DisplayIndex = 2)]
+        public string MacAddress => ActiveMac;
+
+        [OLVColumn("Link Status", DisplayIndex = 3)]
         public string LinkStatus { get; }
 
-        [OLVColumn("MAC Address", DisplayIndex = 3)]
-        public string MacAddress => DisplayMac;
+        [OLVColumn("Speed", DisplayIndex = 4)]
+        public string Speed => TrafficDisplay.FormatBitRate(_adapter.Speed);
 
-        [OLVColumn("Speed", DisplayIndex = 5)]
-        public string Speed => ReadableSpeed(_adapter.Speed);
-
-        internal bool ShowSpeedInKBytesPerSec { get; set; }
         internal string Name { get; }
         internal string Device { get; }
         internal string DeviceManufacturer { get; }
@@ -45,9 +44,10 @@ namespace Dzmac.DTO
         internal string IPv4Status { get; }
         internal string IPv6Status { get; }
         internal string OriginalMac { get; }
-        internal string? OriginalVendor { get; }
+        internal string? OriginalVendorDetails { get; }
         internal string ActiveMac { get; }
         internal string? ActiveVendor { get; }
+        internal string? ActiveVendorDetails { get; }
         internal IReadOnlyList<AdapterIpv4Address> Ipv4Addresses { get; }
         internal IReadOnlyList<AdapterIpv6Address> Ipv6Addresses { get; }
         internal IReadOnlyList<string> Ipv4Gateways { get; }
@@ -55,7 +55,9 @@ namespace Dzmac.DTO
         internal IReadOnlyList<string> Ipv4DnsServers { get; }
         internal IReadOnlyList<string> Ipv6DnsServers { get; }
 
-        internal string DisplayMac => _adapter.Changed ? $"{ActiveMac} (Changed)" : OriginalMac;
+        internal string DisplayMac => ActiveMac.Length == 0 ? string.Empty : $"{ActiveMac} ({(_adapter.Changed ? "Changed" : "Original")})";
+        internal bool CanConfigure => _adapter.CanConfigure;
+        internal bool DisplayChecked => _adapter.InventoryInterface?.DeviceStarted ?? Enabled;
 
         internal NetworkAdapter Adapter => _adapter;
 
@@ -64,24 +66,26 @@ namespace Dzmac.DTO
         private bool _enabled;
         private bool _disposedValue;
 
-        public NetworkConnection(NetworkAdapter adapter, bool showSpeedInKBytesPerSec, AdapterAdminService adminService)
+        public NetworkConnection(NetworkAdapter adapter, AdapterAdminService adminService)
         {
             _adapter = adapter;
             _adminService = adminService;
-            ShowSpeedInKBytesPerSec = showSpeedInKBytesPerSec;
             Name = adapter.Name;
             Device = adapter.DeviceDescription;
             DeviceManufacturer = adapter.DeviceManufacturer;
             ConfigId = adapter.ConfigId;
-            _enabled = adapter.Enabled;
+            _enabled = adapter.AdministrativeStatus is uint status ? status == 1 : adapter.Enabled;
             HardwareId = adapter.HardwareId;
             IsDhcpEnabled = adapter.IsDhcpEnabled;
             IPv4Status = adapter.IsIPv4Enabled ? "Enabled" : "Disabled";
             IPv6Status = adapter.IsIPv6Enabled ? "Enabled" : "Disabled";
             LinkStatus = adapter.LinkStatus;
             OriginalMac = adapter.OriginalMacAddress.ToString(Core.MacAddress.MacDelimiter.Dash);
-            OriginalVendor = adapter.OriginalVendor;
-            ActiveVendor = adapter.ActiveVendor;
+            var displayVendor = adapter.HasPhysicalAddress ? adapter.OriginalVendorRecord : adapter.LookupVendor(adapter.OriginalMacAddress);
+            OriginalVendorDetails = displayVendor?.Details;
+            var activeVendor = adapter.HasPhysicalAddress ? adapter.ActiveVendorRecord : displayVendor;
+            ActiveVendor = activeVendor?.VendorName;
+            ActiveVendorDetails = activeVendor?.Details;
             ActiveMac = adapter.Changed ? adapter.ActiveMacAddress!.ToString(Core.MacAddress.MacDelimiter.Dash) : OriginalMac;
             Ipv4Addresses = adapter.GetIpv4Addresses();
             Ipv6Addresses = adapter.GetIpv6Addresses();
@@ -95,6 +99,8 @@ namespace Dzmac.DTO
 
         internal AdapterAdminResult TrySetEnabled(bool shouldEnable)
         {
+            if (!CanConfigure)
+                return AdapterAdminResult.Failed(AdapterAdminResultCode.InvalidArgument, "This adapter is not present.");
             if (_enabled == shouldEnable)
             {
                 return AdapterAdminResult.Success("Adapter state already matches requested value.");
@@ -114,44 +120,6 @@ namespace Dzmac.DTO
         }
 
         private string GetDebuggerDisplay() => Name;
-
-        private string ReadableSpeed(long speed)
-        {
-            if (ShowSpeedInKBytesPerSec)
-            {
-                if (speed <= 0)
-                {
-                    return "0 KB/s";
-                }
-
-                var speedInKBytesPerSecond = speed / 8192f;
-                return $"{speedInKBytesPerSecond:F2} KB/s";
-            }
-
-            if (speed >= 1000000000)
-            {
-                float v = speed / 1000000000;
-                return $"{v:F2} Gbps";
-            }
-            else if (speed >= 1000000)
-            {
-                float v = speed / 1000000;
-                return $"{v:F2} Mbps";
-            }
-            else if (speed >= 1000)
-            {
-                float v = speed / 1000;
-                return $"{v:F2} Kbps";
-            }
-            else if (speed == -1)
-            {
-                return "0 bps";
-            }
-            else
-            {
-                return $"{speed} bps";
-            }
-        }
 
         #region Dispose
 

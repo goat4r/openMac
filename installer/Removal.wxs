@@ -1,0 +1,61 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Fragment>
+    <SetProperty Id="OpenMacFullRemoval" Value="1" After="CostFinalize" Sequence="ui"
+                 Condition='Installed AND REMOVE ~= "ALL" AND NOT UPGRADINGPRODUCTCODE AND NOT PATCH AND NOT REINSTALL' />
+    <Property Id="OpenMacRemovalNotice" Value="Before proceeding with removal, close OpenMAC. If it is running in the notification area, exit it there, then click OK." />
+    <CustomAction Id="ShowOpenMacRemovalNotice" BinaryRef="OpenMacSupportScript" JScriptCall="ShowOpenMacRemovalNotice" Execute="immediate" Return="ignore" />
+    <CustomAction Id="DescribeRemainingOpenMacFolder" BinaryRef="OpenMacSupportScript" JScriptCall="DescribeRemainingOpenMacFolder" Execute="immediate" Return="ignore" />
+    <UI Id="OpenMacRemovalUI">
+      <Dialog Id="OpenMacRemoveWelcomeDlg" Width="373" Height="270" Title="[ProductName] Uninstaller">
+        <?include RemovalWelcome.wxi ?>
+      </Dialog>
+      <Dialog Id="OpenMacRemoveBackdropDlg" Width="373" Height="270" Modeless="yes" Title="[ProductName] Uninstaller">
+        <?include RemovalWelcome.wxi ?>
+      </Dialog>
+      <Dialog Id="OpenMacRemoveNoticeDlg" Width="285" Height="92" Title="[ProductName] Uninstaller">
+        <Control Id="OK" Type="PushButton" X="213" Y="66" Width="56" Height="17" Default="yes" Cancel="yes" Text="OK">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+        <Control Id="Message" Type="Text" X="15" Y="12" Width="254" Height="41" Text="[OpenMacRemovalNotice]" />
+      </Dialog>
+      <Dialog Id="OpenMacQuitRemoveDlg" Width="240" Height="82" Title="Quit Installation?">
+        <Control Id="No" Type="PushButton" X="170" Y="53" Width="55" Height="17" Default="yes" Cancel="yes" Text="&amp;No">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+        <Control Id="Yes" Type="PushButton" X="108" Y="53" Width="55" Height="17" Text="&amp;Yes">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+        <Control Id="Message" Type="Text" X="15" Y="12" Width="210" Height="28" Text="Do you want to quit the [ProductName] uninstaller?" />
+      </Dialog>
+      <Dialog Id="OpenMacRemoveProgressDlg" Width="373" Height="270" Modeless="yes" Title="[ProductName] Uninstaller">
+        <Control Id="Cancel" Type="PushButton" X="308" Y="245" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+        <Control Id="Banner" Type="Bitmap" X="0" Y="0" Width="373" Height="43" TabSkip="yes" Text="OpenMacWizardHeader" />
+        <Control Id="Title" Type="Text" X="12" Y="53" Width="346" Height="16" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}Uninstalling [ProductName]" />
+        <Control Id="Description" Type="Text" X="12" Y="73" Width="346" Height="20" Text="Please wait while [ProductName] is removed from your computer." />
+        <Control Id="CurrentAction" Type="Text" X="12" Y="113" Width="70" Height="15" Text="Current Action" />
+        <Control Id="Action" Type="Text" X="86" Y="113" Width="272" Height="15">
+          <Subscribe Event="ActionText" Attribute="Text" />
+        </Control>
+        <Control Id="Progress" Type="ProgressBar" X="12" Y="126" Width="346" Height="10" ProgressBlocks="yes" Text="!(loc.ProgressDlgProgressBar)">
+          <Subscribe Event="SetProgress" Attribute="Progress" />
+        </Control>
+        <Control Id="SetupName" Type="Text" X="7" Y="249" Width="152" Height="13" Text="[ProductName] Installer" />
+        <Control Id="Back" Type="PushButton" X="188" Y="245" Width="56" Height="17" Disabled="yes" Text="!(loc.WixUIBack)" />
+        <Control Id="Next" Type="PushButton" X="248" Y="245" Width="56" Height="17" Disabled="yes" Text="!(loc.WixUINext)" />
+      </Dialog>
+      <InstallUISequence>
+        <Show Dialog="override ResumeDlg" Before="ProgressDlg" Condition="Installed AND (RESUME OR Preselected) AND NOT OpenMacFullRemoval" />
+        <Show Dialog="override MaintenanceWelcomeDlg" Before="ProgressDlg" Condition="Installed AND NOT RESUME AND NOT Preselected AND NOT PATCH AND NOT OpenMacFullRemoval" />
+        <Show Dialog="OpenMacRemoveBackdropDlg" Before="ShowOpenMacRemovalNotice" Condition="OpenMacFullRemoval" />
+        <Custom Action="ShowOpenMacRemovalNotice" Before="OpenMacRemoveNoticeDlg" Condition="OpenMacFullRemoval" />
+        <Show Dialog="OpenMacRemoveNoticeDlg" Before="OpenMacRemoveWelcomeDlg" Condition="OpenMacFullRemoval AND NOT OpenMacNoticeSeen" />
+        <Show Dialog="OpenMacRemoveWelcomeDlg" Before="OpenMacRemoveProgressDlg" Condition="OpenMacFullRemoval" />
+        <Show Dialog="OpenMacRemoveProgressDlg" Before="ProgressDlg" Condition="OpenMacFullRemoval" />
+        <Show Dialog="override ProgressDlg" Before="ExecuteAction" Condition="NOT OpenMacFullRemoval" />
+        <Custom Action="DescribeRemainingOpenMacFolder" After="ExecuteAction" Condition="OpenMacFullRemoval" />
+      </InstallUISequence>
+    </UI>
+  </Fragment>
+</Wix>

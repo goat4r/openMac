@@ -1,4 +1,6 @@
 using System;
+using System.Drawing;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Dzmac.Core;
@@ -8,7 +10,10 @@ namespace Dzmac.Forms
 {
     internal sealed partial class PresetEditorDialog : Form
     {
-        private readonly TpfPreset _workingCopy;
+        private TpfPreset _workingCopy;
+        private readonly bool _editBasicIpv4;
+        private readonly bool _createNativeRecord;
+        private readonly PresetNetworkFields _networkFields;
 
         public TpfPreset Preset => ClonePreset(_workingCopy);
 
@@ -20,10 +25,13 @@ namespace Dzmac.Forms
             }
 
             _workingCopy = ClonePreset(seed);
+            _editBasicIpv4 = !startBlank && seed.NativeRecord is null;
+            _createNativeRecord = startBlank;
 
             InitializeComponent();
             Icon = AppIconProvider.GetIcon();
             Text = title;
+            Ipv6TabPage!.Dispose();
 
             SaveButton!.Click += SaveButton_Click;
 
@@ -51,6 +59,107 @@ namespace Dzmac.Forms
             {
                 BindFromPreset(_workingCopy);
             }
+
+            if (!_editBasicIpv4)
+            {
+                Ipv4TabPage!.Dispose();
+            }
+
+            _networkFields = new PresetNetworkFields(_workingCopy, EditorTabControl!, ProxyGroupBox!, includeIpv4Tab: !_editBasicIpv4);
+            if (!SystemInformation.HighContrast)
+            {
+                ApplyEditorColors(this);
+                EditorTabControl!.DrawMode = TabDrawMode.OwnerDrawFixed;
+                EditorTabControl.DrawItem += PaintEditorTab;
+            }
+        }
+
+        private static readonly Color EditorPanelColor = Color.FromArgb(240, 240, 240);
+
+        // The reference shows the five separators even when this field is disabled.
+        // Paint them separately so that the native edit control keeps its empty value.
+        private sealed class CustomMacTextBox : TextBox
+        {
+            private const int WmPaint = 0x000f;
+            private const int WmPrintClient = 0x0318;
+
+            protected override void OnTextChanged(EventArgs e)
+            {
+                base.OnTextChanged(e);
+                Invalidate();
+            }
+
+            protected override void WndProc(ref Message message)
+            {
+                base.WndProc(ref message);
+                if ((message.Msg != WmPaint && message.Msg != WmPrintClient)
+                    || TextLength != 0)
+                    return;
+
+                using var graphics = message.WParam == IntPtr.Zero
+                    ? Graphics.FromHwnd(Handle)
+                    : Graphics.FromHdc(message.WParam);
+                var height = ClientSize.Height;
+                var border = (Width - ClientSize.Width) / 2;
+                var color = SystemInformation.HighContrast && !Enabled ? SystemColors.GrayText : ForeColor;
+                using var stroke = new SolidBrush(color);
+                var thickness = Math.Max(1, (int)Math.Round(height / 16d));
+                // Measured at 96 DPI in the original 183-pixel field. Round both
+                // ends independently so the six byte groups retain their spacing.
+                var scale = Width / 183d;
+                for (var index = 0; index < 5; index++)
+                {
+                    var start = 27.1 + index * 30.65;
+                    var left = (int)Math.Round(scale * start);
+                    var right = (int)Math.Round(scale * (start + 5.5));
+                    graphics.FillRectangle(stroke, left - border, height / 2, right - left, thickness);
+                }
+            }
+        }
+
+        private static void ApplyEditorColors(Control control)
+        {
+            control.ForeColor = Color.Black;
+            control.BackColor = control is TextBoxBase || control is ComboBox ? Color.White : EditorPanelColor;
+
+            if (control is TabPage page)
+            {
+                page.UseVisualStyleBackColor = false;
+            }
+            if (control is ButtonBase button)
+            {
+                button.UseVisualStyleBackColor = false;
+            }
+            if (control is ListView list)
+            {
+                IpListViewLayout.ApplyReferenceStyle(list, EditorPanelColor);
+                list.BackColor = list.Enabled ? Color.White : EditorPanelColor;
+            }
+            if (control is DataGridView grid)
+            {
+                grid.BackgroundColor = Color.White;
+                grid.EnableHeadersVisualStyles = false;
+                grid.ColumnHeadersDefaultCellStyle.BackColor = EditorPanelColor;
+                grid.ColumnHeadersDefaultCellStyle.ForeColor = Color.Black;
+                grid.DefaultCellStyle.BackColor = Color.White;
+                grid.DefaultCellStyle.ForeColor = Color.Black;
+            }
+
+            foreach (Control child in control.Controls)
+            {
+                ApplyEditorColors(child);
+            }
+        }
+
+        private static void PaintEditorTab(object sender, DrawItemEventArgs args)
+        {
+            var tabs = (TabControl)sender;
+            var color = args.Index == tabs.SelectedIndex ? EditorPanelColor : Color.FromArgb(232, 232, 232);
+            using var background = new SolidBrush(color);
+            args.Graphics.FillRectangle(background, args.Bounds);
+            ControlPaint.DrawBorder(args.Graphics, args.Bounds, Color.Gray, ButtonBorderStyle.Solid);
+            TextRenderer.DrawText(args.Graphics, tabs.TabPages[args.Index].Text, tabs.Font, args.Bounds, Color.Black,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
         }
 
         private static DataGridView CreateIpv4Grid(params (string Header, float FillWeight)[] columns)
@@ -193,7 +302,7 @@ namespace Dzmac.Forms
         private void BindFromPreset(TpfPreset preset)
         {
             _presetNameTextBox!.Text = preset.Name;
-            _includeMacCheckBox!.Checked = true;
+            _includeMacCheckBox!.Checked = preset.MacMode != TpfMacMode.Excluded;
 
             switch (preset.MacMode)
             {
@@ -359,14 +468,29 @@ namespace Dzmac.Forms
 
             _workingCopy.Name = name;
             _workingCopy.MacMode = ResolveMacMode();
-            var ipv4Settings = BuildIpv4Settings();
-            if (!TryValidateIpv4Settings(ipv4Settings, out var ipv4Error))
+            var ipv4Settings = _editBasicIpv4 ? BuildIpv4Settings() : _workingCopy.Ipv4;
+            if (_editBasicIpv4 && !TryValidateIpv4Settings(ipv4Settings!, out var ipv4Error))
             {
                 MessageBox.Show(ipv4Error, "Preset", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
             _workingCopy.Ipv4 = ipv4Settings;
+
+            try
+            {
+                _networkFields.ApplyEdits(_workingCopy);
+                if (_workingCopy.NativeRecord is null && (_createNativeRecord
+                    || _workingCopy.EditedIpv6 is not null || _workingCopy.EditedProxy is not null))
+                {
+                    _workingCopy = TpfSerializer.CreateNativeFile(new[] { _workingCopy }).Presets[0];
+                }
+            }
+            catch (Exception error) when (error is FormatException || error is InvalidDataException)
+            {
+                MessageBox.Show(this, error.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
 
             DialogResult = DialogResult.OK;
             Close();
@@ -376,7 +500,7 @@ namespace Dzmac.Forms
         {
             if (!_includeMacCheckBox!.Checked)
             {
-                return TpfMacMode.Original;
+                return TpfMacMode.Excluded;
             }
 
             if (_useRandomMacRadio!.Checked)
@@ -480,6 +604,10 @@ namespace Dzmac.Forms
             Name = preset.Name,
             MacMode = preset.MacMode,
             CustomMac = preset.CustomMac,
+            NativeRecord = preset.NativeRecord,
+            EditedNativeIpv4 = preset.EditedNativeIpv4,
+            EditedIpv6 = preset.EditedIpv6,
+            EditedProxy = preset.EditedProxy,
             Ipv4 = preset.Ipv4 is null
                     ? null
                     : new TpfIpv4Settings

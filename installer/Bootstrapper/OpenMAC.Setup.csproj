@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net481</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <AssemblyName>OpenMAC.Setup</AssemblyName>
+    <ApplicationIcon>..\..\src\DZMAC\app.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="$(SetupPayloadDirectory)\OpenMAC.Installer.msi" LogicalName="OpenMAC.Installer.msi" />
+  </ItemGroup>
+</Project>

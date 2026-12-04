@@ -1,8 +1,11 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Net;
+using System.Net.Sockets;
 using Dzmac.Core;
+using Dzmac.Core.Presets;
 using Dzmac.Properties;
 
 namespace Dzmac.Cli
@@ -13,10 +16,20 @@ namespace Dzmac.Cli
         {
             try
             {
-                if (args.Length == 0 || HasFlag(args, "-help"))
+                if (args.Length == 0 || HasFlag(args, "--help") || HasFlag(args, "-help"))
                 {
                     ShowHelp();
                     return 0;
+                }
+
+                if (HasFlag(args, "-list"))
+                {
+                    return ListAdapters();
+                }
+
+                if (NamesConnection(args))
+                {
+                    RecordOriginalAddresses();
                 }
 
                 if (!TryParse(args, out var options, out var parseError))
@@ -29,88 +42,74 @@ namespace Dzmac.Cli
                     return ExitWithError("Failed to parse command-line arguments.");
                 }
 
-                if (options.UnsupportedOptions.Count > 0)
-                {
-                    return ExitWithError(string.Join(Environment.NewLine, options.UnsupportedOptions.Select(o => $"{o}: {Resources.CliUnsupportedOption}")));
-                }
-
                 if (string.IsNullOrWhiteSpace(options.ConnectionName))
                 {
+                    if (options.ProxyEndpoint is { } standaloneProxy)
+                    {
+                        ApplyProxy(standaloneProxy);
+                        return 0;
+                    }
+
                     return ExitWithError(Resources.CliMissingConnectionName);
                 }
 
+                var preset = options.PresetName is { } presetName
+                    ? NetworkPresetSettings.Read(options.PresetFile, presetName)
+                    : null;
+                var enabledForPreset = false;
                 if (!TryGetAdapter(options.ConnectionName, out var adapter))
                 {
-                    return ExitWithError($"Network connection '{options.ConnectionName}' was not found.");
+                    if (!options.EnableAdapter || !TryEnableDisabledAdapterByName(options.ConnectionName!))
+                    {
+                        return ExitWithError($"Network connection '{options.ConnectionName}' was not found.");
+                    }
+
+                    if (preset is null)
+                    {
+                        return 0;
+                    }
+
+                    enabledForPreset = true;
+                    if (!TryGetAdapter(options.ConnectionName, out adapter))
+                    {
+                        return ExitWithError($"Network connection '{options.ConnectionName}' is not available for the preset after enabling it.");
+                    }
                 }
 
                 using (adapter)
-                using (var vendorManager = new VendorList())
                 {
-                    if (options.RestoreOriginalRecord && !adapter.TrySetRegistryMac(null))
+                    if (preset is not null)
                     {
-                        return ExitWithError(Resources.CliRestoreOriginalFailed);
-                    }
-
-                    if (options.MacOperation is not null)
-                    {
-                        var mac = ResolveMac(options.MacOperation, vendorManager);
-                        if (!adapter.TrySetRegistryMac(mac))
+                        if (options.EnableAdapter && !enabledForPreset && !adapter.Enabled)
                         {
-                            return ExitWithError(Resources.CliUpdateMacFailed);
+                            if (!adapter.TryEnableAdapter())
+                            {
+                                return ExitWithError(Resources.CliEnableAdapterFailed);
+                            }
+                            enabledForPreset = true;
                         }
-                    }
 
-                    if (options.EnableDhcpV4 && !adapter.TryDhcpEnable())
-                    {
-                        return ExitWithError(Resources.CliEnableDhcpFailed);
-                    }
-
-                    if (options.Ipv4Addresses.Count > 0 && !adapter.TrySetIPv4Addresses(options.Ipv4Addresses.Select(x => x.Address).ToArray(), options.Ipv4Addresses.Select(x => x.SubnetMask).ToArray()))
-                    {
-                        return ExitWithError(Resources.CliSetIpv4Failed);
-                    }
-
-                    if (options.Ipv4Gateways.Count > 0 && !adapter.TrySetIPv4Gateways(options.Ipv4Gateways.Select(x => x.Address).ToArray(), options.Ipv4Gateways.Select(x => x.Metric).ToArray()))
-                    {
-                        return ExitWithError(Resources.CliSetGatewayFailed);
-                    }
-
-                    if (options.Ipv4DnsServers.Count > 0 && !adapter.TrySetIPv4DnsServers(options.Ipv4DnsServers.ToArray()))
-                    {
-                        return ExitWithError(Resources.CliSetDnsFailed);
-                    }
-
-                    if (options.ReleaseDhcpV4 && !adapter.TryDhcpRelease(out var releaseMessage))
-                    {
-                        return ExitWithError($"Failed to release DHCPv4 lease. {releaseMessage}");
-                    }
-
-                    if (options.RenewDhcpV4 && !adapter.TryDhcpRenew(out var renewMessage))
-                    {
-                        return ExitWithError($"Failed to renew DHCPv4 lease. {renewMessage}");
-                    }
-
-                    if (options.DisableAdapter && !adapter.TryDisableAdapter())
-                    {
-                        return ExitWithError(Resources.CliDisableAdapterFailed);
-                    }
-
-                    if (options.EnableAdapter && !adapter.TryEnableAdapter())
-                    {
-                        return ExitWithError(Resources.CliEnableAdapterFailed);
-                    }
-
-                    if (options.ResetAdapter)
-                    {
-                        if (!adapter.TryDisableAdapter() || !adapter.TryEnableAdapter())
+                        if (!preset.Apply(adapter))
                         {
-                            return ExitWithError(Resources.CliResetAdapterFailed);
+                            Console.Error.WriteLine("Windows saved the proxy, but other WinINet applications could not be notified.");
                         }
+                        return RunAdapterStateOptions(adapter, options, enabledForPreset);
                     }
+
+                    if (options.HasIpv6 || options.ProxyEndpoint is not null)
+                    {
+                        var ipv4Result = RunIpv4Options(adapter, options);
+                        if (ipv4Result != 0)
+                        {
+                            return ipv4Result;
+                        }
+
+                        ApplyAdditionalNetworkSettings(adapter, options);
+                        return 0;
+                    }
+
+                    return RunAdapterOptions(adapter, options);
                 }
-
-                return 0;
             }
             catch (Exception ex)
             {
@@ -119,11 +118,162 @@ namespace Dzmac.Cli
             }
         }
 
+        private static void ApplyAdditionalNetworkSettings(NetworkAdapter adapter, CliOptions options)
+        {
+            var ipv6 = options.Ipv6;
+            if (ipv6.Included)
+            {
+                Ipv6PresetPlan.ReadAdapterAndPlan(adapter.ConfigId, ipv6).ApplyAsync().GetAwaiter().GetResult();
+            }
+
+            if (options.ReleaseDhcpV6)
+            {
+                Ipv6PresetPlan.ChangeDhcpLeaseAsync(adapter.ConfigId, renew: false).GetAwaiter().GetResult();
+            }
+
+            if (options.RenewDhcpV6)
+            {
+                Ipv6PresetPlan.ChangeDhcpLeaseAsync(adapter.ConfigId, renew: true).GetAwaiter().GetResult();
+            }
+
+            if (options.ProxyEndpoint is { } endpoint)
+            {
+                ApplyProxy(endpoint);
+            }
+        }
+
+        private static void ApplyProxy(string endpoint)
+        {
+            var current = WindowsProxySettings.Read();
+            if (!WindowsProxySettings.Save(current, enabled: endpoint.Length != 0, endpoint))
+            {
+                Console.Error.WriteLine("Windows saved the proxy, but other WinINet applications could not be notified.");
+            }
+        }
+
+        private static int RunAdapterOptions(NetworkAdapter adapter, CliOptions options)
+        {
+            using (var vendorManager = new VendorList())
+            {
+                if (options.RestoreOriginalRecord && !adapter.TryRestoreOriginalRecord())
+                {
+                    return ExitWithError(Resources.CliRestoreOriginalFailed);
+                }
+
+                if (options.MacOperation is not null)
+                {
+                    var mac = ResolveMac(options.MacOperation, vendorManager);
+                    if (!options.MacOperation.IsNonPersistent)
+                    {
+                        // Like TMAC, -m, -r and -r02 only store the override. The live address changes when the
+                        // connection restarts, which -re does in this same run.
+                        adapter.StoreRegistryMacOverride(mac);
+                    }
+                    else if (mac is null)
+                    {
+                        // TMAC's bare -nm removes the override and restarts the connection, keeping the original record.
+                        adapter.StoreRegistryMacOverride(null);
+                        if (!adapter.TryDisableAdapter() || !adapter.TryEnableAdapter())
+                        {
+                            return ExitWithError(Resources.CliUpdateMacFailed);
+                        }
+                    }
+                    else
+                    {
+                        var progress = new Progress<string>(Console.WriteLine);
+                        // Only the 02 options may substitute a compatible locally administered first octet.
+                        var (success, message) = MacRotationService.TryRotateMac(adapter, mac, persistOriginalRecord: false, progress,
+                            allowCompatiblePrefixRetry: options.MacOperation.Force02);
+                        if (!success)
+                        {
+                            return ExitWithError(string.IsNullOrWhiteSpace(message) ? Resources.CliUpdateMacFailed : message);
+                        }
+                    }
+                }
+            }
+
+            var ipv4Result = RunIpv4Options(adapter, options);
+            return ipv4Result == 0 ? RunAdapterStateOptions(adapter, options) : ipv4Result;
+        }
+
+        private static int RunIpv4Options(NetworkAdapter adapter, CliOptions options)
+        {
+            if (options.EnableDhcpV4 && !adapter.TryDhcpEnable())
+            {
+                return ExitWithError(Resources.CliEnableDhcpFailed);
+            }
+
+            if (options.Ipv4Addresses.Count > 0 && !adapter.TrySetIPv4Addresses(options.Ipv4Addresses.Select(x => x.Address).ToArray(), options.Ipv4Addresses.Select(x => x.SubnetMask).ToArray()))
+            {
+                return ExitWithError(Resources.CliSetIpv4Failed);
+            }
+
+            if (options.Ipv4Gateways.Count > 0 && !adapter.TrySetIPv4Gateways(options.Ipv4Gateways.Select(x => x.Address).ToArray(), options.Ipv4Gateways.Select(x => x.Metric).ToArray()))
+            {
+                return ExitWithError(Resources.CliSetGatewayFailed);
+            }
+
+            if (options.Ipv4DnsServers.Count > 0 && !adapter.TrySetIPv4DnsServers(options.Ipv4DnsServers.ToArray()))
+            {
+                return ExitWithError(Resources.CliSetDnsFailed);
+            }
+
+            if (options.ReleaseDhcpV4 && !adapter.TryDhcpRelease(out var releaseMessage))
+            {
+                return ExitWithError($"Failed to release DHCPv4 lease. {releaseMessage}");
+            }
+
+            if (options.RenewDhcpV4 && !adapter.TryDhcpRenew(out var renewMessage))
+            {
+                return ExitWithError($"Failed to renew DHCPv4 lease. {renewMessage}");
+            }
+
+            return 0;
+        }
+
+        private static int RunAdapterStateOptions(NetworkAdapter adapter, CliOptions options, bool enabledForPreset = false)
+        {
+            if (options.DisableAdapter && !adapter.TryDisableAdapter())
+            {
+                return ExitWithError(Resources.CliDisableAdapterFailed);
+            }
+
+            if (options.EnableAdapter && (!enabledForPreset || options.DisableAdapter) && !adapter.TryEnableAdapter())
+            {
+                return ExitWithError(Resources.CliEnableAdapterFailed);
+            }
+
+            if (options.ResetAdapter && (!adapter.TryDisableAdapter() || !adapter.TryEnableAdapter()))
+            {
+                return ExitWithError(Resources.CliResetAdapterFailed);
+            }
+
+            return 0;
+        }
+
         private static int ExitWithError(string message)
         {
             Console.Error.WriteLine(message);
             return 1;
         }
+
+        // TMAC lists the connections whenever a command names one, writing each missing original-address record
+        // before it validates the rest of the command. A failed command therefore still leaves the records.
+        internal static bool NamesConnection(IReadOnlyList<string> args)
+        {
+            for (var i = 0; i + 1 < args.Count; i++)
+            {
+                if (string.Equals(args[i], "-n", StringComparison.OrdinalIgnoreCase)
+                    && !args[i + 1].StartsWith("-", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(args[i + 1]))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static void RecordOriginalAddresses() => _ = NetworkAdapterFactory.RecordMissingOriginalAddresses();
 
         private static bool HasFlag(IEnumerable<string> args, string flag) => args.Any(a => string.Equals(a, flag, StringComparison.OrdinalIgnoreCase));
 
@@ -152,13 +302,27 @@ namespace Dzmac.Cli
 
             if (macOperation.Force02)
             {
-                mac = mac.AsLocallyAdministered();
+                mac = mac.WithFirstOctet02();
             }
 
             return mac;
         }
 
         private static void ShowHelp() => Console.WriteLine(CommandLineHelpContent.Text);
+
+        private static int ListAdapters()
+        {
+            foreach (var adapter in NetworkAdapterFactory.GetNetworkAdapters())
+            {
+                using (adapter)
+                {
+                    var mac = adapter.ActiveMacAddress?.ToString() ?? adapter.OriginalMacAddress.ToString();
+                    Console.WriteLine($"{adapter.Name}\t{mac}\t{adapter.DeviceDescription}");
+                }
+            }
+
+            return 0;
+        }
 
         private static bool TryGetAdapter(string? connectionName, out NetworkAdapter adapter)
         {
@@ -172,6 +336,35 @@ namespace Dzmac.Cli
                 .FirstOrDefault(a => string.Equals(a.Name, connectionName, StringComparison.OrdinalIgnoreCase)
                                      || string.Equals(a.DeviceDescription, connectionName, StringComparison.OrdinalIgnoreCase));
             return adapter is not null;
+        }
+
+        private static bool TryEnableDisabledAdapterByName(string connectionName)
+        {
+            try
+            {
+                using var searcher = new System.Management.ManagementObjectSearcher(
+                    "SELECT * FROM Win32_NetworkAdapter WHERE NetConnectionID IS NOT NULL");
+                foreach (var obj in searcher.Get().Cast<System.Management.ManagementObject>())
+                {
+                    using (obj)
+                    {
+                        var netId = obj["NetConnectionID"] as string;
+                        var name = obj["Name"] as string;
+                        if (string.Equals(netId, connectionName, StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(name, connectionName, StringComparison.OrdinalIgnoreCase))
+                        {
+                            var result = obj.InvokeMethod("Enable", null);
+                            return result is uint code && code == 0;
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // Fall through to standard not-found error.
+            }
+
+            return false;
         }
 
         private static bool TryParse(IReadOnlyList<string> args, out CliOptions options, out string error)
@@ -197,7 +390,7 @@ namespace Dzmac.Cli
                         break;
 
                     case "-m":
-                        if (!TrySetMacOperation(args, ref i, ref macOptionSeen, options, force02: false, out error))
+                        if (!TrySetMacOperation(args, ref i, ref macOptionSeen, options, force02: false, nonPersistent: false, out error))
                         {
                             return false;
                         }
@@ -205,7 +398,7 @@ namespace Dzmac.Cli
                         break;
 
                     case "-nm":
-                        if (!TrySetMacOperation(args, ref i, ref macOptionSeen, options, force02: false, out error))
+                        if (!TrySetMacOperation(args, ref i, ref macOptionSeen, options, force02: false, nonPersistent: true, out error))
                         {
                             return false;
                         }
@@ -213,6 +406,16 @@ namespace Dzmac.Cli
                         break;
 
                     case "-r":
+                        if (macOptionSeen)
+                        {
+                            error = Resources.CliDuplicateMacOption;
+                            return false;
+                        }
+
+                        options.MacOperation = new MacOperation(isRandom: true, force02: false, nonPersistent: false);
+                        macOptionSeen = true;
+                        break;
+
                     case "-nr":
                         if (macOptionSeen)
                         {
@@ -220,11 +423,21 @@ namespace Dzmac.Cli
                             return false;
                         }
 
-                        options.MacOperation = new MacOperation(isRandom: true, force02: false);
+                        options.MacOperation = new MacOperation(isRandom: true, force02: false, nonPersistent: true);
                         macOptionSeen = true;
                         break;
 
                     case "-r02":
+                        if (macOptionSeen)
+                        {
+                            error = Resources.CliDuplicateMacOption;
+                            return false;
+                        }
+
+                        options.MacOperation = new MacOperation(isRandom: true, force02: true, nonPersistent: false);
+                        macOptionSeen = true;
+                        break;
+
                     case "-nr02":
                         if (macOptionSeen)
                         {
@@ -232,7 +445,7 @@ namespace Dzmac.Cli
                             return false;
                         }
 
-                        options.MacOperation = new MacOperation(isRandom: true, force02: true);
+                        options.MacOperation = new MacOperation(isRandom: true, force02: true, nonPersistent: true);
                         macOptionSeen = true;
                         break;
 
@@ -319,25 +532,93 @@ namespace Dzmac.Cli
                         break;
 
                     case "-s":
-                        // -s (statistics) is a TMAC-only flag; silently ignored for compatibility.
+                        // CLI output is written to the console. No popup messages are shown.
                         break;
 
                     case "-i6":
                     case "-g6":
-                    case "-d6":
-                    case "-h6":
-                    case "-rl6":
-                    case "-rn6":
-                    case "-pxy":
-                    case "-f":
-                    case "-p":
-                        options.UnsupportedOptions.Add(normalizedToken);
-                        if ((normalizedToken == "-pxy" || normalizedToken == "-f" || normalizedToken == "-p" || normalizedToken == "-i6" || normalizedToken == "-g6" || normalizedToken == "-d6")
-                            && i + 1 < args.Count && !args[i + 1].StartsWith("-", StringComparison.Ordinal))
+                        var isAddress = normalizedToken == "-i6";
+                        if (!TryReadValue(args, ref i, out var ipv6Entries, out error)
+                            || !TryParseIpv6Entries(ipv6Entries, isAddress, out var entries, out error))
                         {
-                            i++;
+                            return false;
+                        }
+                        if (isAddress)
+                        {
+                            options.Ipv6.Addresses = (options.Ipv6.Addresses ?? Array.Empty<TpfIpv6Entry>()).Concat(entries).ToArray();
+                        }
+                        else
+                        {
+                            options.Ipv6.Gateways = (options.Ipv6.Gateways ?? Array.Empty<TpfIpv6Entry>()).Concat(entries).ToArray();
+                        }
+                        options.Ipv6.Included = true;
+                        break;
+
+                    case "-d6":
+                        if (!TryReadValue(args, ref i, out var ipv6Dns, out error))
+                        {
+                            return false;
                         }
 
+                        var servers = ipv6Dns.Split(',').Select(entry => entry.Trim()).ToArray();
+                        if (servers.Any(server => !IsIpv6Address(server, out _)))
+                        {
+                            error = "The -d6 option requires a comma-separated list of IPv6 DNS servers.";
+                            return false;
+                        }
+
+                        options.Ipv6.Dns = (options.Ipv6.Dns ?? Array.Empty<string>()).Concat(servers).ToArray();
+                        options.Ipv6.Included = true;
+                        break;
+
+                    case "-h6":
+                        options.Ipv6.Included = true;
+                        options.Ipv6.UseDhcp = true;
+                        break;
+
+                    case "-rl6":
+                        options.ReleaseDhcpV6 = true;
+                        break;
+
+                    case "-rn6":
+                        options.RenewDhcpV6 = true;
+                        break;
+
+                    case "-pxy":
+                        if (!TryReadOptionalValue(args, ref i, out var proxy))
+                        {
+                            options.ProxyEndpoint = string.Empty;
+                            break;
+                        }
+                        if (!TryParseProxy(proxy, out var endpoint))
+                        {
+                            error = "Supply an IPv4 address and port to enable the proxy, or use -pxy alone to disable it.";
+                            return false;
+                        }
+                        options.ProxyEndpoint = endpoint;
+                        break;
+
+                    case "-f":
+                    case "-p":
+                        if (!TryReadValue(args, ref i, out var selection, out error))
+                        {
+                            return false;
+                        }
+
+                        if (string.IsNullOrWhiteSpace(selection))
+                        {
+                            error = $"Missing value for option '{token}'.";
+                            return false;
+                        }
+
+                        if (normalizedToken == "-f")
+                        {
+                            options.PresetFile = selection;
+                        }
+                        else
+                        {
+                            options.PresetName = selection;
+                        }
                         break;
 
                     default:
@@ -346,6 +627,73 @@ namespace Dzmac.Cli
                 }
             }
 
+            if (options.ProxyEndpoint is not null && string.IsNullOrWhiteSpace(options.ConnectionName)
+                && (options.PresetName is not null || options.HasIpv4 || options.HasIpv6 || options.HasMacOrAdapterState))
+            {
+                error = Resources.CliMissingConnectionName;
+                return false;
+            }
+
+            if (options.PresetName is not null)
+            {
+                return true;
+            }
+
+            if (options.Ipv6.UseDhcp && (options.Ipv6.Addresses is not null || options.Ipv6.Gateways is not null))
+            {
+                error = "Choose DHCPv6 or specify static IPv6 addresses and gateways.";
+                return false;
+            }
+
+            if ((options.HasIpv6 || options.ProxyEndpoint is not null) && options.HasMacOrAdapterState)
+            {
+                error = "Run IPv6 and proxy settings separately from MAC and adapter state operations.";
+                return false;
+            }
+
+            return true;
+        }
+
+        private static bool TryParseIpv6Entries(string input, bool isAddress, out List<TpfIpv6Entry> items, out string error)
+        {
+            items = new List<TpfIpv6Entry>();
+            error = string.Empty;
+
+            var maximum = isAddress ? 128 : ushort.MaxValue;
+            foreach (var entry in input.Split(','))
+            {
+                var fields = entry.Split('/');
+                if (fields.Length != 2 || !IsIpv6Address(fields[0], out var address)
+                    || !int.TryParse(fields[1].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var value)
+                    || value > maximum)
+                {
+                    var format = isAddress ? "IPv6 address/prefix length (0 to 128)" : "IPv6 gateway/metric (0 to 65535)";
+                    error = $"Invalid entry '{entry}'. Expected {format}.";
+                    return false;
+                }
+
+                items.Add(new TpfIpv6Entry(address, value));
+            }
+            return true;
+        }
+
+        private static bool IsIpv6Address(string text, out IPAddress address)
+        {
+            return IPAddress.TryParse(text.Trim(), out address) && address.AddressFamily == AddressFamily.InterNetworkV6
+                && !address.IsIPv6Multicast && !address.IsIPv4MappedToIPv6 && !IPAddress.IsLoopback(address)
+                && !address.Equals(IPAddress.IPv6Any);
+        }
+
+        private static bool TryParseProxy(string text, out string endpoint)
+        {
+            endpoint = string.Empty;
+            var parts = text.Trim().Split(':');
+            if (parts.Length != 2 || !IpAddressValidator.TryValidateIpv4Address(parts[0], out var address)
+                || !ushort.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var port) || port == 0)
+            {
+                return false;
+            }
+            endpoint = WindowsProxySettings.FormatPresetEndpoint(address, port);
             return true;
         }
 
@@ -451,7 +799,7 @@ namespace Dzmac.Cli
             return true;
         }
 
-        private static bool TrySetMacOperation(IReadOnlyList<string> args, ref int index, ref bool macOptionSeen, CliOptions options, bool force02, out string error)
+        private static bool TrySetMacOperation(IReadOnlyList<string> args, ref int index, ref bool macOptionSeen, CliOptions options, bool force02, bool nonPersistent, out string error)
         {
             error = string.Empty;
             if (macOptionSeen)
@@ -461,8 +809,8 @@ namespace Dzmac.Cli
             }
 
             options.MacOperation = TryReadOptionalValue(args, ref index, out var macAddress)
-                ? new MacOperation(macAddress, force02)
-                : new MacOperation(string.Empty, force02);
+                ? new MacOperation(macAddress, force02, nonPersistent)
+                : new MacOperation(string.Empty, force02, nonPersistent);
 
             macOptionSeen = true;
             return true;
@@ -477,12 +825,22 @@ namespace Dzmac.Cli
             public List<Ipv4AddressSpec> Ipv4Addresses { get; } = new List<Ipv4AddressSpec>();
             public List<string> Ipv4DnsServers { get; } = new List<string>();
             public List<Ipv4GatewaySpec> Ipv4Gateways { get; } = new List<Ipv4GatewaySpec>();
+            public TpfIpv6Settings Ipv6 { get; } = new TpfIpv6Settings();
+            public bool HasIpv6 => Ipv6.Included || ReleaseDhcpV6 || RenewDhcpV6;
+            public bool HasMacOrAdapterState => MacOperation is not null || RestoreOriginalRecord
+                || DisableAdapter || EnableAdapter || ResetAdapter;
+            public bool HasIpv4 => EnableDhcpV4 || ReleaseDhcpV4 || RenewDhcpV4
+                || Ipv4Addresses.Count != 0 || Ipv4Gateways.Count != 0 || Ipv4DnsServers.Count != 0;
             public MacOperation? MacOperation { get; set; }
+            public string? ProxyEndpoint { get; set; }
+            public bool ReleaseDhcpV6 { get; set; }
+            public bool RenewDhcpV6 { get; set; }
             public bool ReleaseDhcpV4 { get; set; }
             public bool RenewDhcpV4 { get; set; }
             public bool ResetAdapter { get; set; }
             public bool RestoreOriginalRecord { get; set; }
-            public List<string> UnsupportedOptions { get; } = new List<string>();
+            public string? PresetFile { get; set; }
+            public string? PresetName { get; set; }
         }
 
         private sealed class Ipv4AddressSpec
@@ -511,19 +869,22 @@ namespace Dzmac.Cli
 
         private sealed class MacOperation
         {
-            public MacOperation(string macAddress, bool force02)
+            public MacOperation(string macAddress, bool force02, bool nonPersistent)
             {
                 MacAddress = macAddress;
                 Force02 = force02;
+                IsNonPersistent = nonPersistent;
             }
 
-            public MacOperation(bool isRandom, bool force02)
+            public MacOperation(bool isRandom, bool force02, bool nonPersistent)
             {
                 IsRandom = isRandom;
                 Force02 = force02;
+                IsNonPersistent = nonPersistent;
             }
 
             public bool Force02 { get; }
+            public bool IsNonPersistent { get; }
             public bool IsRandom { get; }
             public bool IsRestore => !IsRandom && string.IsNullOrWhiteSpace(MacAddress);
             public string? MacAddress { get; } = null;

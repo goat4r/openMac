@@ -80,43 +80,47 @@ namespace Dzmac.Core
                 }
 
                 using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                timeoutCts.CancelAfter(TimeSpan.FromSeconds(_policy.TimeoutSeconds));
-
+                var timeout = TimeSpan.FromSeconds(_policy.TimeoutSeconds);
+                var operationToken = timeoutCts.Token;
                 var stopwatch = Stopwatch.StartNew();
                 try
                 {
-                    var operationTask = Task.Run(() => command.Execute(timeoutCts.Token));
-                    var timeoutTask = Task.Delay(TimeSpan.FromSeconds(_policy.TimeoutSeconds), cancellationToken);
-                    if (await Task.WhenAny(operationTask, timeoutTask).ConfigureAwait(false) != operationTask
-                        && !operationTask.IsCompleted)
+                    // The Windows management APIs can block. Keep their work off the pool that runs timeout callbacks.
+                    var operationTask = Task.Factory.StartNew(() =>
                     {
+                        operationToken.ThrowIfCancellationRequested();
+                        var result = command.Execute(operationToken);
+                        return (Result: result, FinishedAfter: stopwatch.Elapsed);
+                    }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+                    // The deadline must also work when the pool is too busy to run timer callbacks on time.
+                    var finishedInTime = await Task.Factory.StartNew(() =>
+                    {
+                        var operationCompleted = ((IAsyncResult)operationTask).AsyncWaitHandle;
+                        var remaining = timeout - stopwatch.Elapsed;
+                        if (remaining > TimeSpan.Zero
+                            && WaitHandle.WaitAny(new[] { operationCompleted, cancellationToken.WaitHandle }, remaining) == 0)
+                        {
+                            return true;
+                        }
+
                         timeoutCts.Cancel();
-
-                        // Give cooperative operations a brief opportunity to observe cancellation,
-                        // but never let a blocking WMI call defeat the configured timeout.
-                        _ = await Task.WhenAny(operationTask, Task.Delay(100)).ConfigureAwait(false);
+                        operationCompleted.WaitOne(100);
+                        return false;
+                    }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).ConfigureAwait(false);
+                    if (!finishedInTime)
+                    {
                         ObserveFault(operationTask);
-                        stopwatch.Stop();
-
-                        var cancelled = cancellationToken.IsCancellationRequested;
-                        Diagnostics.Warning(
-                            cancelled ? "admin_operation_cancelled" : "admin_operation_timeout",
-                            cancelled ? "Operation cancelled by caller." : "Operation exceeded its configured timeout.",
-                            ("operation", command.Name),
-                            ("adapter", command.AdapterName),
-                            ("durationMs", stopwatch.ElapsedMilliseconds));
-
-                        return AdapterAdminResult.Failed(
-                            AdapterAdminResultCode.Timeout,
-                            cancelled ? "Operation cancelled." : "Operation timed out.",
-                            ("operation", command.Name),
-                            ("adapter", command.AdapterName),
-                            ("timeoutSeconds", _policy.TimeoutSeconds.ToString()));
+                        return ReportTimeout(command, cancellationToken, stopwatch.ElapsedMilliseconds);
                     }
 
-                    var (Success, Message) = await operationTask.ConfigureAwait(false);
+                    var (result, finishedAfter) = await operationTask.ConfigureAwait(false);
                     stopwatch.Stop();
+                    if (finishedAfter >= timeout || cancellationToken.IsCancellationRequested)
+                    {
+                        return ReportTimeout(command, cancellationToken, (long)finishedAfter.TotalMilliseconds);
+                    }
 
+                    var (Success, Message) = result;
                     Diagnostics.Info("admin_operation_completed",
                         ("operation", command.Name),
                         ("adapter", command.AdapterName),
@@ -179,6 +183,23 @@ namespace Dzmac.Core
                 lastException?.Message ?? "Operation failed.",
                 ("operation", command.Name),
                 ("adapter", command.AdapterName));
+        }
+
+        private AdapterAdminResult ReportTimeout(AdapterAdminCommand command, CancellationToken cancellationToken, long elapsedMilliseconds)
+        {
+            var cancelled = cancellationToken.IsCancellationRequested;
+            Diagnostics.Warning(
+                cancelled ? "admin_operation_cancelled" : "admin_operation_timeout",
+                cancelled ? "Operation cancelled by caller." : "Operation exceeded its configured timeout.",
+                ("operation", command.Name),
+                ("adapter", command.AdapterName),
+                ("durationMs", elapsedMilliseconds));
+            return AdapterAdminResult.Failed(
+                AdapterAdminResultCode.Timeout,
+                cancelled ? "Operation cancelled." : "Operation timed out.",
+                ("operation", command.Name),
+                ("adapter", command.AdapterName),
+                ("timeoutSeconds", _policy.TimeoutSeconds.ToString()));
         }
 
         private static void ObserveFault(Task task) => _ = task.ContinueWith(

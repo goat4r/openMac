@@ -114,6 +114,10 @@ namespace Dzmac.Properties
             get { return ResourceManager.GetString("VendorListUpdated", resourceCulture); }
         }
 
+        internal static string VendorListAlreadyCurrent {
+            get { return ResourceManager.GetString("VendorListAlreadyCurrent", resourceCulture); }
+        }
+
         internal static string ExportFailed {
             get { return ResourceManager.GetString("ExportFailed", resourceCulture); }
         }
@@ -290,36 +294,12 @@ namespace Dzmac.Properties
             get { return ResourceManager.GetString("PerfSentResolving", resourceCulture); }
         }
 
-        internal static string PerfReceivedUnavailable {
-            get { return ResourceManager.GetString("PerfReceivedUnavailable", resourceCulture); }
-        }
-
-        internal static string PerfSpeedUnavailable {
-            get { return ResourceManager.GetString("PerfSpeedUnavailable", resourceCulture); }
-        }
-
-        internal static string PerfSentUnavailable {
-            get { return ResourceManager.GetString("PerfSentUnavailable", resourceCulture); }
-        }
-
         internal static string PerfReceivedWaiting {
             get { return ResourceManager.GetString("PerfReceivedWaiting", resourceCulture); }
         }
 
         internal static string PerfSentWaiting {
             get { return ResourceManager.GetString("PerfSentWaiting", resourceCulture); }
-        }
-
-        internal static string PerfReceivedZero {
-            get { return ResourceManager.GetString("PerfReceivedZero", resourceCulture); }
-        }
-
-        internal static string PerfSpeedZero {
-            get { return ResourceManager.GetString("PerfSpeedZero", resourceCulture); }
-        }
-
-        internal static string PerfSentZero {
-            get { return ResourceManager.GetString("PerfSentZero", resourceCulture); }
         }
 
         // Other UI text

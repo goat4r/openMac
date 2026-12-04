@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -7,12 +7,12 @@
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <RootNamespace>Dzmac</RootNamespace>
-    <AssemblyName>dzmac</AssemblyName>
+    <AssemblyName>OpenMAC</AssemblyName>
 
-    <Title>dzmac</Title>
+    <Title>OpenMAC</Title>
     <Description>Change and manage network adapter MAC addresses.</Description>
     <Company>DeltaZulu OÜ</Company>
-    <Product>dzmac</Product>
+    <Product>OpenMAC</Product>
     <Copyright>Copyright © 2026</Copyright>
     <Version>1.2.0.0</Version>
     <StartupObject>Dzmac.Program</StartupObject>
@@ -22,6 +22,13 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="dzmac.Tests" />
+    <EmbeddedResource Include="TrayIcons\*.ico" LogicalName="OpenMAC.Tray.%(Filename)%(Extension)" />
+    <None Include="..\..\installer\help.html" Link="help.html" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\installer\CLIHelp.txt" Link="CLIHelp.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="..\..\installer\CLIHelp.txt" LogicalName="OpenMAC.CLIHelp.txt" />
+    <None Include="..\..\installer\Read Me.txt" Link="Read Me.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\assets\Default.tpf" Link="Default.tpf" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\assets\oui.db" Link="oui.db" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   
   <ItemGroup>
@@ -42,5 +49,9 @@
   <ItemGroup>
     <ProjectReference Include="..\ObjectListView\src\ObjectListView2022\ObjectListView2022.csproj" />
   </ItemGroup>
+
+  <Target Name="SeedOpenMacDefaultPreset" AfterTargets="Build" Condition="!Exists('$(TargetDir)Default.tpf')">
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\..\..\assets\Default.tpf" DestinationFiles="$(TargetDir)Default.tpf" />
+  </Target>
 
 </Project>

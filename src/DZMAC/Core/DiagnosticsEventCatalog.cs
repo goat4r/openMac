@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 
 namespace Dzmac.Core
@@ -74,6 +74,7 @@ namespace Dzmac.Core
                 ["registry_mac_update_failed"] = new DiagnosticsEventDefinition(1402, "Registry MAC update failed."),
                 ["mac_revert_failed"] = new DiagnosticsEventDefinition(1403, "MAC address revert failed."),
                 ["vendor_list_initialized"] = new DiagnosticsEventDefinition(1501, "Vendor list initialized."),
+                ["vendor_tmac_database_unreadable"] = new DiagnosticsEventDefinition(1507, "TMAC vendor database could not be read."),
                 ["vendor_list_replaced"] = new DiagnosticsEventDefinition(1502, "Vendor list replaced."),
                 ["vendor_refresh_started"] = new DiagnosticsEventDefinition(1503, "Vendor refresh started."),
                 ["vendor_refresh_succeeded"] = new DiagnosticsEventDefinition(1504, "Vendor refresh succeeded."),

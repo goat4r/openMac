@@ -1,4 +1,4 @@
-﻿#nullable enable
+#nullable enable
 
 using System.Windows.Forms;
 using BrightIdeasSoftware;
@@ -41,11 +41,11 @@ namespace Dzmac.Forms
             this.InformationPage = new System.Windows.Forms.TabPage();
             this.tableLayoutPanel1 = new System.Windows.Forms.TableLayoutPanel();
             this.ConnectionDetailsGroup = new System.Windows.Forms.GroupBox();
-            this.ActiveMacVendorTextbox = new System.Windows.Forms.Label();
-            this.ActiveMacValueTextbox = new System.Windows.Forms.Label();
+            this.ActiveMacVendorTextbox = new System.Windows.Forms.TextBox();
+            this.ActiveMacValueTextbox = new System.Windows.Forms.TextBox();
             this.ActiveMacLabel = new System.Windows.Forms.Label();
-            this.OriginalMacVendorTextbox = new System.Windows.Forms.Label();
-            this.OriginalMacValueTextbox = new System.Windows.Forms.Label();
+            this.OriginalMacVendorTextbox = new System.Windows.Forms.TextBox();
+            this.OriginalMacValueTextbox = new System.Windows.Forms.TextBox();
             this.OriginalMacLabel = new System.Windows.Forms.Label();
             this.Ipv6ValueTextbox = new System.Windows.Forms.Label();
             this.Ipv6Label = new System.Windows.Forms.Label();
@@ -59,12 +59,11 @@ namespace Dzmac.Forms
             this.DeviceLabel = new System.Windows.Forms.Label();
             this.ConnectionValueTextbox = new System.Windows.Forms.Label();
             this.ConnectionLabel = new System.Windows.Forms.Label();
-            this.PerformanceCounterGroup = new System.Windows.Forms.GroupBox();
             this.PerformancePanel = new System.Windows.Forms.TableLayoutPanel();
-            this._performanceSentSpeedLabel = new System.Windows.Forms.Label();
-            this._performanceSentLabel = new System.Windows.Forms.Label();
-            this._performanceReceivedSpeedLabel = new System.Windows.Forms.Label();
-            this._performanceReceivedLabel = new System.Windows.Forms.Label();
+            this._performanceSentSpeedLabel = new TrafficReadoutLabel();
+            this._performanceSentLabel = new TrafficReadoutLabel();
+            this._performanceReceivedSpeedLabel = new TrafficReadoutLabel();
+            this._performanceReceivedLabel = new TrafficReadoutLabel();
             this._performanceGraphPanel = new System.Windows.Forms.Panel();
             this.ChangeMacAddressGroup = new System.Windows.Forms.GroupBox();
             this.WikiLink = new System.Windows.Forms.LinkLabel();
@@ -111,7 +110,7 @@ namespace Dzmac.Forms
             this._presetEditButton = new System.Windows.Forms.Button();
             this._presetDeleteButton = new System.Windows.Forms.Button();
             this._presetApplyButton = new System.Windows.Forms.Button();
-            this.ConnectionsGrid = new BrightIdeasSoftware.DataListView();
+            this.ConnectionsGrid = new ReferenceAdapterList();
             this.flowLayoutPanel1 = new System.Windows.Forms.FlowLayoutPanel();
             this.Toolbar = new System.Windows.Forms.MenuStrip();
             this.FileMenu = new System.Windows.Forms.ToolStripMenuItem();
@@ -159,7 +158,6 @@ namespace Dzmac.Forms
             this.InformationPage.SuspendLayout();
             this.tableLayoutPanel1.SuspendLayout();
             this.ConnectionDetailsGroup.SuspendLayout();
-            this.PerformanceCounterGroup.SuspendLayout();
             this.PerformancePanel.SuspendLayout();
             this.ChangeMacAddressGroup.SuspendLayout();
             this.IPAddressPage.SuspendLayout();
@@ -190,9 +188,10 @@ namespace Dzmac.Forms
             this.MainTableLayoutPanel.Dock = System.Windows.Forms.DockStyle.Fill;
             this.MainTableLayoutPanel.Location = new System.Drawing.Point(0, 24);
             this.MainTableLayoutPanel.Name = "MainTableLayoutPanel";
+            this.MainTableLayoutPanel.Padding = new System.Windows.Forms.Padding(3, 0, 3, 2);
             this.MainTableLayoutPanel.RowCount = 2;
-            this.MainTableLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 25F));
-            this.MainTableLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 75F));
+            this.MainTableLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 101F));
+            this.MainTableLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100F));
             this.MainTableLayoutPanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 20F));
             this.MainTableLayoutPanel.Size = new System.Drawing.Size(962, 528);
             this.MainTableLayoutPanel.TabIndex = 0;
@@ -255,22 +254,22 @@ namespace Dzmac.Forms
             this.InformationPage.Size = new System.Drawing.Size(948, 0);
             this.InformationPage.TabIndex = 0;
             this.InformationPage.Text = "Information";
-            this.InformationPage.UseVisualStyleBackColor = true;
+            this.InformationPage.UseVisualStyleBackColor = false;
             // 
             // tableLayoutPanel1
             // 
             this.tableLayoutPanel1.ColumnCount = 2;
-            this.tableLayoutPanel1.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 50F));
-            this.tableLayoutPanel1.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 50F));
+            this.tableLayoutPanel1.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 59.7F));
+            this.tableLayoutPanel1.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 40.3F));
             this.tableLayoutPanel1.Controls.Add(this.ConnectionDetailsGroup, 0, 0);
-            this.tableLayoutPanel1.Controls.Add(this.PerformanceCounterGroup, 1, 1);
+            this.tableLayoutPanel1.Controls.Add(this.PerformancePanel, 1, 1);
             this.tableLayoutPanel1.Controls.Add(this.ChangeMacAddressGroup, 0, 1);
             this.tableLayoutPanel1.Dock = System.Windows.Forms.DockStyle.Fill;
             this.tableLayoutPanel1.Location = new System.Drawing.Point(3, 3);
             this.tableLayoutPanel1.Name = "tableLayoutPanel1";
             this.tableLayoutPanel1.RowCount = 2;
-            this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 41.89944F));
-            this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 58.10056F));
+            this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 134F));
+            this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100F));
             this.tableLayoutPanel1.Size = new System.Drawing.Size(942, 0);
             this.tableLayoutPanel1.TabIndex = 3;
             // 
@@ -297,6 +296,7 @@ namespace Dzmac.Forms
             this.ConnectionDetailsGroup.Controls.Add(this.ConnectionValueTextbox);
             this.ConnectionDetailsGroup.Controls.Add(this.ConnectionLabel);
             this.ConnectionDetailsGroup.Dock = System.Windows.Forms.DockStyle.Fill;
+            this.ConnectionDetailsGroup.Margin = new System.Windows.Forms.Padding(3, 3, 2, 3);
             this.ConnectionDetailsGroup.Location = new System.Drawing.Point(3, 3);
             this.ConnectionDetailsGroup.Name = "ConnectionDetailsGroup";
             this.ConnectionDetailsGroup.Size = new System.Drawing.Size(936, 1);
@@ -306,66 +306,78 @@ namespace Dzmac.Forms
             // 
             // ActiveMacVendorTextbox
             // 
-            this.ActiveMacVendorTextbox.AutoEllipsis = true;
-            this.ActiveMacVendorTextbox.Location = new System.Drawing.Point(580, 107);
+            this.ActiveMacVendorTextbox.AccessibleName = "Active MAC address vendor";
+            this.ActiveMacVendorTextbox.AutoSize = false;
+            this.ActiveMacVendorTextbox.BorderStyle = System.Windows.Forms.BorderStyle.None;
+            this.ActiveMacVendorTextbox.ReadOnly = true;
+            this.ActiveMacVendorTextbox.Location = new System.Drawing.Point(329, 106);
             this.ActiveMacVendorTextbox.Name = "ActiveMacVendorTextbox";
-            this.ActiveMacVendorTextbox.Size = new System.Drawing.Size(350, 13);
+            this.ActiveMacVendorTextbox.Size = new System.Drawing.Size(241, 19);
             this.ActiveMacVendorTextbox.TabIndex = 17;
             this.ActiveMacVendorTextbox.Text = "...";
             // 
             // ActiveMacValueTextbox
             // 
-            this.ActiveMacValueTextbox.AutoEllipsis = true;
-            this.ActiveMacValueTextbox.Location = new System.Drawing.Point(474, 107);
+            this.ActiveMacValueTextbox.AccessibleName = "Active MAC address";
+            this.ActiveMacValueTextbox.AutoSize = false;
+            this.ActiveMacValueTextbox.BorderStyle = System.Windows.Forms.BorderStyle.None;
+            this.ActiveMacValueTextbox.ReadOnly = true;
+            this.ActiveMacValueTextbox.Location = new System.Drawing.Point(329, 90);
             this.ActiveMacValueTextbox.Name = "ActiveMacValueTextbox";
-            this.ActiveMacValueTextbox.Size = new System.Drawing.Size(100, 13);
+            this.ActiveMacValueTextbox.Size = new System.Drawing.Size(241, 16);
             this.ActiveMacValueTextbox.TabIndex = 16;
             this.ActiveMacValueTextbox.Text = "...";
             // 
             // ActiveMacLabel
             // 
-            this.ActiveMacLabel.AutoSize = true;
+            this.ActiveMacLabel.FlatStyle = System.Windows.Forms.FlatStyle.System;
             this.ActiveMacLabel.Font = new System.Drawing.Font("Microsoft Sans Serif", 8.25F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
-            this.ActiveMacLabel.Location = new System.Drawing.Point(471, 84);
+            this.ActiveMacLabel.Location = new System.Drawing.Point(329, 74);
             this.ActiveMacLabel.Name = "ActiveMacLabel";
             this.ActiveMacLabel.Size = new System.Drawing.Size(120, 13);
             this.ActiveMacLabel.TabIndex = 15;
-            this.ActiveMacLabel.Text = "Active Mac Address";
+            this.ActiveMacLabel.Text = "Active MAC Address";
             // 
             // OriginalMacVendorTextbox
             // 
-            this.OriginalMacVendorTextbox.AutoEllipsis = true;
-            this.OriginalMacVendorTextbox.Location = new System.Drawing.Point(580, 41);
+            this.OriginalMacVendorTextbox.AccessibleName = "Original MAC address vendor";
+            this.OriginalMacVendorTextbox.AutoSize = false;
+            this.OriginalMacVendorTextbox.BorderStyle = System.Windows.Forms.BorderStyle.None;
+            this.OriginalMacVendorTextbox.ReadOnly = true;
+            this.OriginalMacVendorTextbox.Location = new System.Drawing.Point(329, 50);
             this.OriginalMacVendorTextbox.Name = "OriginalMacVendorTextbox";
-            this.OriginalMacVendorTextbox.Size = new System.Drawing.Size(350, 13);
+            this.OriginalMacVendorTextbox.Size = new System.Drawing.Size(241, 19);
             this.OriginalMacVendorTextbox.TabIndex = 14;
             this.OriginalMacVendorTextbox.Text = "...";
             // 
             // OriginalMacValueTextbox
             // 
-            this.OriginalMacValueTextbox.AutoEllipsis = true;
-            this.OriginalMacValueTextbox.Location = new System.Drawing.Point(474, 41);
+            this.OriginalMacValueTextbox.AccessibleName = "Original MAC address";
+            this.OriginalMacValueTextbox.AutoSize = false;
+            this.OriginalMacValueTextbox.BorderStyle = System.Windows.Forms.BorderStyle.None;
+            this.OriginalMacValueTextbox.ReadOnly = true;
+            this.OriginalMacValueTextbox.Location = new System.Drawing.Point(329, 34);
             this.OriginalMacValueTextbox.Name = "OriginalMacValueTextbox";
-            this.OriginalMacValueTextbox.Size = new System.Drawing.Size(100, 13);
+            this.OriginalMacValueTextbox.Size = new System.Drawing.Size(241, 16);
             this.OriginalMacValueTextbox.TabIndex = 13;
             this.OriginalMacValueTextbox.Text = "...";
             // 
             // OriginalMacLabel
             // 
-            this.OriginalMacLabel.AutoSize = true;
+            this.OriginalMacLabel.FlatStyle = System.Windows.Forms.FlatStyle.System;
             this.OriginalMacLabel.Font = new System.Drawing.Font("Microsoft Sans Serif", 8.25F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
-            this.OriginalMacLabel.Location = new System.Drawing.Point(471, 16);
+            this.OriginalMacLabel.Location = new System.Drawing.Point(329, 18);
             this.OriginalMacLabel.Name = "OriginalMacLabel";
             this.OriginalMacLabel.Size = new System.Drawing.Size(127, 13);
             this.OriginalMacLabel.TabIndex = 12;
-            this.OriginalMacLabel.Text = "Original Mac Address";
+            this.OriginalMacLabel.Text = "Original MAC Address";
             // 
             // Ipv6ValueTextbox
             // 
             this.Ipv6ValueTextbox.AutoEllipsis = true;
-            this.Ipv6ValueTextbox.Location = new System.Drawing.Point(303, 110);
+            this.Ipv6ValueTextbox.Location = new System.Drawing.Point(251, 104);
             this.Ipv6ValueTextbox.Name = "Ipv6ValueTextbox";
-            this.Ipv6ValueTextbox.Size = new System.Drawing.Size(100, 14);
+            this.Ipv6ValueTextbox.Size = new System.Drawing.Size(65, 14);
             this.Ipv6ValueTextbox.TabIndex = 5;
             this.Ipv6ValueTextbox.Text = "...";
             // 
@@ -373,7 +385,7 @@ namespace Dzmac.Forms
             // 
             this.Ipv6Label.AutoSize = true;
             this.Ipv6Label.Font = new System.Drawing.Font("Microsoft Sans Serif", 8.25F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
-            this.Ipv6Label.Location = new System.Drawing.Point(221, 110);
+            this.Ipv6Label.Location = new System.Drawing.Point(186, 104);
             this.Ipv6Label.Name = "Ipv6Label";
             this.Ipv6Label.Size = new System.Drawing.Size(63, 13);
             this.Ipv6Label.TabIndex = 10;
@@ -382,9 +394,9 @@ namespace Dzmac.Forms
             // Ipv4ValueTextbox
             // 
             this.Ipv4ValueTextbox.AutoEllipsis = true;
-            this.Ipv4ValueTextbox.Location = new System.Drawing.Point(103, 110);
+            this.Ipv4ValueTextbox.Location = new System.Drawing.Point(82, 104);
             this.Ipv4ValueTextbox.Name = "Ipv4ValueTextbox";
-            this.Ipv4ValueTextbox.Size = new System.Drawing.Size(100, 14);
+            this.Ipv4ValueTextbox.Size = new System.Drawing.Size(70, 14);
             this.Ipv4ValueTextbox.TabIndex = 5;
             this.Ipv4ValueTextbox.Text = "...";
             // 
@@ -392,7 +404,7 @@ namespace Dzmac.Forms
             // 
             this.Ipv4Label.AutoSize = true;
             this.Ipv4Label.Font = new System.Drawing.Font("Microsoft Sans Serif", 8.25F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
-            this.Ipv4Label.Location = new System.Drawing.Point(24, 110);
+            this.Ipv4Label.Location = new System.Drawing.Point(18, 104);
             this.Ipv4Label.Name = "Ipv4Label";
             this.Ipv4Label.Size = new System.Drawing.Size(63, 13);
             this.Ipv4Label.TabIndex = 8;
@@ -401,9 +413,9 @@ namespace Dzmac.Forms
             // ConfigIdValueTextbox
             // 
             this.ConfigIdValueTextbox.AutoEllipsis = true;
-            this.ConfigIdValueTextbox.Location = new System.Drawing.Point(103, 84);
+            this.ConfigIdValueTextbox.Location = new System.Drawing.Point(82, 77);
             this.ConfigIdValueTextbox.Name = "ConfigIdValueTextbox";
-            this.ConfigIdValueTextbox.Size = new System.Drawing.Size(300, 14);
+            this.ConfigIdValueTextbox.Size = new System.Drawing.Size(235, 15);
             this.ConfigIdValueTextbox.TabIndex = 5;
             this.ConfigIdValueTextbox.Text = "...";
             // 
@@ -411,7 +423,7 @@ namespace Dzmac.Forms
             // 
             this.ConfigIdLabel.AutoSize = true;
             this.ConfigIdLabel.Font = new System.Drawing.Font("Microsoft Sans Serif", 8.25F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
-            this.ConfigIdLabel.Location = new System.Drawing.Point(24, 84);
+            this.ConfigIdLabel.Location = new System.Drawing.Point(24, 77);
             this.ConfigIdLabel.Name = "ConfigIdLabel";
             this.ConfigIdLabel.Size = new System.Drawing.Size(60, 13);
             this.ConfigIdLabel.TabIndex = 6;
@@ -420,9 +432,9 @@ namespace Dzmac.Forms
             // HardwareIdValueTextbox
             // 
             this.HardwareIdValueTextbox.AutoEllipsis = true;
-            this.HardwareIdValueTextbox.Location = new System.Drawing.Point(103, 62);
+            this.HardwareIdValueTextbox.Location = new System.Drawing.Point(82, 58);
             this.HardwareIdValueTextbox.Name = "HardwareIdValueTextbox";
-            this.HardwareIdValueTextbox.Size = new System.Drawing.Size(300, 14);
+            this.HardwareIdValueTextbox.Size = new System.Drawing.Size(235, 15);
             this.HardwareIdValueTextbox.TabIndex = 5;
             this.HardwareIdValueTextbox.Text = "...";
             // 
@@ -430,7 +442,7 @@ namespace Dzmac.Forms
             // 
             this.HardwareIdLabel.AutoSize = true;
             this.HardwareIdLabel.Font = new System.Drawing.Font("Microsoft Sans Serif", 8.25F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
-            this.HardwareIdLabel.Location = new System.Drawing.Point(6, 62);
+            this.HardwareIdLabel.Location = new System.Drawing.Point(6, 58);
             this.HardwareIdLabel.Name = "HardwareIdLabel";
             this.HardwareIdLabel.Size = new System.Drawing.Size(78, 13);
             this.HardwareIdLabel.TabIndex = 4;
@@ -439,9 +451,9 @@ namespace Dzmac.Forms
             // DeviceValueTextbox
             // 
             this.DeviceValueTextbox.AutoEllipsis = true;
-            this.DeviceValueTextbox.Location = new System.Drawing.Point(103, 41);
+            this.DeviceValueTextbox.Location = new System.Drawing.Point(82, 39);
             this.DeviceValueTextbox.Name = "DeviceValueTextbox";
-            this.DeviceValueTextbox.Size = new System.Drawing.Size(300, 14);
+            this.DeviceValueTextbox.Size = new System.Drawing.Size(235, 15);
             this.DeviceValueTextbox.TabIndex = 18;
             this.DeviceValueTextbox.Text = "...";
             // 
@@ -449,7 +461,7 @@ namespace Dzmac.Forms
             // 
             this.DeviceLabel.AutoSize = true;
             this.DeviceLabel.Font = new System.Drawing.Font("Microsoft Sans Serif", 8.25F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
-            this.DeviceLabel.Location = new System.Drawing.Point(37, 41);
+            this.DeviceLabel.Location = new System.Drawing.Point(37, 39);
             this.DeviceLabel.Name = "DeviceLabel";
             this.DeviceLabel.Size = new System.Drawing.Size(47, 13);
             this.DeviceLabel.TabIndex = 2;
@@ -458,9 +470,9 @@ namespace Dzmac.Forms
             // ConnectionValueTextbox
             // 
             this.ConnectionValueTextbox.AutoEllipsis = true;
-            this.ConnectionValueTextbox.Location = new System.Drawing.Point(103, 20);
+            this.ConnectionValueTextbox.Location = new System.Drawing.Point(82, 20);
             this.ConnectionValueTextbox.Name = "ConnectionValueTextbox";
-            this.ConnectionValueTextbox.Size = new System.Drawing.Size(300, 14);
+            this.ConnectionValueTextbox.Size = new System.Drawing.Size(235, 15);
             this.ConnectionValueTextbox.TabIndex = 1;
             this.ConnectionValueTextbox.Text = "...";
             // 
@@ -474,20 +486,9 @@ namespace Dzmac.Forms
             this.ConnectionLabel.TabIndex = 0;
             this.ConnectionLabel.Text = "Connection";
             // 
-            // PerformanceCounterGroup
-            // 
-            this.PerformanceCounterGroup.Controls.Add(this.PerformancePanel);
-            this.PerformanceCounterGroup.Dock = System.Windows.Forms.DockStyle.Fill;
-            this.PerformanceCounterGroup.Location = new System.Drawing.Point(474, 3);
-            this.PerformanceCounterGroup.Name = "PerformanceCounterGroup";
-            this.PerformanceCounterGroup.Size = new System.Drawing.Size(465, 1);
-            this.PerformanceCounterGroup.TabIndex = 2;
-            this.PerformanceCounterGroup.TabStop = false;
-            this.PerformanceCounterGroup.Text = " ";
-            // 
             // PerformancePanel
             // 
-            this.PerformancePanel.BackColor = System.Drawing.Color.White;
+            this.PerformancePanel.BackColor = System.Drawing.SystemColors.Control;
             this.PerformancePanel.ColumnCount = 1;
             this.PerformancePanel.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100F));
             this.PerformancePanel.Controls.Add(this._performanceSentSpeedLabel, 0, 4);
@@ -497,73 +498,88 @@ namespace Dzmac.Forms
             this.PerformancePanel.Controls.Add(this._performanceGraphPanel, 0, 0);
             this.PerformancePanel.Dock = System.Windows.Forms.DockStyle.Fill;
             this.PerformancePanel.Location = new System.Drawing.Point(3, 16);
+            this.PerformancePanel.Margin = new System.Windows.Forms.Padding(4, 8, 2, 4);
             this.PerformancePanel.Name = "PerformancePanel";
-            this.PerformancePanel.Padding = new System.Windows.Forms.Padding(6);
+            this.PerformancePanel.Padding = new System.Windows.Forms.Padding(0, 0, 0, 2);
+            this.PerformancePanel.Paint += new System.Windows.Forms.PaintEventHandler(this.PerformancePanel_Paint);
             this.PerformancePanel.RowCount = 5;
             this.PerformancePanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 78F));
-            this.PerformancePanel.RowStyles.Add(new System.Windows.Forms.RowStyle());
-            this.PerformancePanel.RowStyles.Add(new System.Windows.Forms.RowStyle());
-            this.PerformancePanel.RowStyles.Add(new System.Windows.Forms.RowStyle());
-            this.PerformancePanel.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            this.PerformancePanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 14F));
+            this.PerformancePanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 14F));
+            this.PerformancePanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 14F));
+            this.PerformancePanel.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 14F));
             this.PerformancePanel.Size = new System.Drawing.Size(459, 0);
             this.PerformancePanel.TabIndex = 0;
             // 
             // _performanceSentSpeedLabel
             // 
-            this._performanceSentSpeedLabel.AutoSize = true;
-            this._performanceSentSpeedLabel.BackColor = System.Drawing.Color.White;
-            this._performanceSentSpeedLabel.Dock = System.Windows.Forms.DockStyle.Top;
-            this._performanceSentSpeedLabel.Font = new System.Drawing.Font("Consolas", 8.25F);
-            this._performanceSentSpeedLabel.ForeColor = System.Drawing.Color.Green;
+            this._performanceSentSpeedLabel.AutoEllipsis = true;
+            this._performanceSentSpeedLabel.AutoSize = false;
+            this._performanceSentSpeedLabel.Margin = new System.Windows.Forms.Padding(1, 1, 1, 0);
+            this._performanceSentSpeedLabel.Padding = new System.Windows.Forms.Padding(4, 0, 2, 0);
+            this._performanceSentSpeedLabel.BackColor = System.Drawing.SystemColors.Window;
+            this._performanceSentSpeedLabel.Dock = System.Windows.Forms.DockStyle.Fill;
+            this._performanceSentSpeedLabel.Font = new System.Drawing.Font("Tahoma", 8.25F);
+            this._performanceSentSpeedLabel.ForeColor = System.Drawing.SystemColors.WindowText;
             this._performanceSentSpeedLabel.Location = new System.Drawing.Point(9, -6);
             this._performanceSentSpeedLabel.Name = "_performanceSentSpeedLabel";
             this._performanceSentSpeedLabel.Size = new System.Drawing.Size(441, 13);
             this._performanceSentSpeedLabel.TabIndex = 4;
-            this._performanceSentSpeedLabel.Text = "-Speed  : 0 bps (Peak 0 bps)";
+            this._performanceSentSpeedLabel.Text = "   --Speed   0 bps (0 bytes)";
             // 
             // _performanceSentLabel
             // 
-            this._performanceSentLabel.AutoSize = true;
-            this._performanceSentLabel.BackColor = System.Drawing.Color.White;
-            this._performanceSentLabel.Dock = System.Windows.Forms.DockStyle.Top;
-            this._performanceSentLabel.Font = new System.Drawing.Font("Consolas", 8.25F);
-            this._performanceSentLabel.ForeColor = System.Drawing.Color.Green;
+            this._performanceSentLabel.AutoEllipsis = true;
+            this._performanceSentLabel.AutoSize = false;
+            this._performanceSentLabel.Margin = new System.Windows.Forms.Padding(1, 1, 1, 0);
+            this._performanceSentLabel.Padding = new System.Windows.Forms.Padding(4, 0, 2, 0);
+            this._performanceSentLabel.BackColor = System.Drawing.SystemColors.Window;
+            this._performanceSentLabel.Dock = System.Windows.Forms.DockStyle.Fill;
+            this._performanceSentLabel.Font = new System.Drawing.Font("Tahoma", 8.25F);
+            this._performanceSentLabel.ForeColor = System.Drawing.SystemColors.WindowText;
             this._performanceSentLabel.Location = new System.Drawing.Point(9, -19);
             this._performanceSentLabel.Name = "_performanceSentLabel";
             this._performanceSentLabel.Size = new System.Drawing.Size(441, 13);
             this._performanceSentLabel.TabIndex = 3;
-            this._performanceSentLabel.Text = "Sent    : 0 B";
+            this._performanceSentLabel.Text = "Sent           0 byte (0 bytes)";
             // 
             // _performanceReceivedSpeedLabel
             // 
-            this._performanceReceivedSpeedLabel.AutoSize = true;
-            this._performanceReceivedSpeedLabel.BackColor = System.Drawing.Color.White;
-            this._performanceReceivedSpeedLabel.Dock = System.Windows.Forms.DockStyle.Top;
-            this._performanceReceivedSpeedLabel.Font = new System.Drawing.Font("Consolas", 8.25F);
-            this._performanceReceivedSpeedLabel.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(192)))), ((int)(((byte)(0)))), ((int)(((byte)(0)))));
+            this._performanceReceivedSpeedLabel.AutoEllipsis = true;
+            this._performanceReceivedSpeedLabel.AutoSize = false;
+            this._performanceReceivedSpeedLabel.Margin = new System.Windows.Forms.Padding(1, 1, 1, 0);
+            this._performanceReceivedSpeedLabel.Padding = new System.Windows.Forms.Padding(4, 0, 2, 0);
+            this._performanceReceivedSpeedLabel.BackColor = System.Drawing.SystemColors.Window;
+            this._performanceReceivedSpeedLabel.Dock = System.Windows.Forms.DockStyle.Fill;
+            this._performanceReceivedSpeedLabel.Font = new System.Drawing.Font("Tahoma", 8.25F);
+            this._performanceReceivedSpeedLabel.ForeColor = System.Drawing.SystemColors.WindowText;
             this._performanceReceivedSpeedLabel.Location = new System.Drawing.Point(9, -32);
             this._performanceReceivedSpeedLabel.Name = "_performanceReceivedSpeedLabel";
             this._performanceReceivedSpeedLabel.Size = new System.Drawing.Size(441, 13);
             this._performanceReceivedSpeedLabel.TabIndex = 2;
-            this._performanceReceivedSpeedLabel.Text = "-Speed  : 0 bps (Peak 0 bps)";
+            this._performanceReceivedSpeedLabel.Text = "   --Speed   0 bps (0 bytes)";
             // 
             // _performanceReceivedLabel
             // 
-            this._performanceReceivedLabel.AutoSize = true;
-            this._performanceReceivedLabel.BackColor = System.Drawing.Color.White;
-            this._performanceReceivedLabel.Dock = System.Windows.Forms.DockStyle.Top;
-            this._performanceReceivedLabel.Font = new System.Drawing.Font("Consolas", 8.25F);
-            this._performanceReceivedLabel.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(192)))), ((int)(((byte)(0)))), ((int)(((byte)(0)))));
+            this._performanceReceivedLabel.AutoEllipsis = true;
+            this._performanceReceivedLabel.AutoSize = false;
+            this._performanceReceivedLabel.Margin = new System.Windows.Forms.Padding(1, 1, 1, 0);
+            this._performanceReceivedLabel.Padding = new System.Windows.Forms.Padding(4, 0, 2, 0);
+            this._performanceReceivedLabel.BackColor = System.Drawing.SystemColors.Window;
+            this._performanceReceivedLabel.Dock = System.Windows.Forms.DockStyle.Fill;
+            this._performanceReceivedLabel.Font = new System.Drawing.Font("Tahoma", 8.25F);
+            this._performanceReceivedLabel.ForeColor = System.Drawing.SystemColors.WindowText;
             this._performanceReceivedLabel.Location = new System.Drawing.Point(9, -45);
             this._performanceReceivedLabel.Name = "_performanceReceivedLabel";
             this._performanceReceivedLabel.Size = new System.Drawing.Size(441, 13);
             this._performanceReceivedLabel.TabIndex = 1;
-            this._performanceReceivedLabel.Text = "Received: 0 B";
+            this._performanceReceivedLabel.Text = "Received   0 byte (0 bytes)";
             // 
             // _performanceGraphPanel
             // 
-            this._performanceGraphPanel.BackColor = System.Drawing.Color.White;
+            this._performanceGraphPanel.BackColor = System.Drawing.SystemColors.Window;
             this._performanceGraphPanel.Dock = System.Windows.Forms.DockStyle.Fill;
+            this._performanceGraphPanel.Margin = new System.Windows.Forms.Padding(0);
             this._performanceGraphPanel.Location = new System.Drawing.Point(9, 9);
             this._performanceGraphPanel.Name = "_performanceGraphPanel";
             this._performanceGraphPanel.Size = new System.Drawing.Size(441, 1);
@@ -587,13 +603,13 @@ namespace Dzmac.Forms
             this.ChangeMacAddressGroup.Size = new System.Drawing.Size(465, 1);
             this.ChangeMacAddressGroup.TabIndex = 1;
             this.ChangeMacAddressGroup.TabStop = false;
-            this.ChangeMacAddressGroup.Text = "Change Mac Address";
+            this.ChangeMacAddressGroup.Text = "Change MAC Address";
             // 
             // WikiLink
             // 
-            this.WikiLink.Location = new System.Drawing.Point(207, 139);
+            this.WikiLink.Location = new System.Drawing.Point(222, 100);
             this.WikiLink.Name = "WikiLink";
-            this.WikiLink.Size = new System.Drawing.Size(67, 15);
+            this.WikiLink.Size = new System.Drawing.Size(42, 14);
             this.WikiLink.TabIndex = 8;
             this.WikiLink.TabStop = true;
             this.WikiLink.Text = "Why?";
@@ -601,9 +617,9 @@ namespace Dzmac.Forms
             // 
             // RestoreMacButton
             // 
-            this.RestoreMacButton.Location = new System.Drawing.Point(210, 161);
+            this.RestoreMacButton.Location = new System.Drawing.Point(103, 119);
             this.RestoreMacButton.Name = "RestoreMacButton";
-            this.RestoreMacButton.Size = new System.Drawing.Size(184, 23);
+            this.RestoreMacButton.Size = new System.Drawing.Size(96, 23);
             this.RestoreMacButton.TabIndex = 7;
             this.RestoreMacButton.Text = "Restore &Original";
             this.RestoreMacButton.UseVisualStyleBackColor = true;
@@ -611,9 +627,9 @@ namespace Dzmac.Forms
             // 
             // ChangeMacButton
             // 
-            this.ChangeMacButton.Location = new System.Drawing.Point(6, 161);
+            this.ChangeMacButton.Location = new System.Drawing.Point(8, 119);
             this.ChangeMacButton.Name = "ChangeMacButton";
-            this.ChangeMacButton.Size = new System.Drawing.Size(184, 23);
+            this.ChangeMacButton.Size = new System.Drawing.Size(88, 23);
             this.ChangeMacButton.TabIndex = 6;
             this.ChangeMacButton.Text = "&Change Now!";
             this.ChangeMacButton.UseVisualStyleBackColor = true;
@@ -621,9 +637,9 @@ namespace Dzmac.Forms
             // 
             // ZeroTwoCheckBox
             // 
-            this.ZeroTwoCheckBox.Location = new System.Drawing.Point(6, 138);
+            this.ZeroTwoCheckBox.Location = new System.Drawing.Point(8, 98);
             this.ZeroTwoCheckBox.Name = "ZeroTwoCheckBox";
-            this.ZeroTwoCheckBox.Size = new System.Drawing.Size(388, 17);
+            this.ZeroTwoCheckBox.Size = new System.Drawing.Size(217, 17);
             this.ZeroTwoCheckBox.TabIndex = 5;
             this.ZeroTwoCheckBox.Text = "Use \'02\' as first octet of MAC address";
             this.ZeroTwoCheckBox.UseVisualStyleBackColor = true;
@@ -631,9 +647,9 @@ namespace Dzmac.Forms
             // 
             // PersistentAddressCheckBox
             // 
-            this.PersistentAddressCheckBox.Location = new System.Drawing.Point(6, 115);
+            this.PersistentAddressCheckBox.Location = new System.Drawing.Point(8, 80);
             this.PersistentAddressCheckBox.Name = "PersistentAddressCheckBox";
-            this.PersistentAddressCheckBox.Size = new System.Drawing.Size(388, 17);
+            this.PersistentAddressCheckBox.Size = new System.Drawing.Size(330, 17);
             this.PersistentAddressCheckBox.TabIndex = 4;
             this.PersistentAddressCheckBox.Text = "Make new MAC address persistent";
             this.PersistentAddressCheckBox.UseVisualStyleBackColor = true;
@@ -641,9 +657,9 @@ namespace Dzmac.Forms
             // 
             // AutoStartCheckBox
             // 
-            this.AutoStartCheckBox.Location = new System.Drawing.Point(7, 92);
+            this.AutoStartCheckBox.Location = new System.Drawing.Point(8, 62);
             this.AutoStartCheckBox.Name = "AutoStartCheckBox";
-            this.AutoStartCheckBox.Size = new System.Drawing.Size(387, 17);
+            this.AutoStartCheckBox.Size = new System.Drawing.Size(330, 17);
             this.AutoStartCheckBox.TabIndex = 3;
             this.AutoStartCheckBox.Text = "Automatically restart network connection to apply changes";
             this.AutoStartCheckBox.UseVisualStyleBackColor = true;
@@ -652,16 +668,16 @@ namespace Dzmac.Forms
             // VendorComboBox
             // 
             this.VendorComboBox.FormattingEnabled = true;
-            this.VendorComboBox.Location = new System.Drawing.Point(6, 58);
+            this.VendorComboBox.Location = new System.Drawing.Point(8, 40);
             this.VendorComboBox.Name = "VendorComboBox";
-            this.VendorComboBox.Size = new System.Drawing.Size(388, 21);
+            this.VendorComboBox.Size = new System.Drawing.Size(322, 21);
             this.VendorComboBox.TabIndex = 2;
             // 
             // RandomMacButton
             // 
-            this.RandomMacButton.Location = new System.Drawing.Point(184, 19);
+            this.RandomMacButton.Location = new System.Drawing.Point(198, 15);
             this.RandomMacButton.Name = "RandomMacButton";
-            this.RandomMacButton.Size = new System.Drawing.Size(210, 24);
+            this.RandomMacButton.Size = new System.Drawing.Size(132, 22);
             this.RandomMacButton.TabIndex = 1;
             this.RandomMacButton.Text = "Random MAC Address";
             this.RandomMacButton.UseVisualStyleBackColor = true;
@@ -671,9 +687,9 @@ namespace Dzmac.Forms
             // 
             this.macTextBox.BackColor = System.Drawing.SystemColors.Window;
             this.macTextBox.BorderStyle = System.Windows.Forms.BorderStyle.Fixed3D;
-            this.macTextBox.Location = new System.Drawing.Point(6, 19);
+            this.macTextBox.Location = new System.Drawing.Point(8, 16);
             this.macTextBox.Name = "macTextBox";
-            this.macTextBox.Size = new System.Drawing.Size(171, 24);
+            this.macTextBox.Size = new System.Drawing.Size(182, 20);
             this.macTextBox.TabIndex = 0;
             // 
             // IPAddressPage
@@ -1012,6 +1028,8 @@ namespace Dzmac.Forms
             this.PresetButtonFlowPanel.Controls.Add(this._presetDeleteButton);
             this.PresetButtonFlowPanel.Controls.Add(this._presetApplyButton);
             this.PresetButtonFlowPanel.Dock = System.Windows.Forms.DockStyle.Fill;
+            this.PresetButtonFlowPanel.WrapContents = false;
+            this.PresetButtonFlowPanel.AutoScroll = false;
             this.PresetButtonFlowPanel.Location = new System.Drawing.Point(3, -36);
             this.PresetButtonFlowPanel.Name = "PresetButtonFlowPanel";
             this.PresetButtonFlowPanel.Size = new System.Drawing.Size(936, 34);
@@ -1021,7 +1039,7 @@ namespace Dzmac.Forms
             // 
             this._presetNewButton.Location = new System.Drawing.Point(3, 3);
             this._presetNewButton.Name = "_presetNewButton";
-            this._presetNewButton.Size = new System.Drawing.Size(70, 23);
+            this._presetNewButton.Size = new System.Drawing.Size(56, 23);
             this._presetNewButton.TabIndex = 0;
             this._presetNewButton.Text = "New";
             this._presetNewButton.UseVisualStyleBackColor = true;
@@ -1030,7 +1048,7 @@ namespace Dzmac.Forms
             // 
             this._presetEditButton.Location = new System.Drawing.Point(79, 3);
             this._presetEditButton.Name = "_presetEditButton";
-            this._presetEditButton.Size = new System.Drawing.Size(70, 23);
+            this._presetEditButton.Size = new System.Drawing.Size(56, 23);
             this._presetEditButton.TabIndex = 1;
             this._presetEditButton.Text = "Edit";
             this._presetEditButton.UseVisualStyleBackColor = true;
@@ -1039,7 +1057,7 @@ namespace Dzmac.Forms
             // 
             this._presetDeleteButton.Location = new System.Drawing.Point(155, 3);
             this._presetDeleteButton.Name = "_presetDeleteButton";
-            this._presetDeleteButton.Size = new System.Drawing.Size(70, 23);
+            this._presetDeleteButton.Size = new System.Drawing.Size(56, 23);
             this._presetDeleteButton.TabIndex = 2;
             this._presetDeleteButton.Text = "Delete";
             this._presetDeleteButton.UseVisualStyleBackColor = true;
@@ -1048,7 +1066,7 @@ namespace Dzmac.Forms
             // 
             this._presetApplyButton.Location = new System.Drawing.Point(231, 3);
             this._presetApplyButton.Name = "_presetApplyButton";
-            this._presetApplyButton.Size = new System.Drawing.Size(70, 23);
+            this._presetApplyButton.Size = new System.Drawing.Size(56, 23);
             this._presetApplyButton.TabIndex = 3;
             this._presetApplyButton.Text = "Apply";
             this._presetApplyButton.UseVisualStyleBackColor = true;
@@ -1064,7 +1082,7 @@ namespace Dzmac.Forms
             this.ConnectionsGrid.FullRowSelect = true;
             this.ConnectionsGrid.HideSelection = false;
             this.ConnectionsGrid.Location = new System.Drawing.Point(3, 3);
-            this.ConnectionsGrid.MinimumSize = new System.Drawing.Size(800, 4);
+            this.ConnectionsGrid.MinimumSize = new System.Drawing.Size(0, 4);
             this.ConnectionsGrid.MultiSelect = false;
             this.ConnectionsGrid.Name = "ConnectionsGrid";
             this.ConnectionsGrid.ShowGroups = false;
@@ -1094,7 +1112,7 @@ namespace Dzmac.Forms
             this.Toolbar.LayoutStyle = System.Windows.Forms.ToolStripLayoutStyle.HorizontalStackWithOverflow;
             this.Toolbar.Location = new System.Drawing.Point(0, 0);
             this.Toolbar.Name = "Toolbar";
-            this.Toolbar.RenderMode = System.Windows.Forms.ToolStripRenderMode.Professional;
+            this.Toolbar.RenderMode = System.Windows.Forms.ToolStripRenderMode.System;
             this.Toolbar.Size = new System.Drawing.Size(962, 24);
             this.Toolbar.TabIndex = 0;
             // 
@@ -1121,7 +1139,7 @@ namespace Dzmac.Forms
             // 
             this.ExportReportItem.Name = "ExportReportItem";
             this.ExportReportItem.Size = new System.Drawing.Size(240, 22);
-            this.ExportReportItem.Text = "Export Text Report";
+            this.ExportReportItem.Text = "Export Text &Report";
             this.ExportReportItem.Click += new System.EventHandler(this.ExportReportItem_Click);
             // 
             // toolStripSeparator1
@@ -1134,7 +1152,7 @@ namespace Dzmac.Forms
             this.OpenPresetItem.Name = "OpenPresetItem";
             this.OpenPresetItem.ShortcutKeys = ((System.Windows.Forms.Keys)((System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.O)));
             this.OpenPresetItem.Size = new System.Drawing.Size(240, 22);
-            this.OpenPresetItem.Text = "Open Preset";
+            this.OpenPresetItem.Text = "&Open Preset";
             this.OpenPresetItem.Click += new System.EventHandler(this.OpenPresetItem_Click);
             // 
             // SavePresetItem
@@ -1142,14 +1160,14 @@ namespace Dzmac.Forms
             this.SavePresetItem.Name = "SavePresetItem";
             this.SavePresetItem.ShortcutKeys = ((System.Windows.Forms.Keys)((System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.S)));
             this.SavePresetItem.Size = new System.Drawing.Size(240, 22);
-            this.SavePresetItem.Text = "Save Preset";
+            this.SavePresetItem.Text = "&Save Preset";
             this.SavePresetItem.Click += new System.EventHandler(this.SavePresetItem_Click);
             // 
             // SavePresetAsItem
             // 
             this.SavePresetAsItem.Name = "SavePresetAsItem";
             this.SavePresetAsItem.Size = new System.Drawing.Size(240, 22);
-            this.SavePresetAsItem.Text = "Save Preset As";
+            this.SavePresetAsItem.Text = "Save Preset &As";
             this.SavePresetAsItem.Click += new System.EventHandler(this.SavePresetAsItem_Click);
             // 
             // toolStripSeparator2
@@ -1161,14 +1179,14 @@ namespace Dzmac.Forms
             // 
             this.ImportPresetItem.Name = "ImportPresetItem";
             this.ImportPresetItem.Size = new System.Drawing.Size(240, 22);
-            this.ImportPresetItem.Text = "Import Preset";
+            this.ImportPresetItem.Text = "&Import Preset";
             this.ImportPresetItem.Click += new System.EventHandler(this.ImportPresetItem_Click);
             // 
             // ExportPresetItem
             // 
             this.ExportPresetItem.Name = "ExportPresetItem";
             this.ExportPresetItem.Size = new System.Drawing.Size(240, 22);
-            this.ExportPresetItem.Text = "Export Preset";
+            this.ExportPresetItem.Text = "&Export Preset";
             this.ExportPresetItem.Click += new System.EventHandler(this.ExportPresetItem_Click);
             // 
             // toolStripSeparator9
@@ -1180,7 +1198,7 @@ namespace Dzmac.Forms
             // 
             this.AssociateItem.Name = "AssociateItem";
             this.AssociateItem.Size = new System.Drawing.Size(240, 22);
-            this.AssociateItem.Text = "Associate with Preset Files (.tpf)";
+            this.AssociateItem.Text = "Associate With &Preset Files (.tpf )";
             this.AssociateItem.Click += new System.EventHandler(this.AssociateItem_Click);
             // 
             // toolStripSeparator3
@@ -1193,7 +1211,7 @@ namespace Dzmac.Forms
             this.ExitItem.Name = "ExitItem";
             this.ExitItem.ShortcutKeys = ((System.Windows.Forms.Keys)((System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.Q)));
             this.ExitItem.Size = new System.Drawing.Size(240, 22);
-            this.ExitItem.Text = "Exit";
+            this.ExitItem.Text = "E&xit";
             this.ExitItem.Click += new System.EventHandler(this.ExitItem_Click);
             // 
             // ActionMenu
@@ -1243,7 +1261,7 @@ namespace Dzmac.Forms
             this.DhcpRenewIpItem});
             this.Dhcp4Item.Name = "Dhcp4Item";
             this.Dhcp4Item.Size = new System.Drawing.Size(274, 22);
-            this.Dhcp4Item.Text = "DHCP";
+            this.Dhcp4Item.Text = "DHCPv4";
             // 
             // DhcpEnabledItem
             // 
@@ -1282,10 +1300,6 @@ namespace Dzmac.Forms
             // 
             // OptionsMenu
             // 
-            this.OptionsMenu.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] {
-            this.NetworkConnectionsItem,
-            this.ShowSpeedInKBytesPerSecItem,
-            this.ShowAllAdaptersItem});
             this.OptionsMenu.Name = "OptionsMenu";
             this.OptionsMenu.Size = new System.Drawing.Size(61, 20);
             this.OptionsMenu.Text = "&Options";
@@ -1302,7 +1316,7 @@ namespace Dzmac.Forms
             this.ShowSpeedInKBytesPerSecItem.CheckOnClick = true;
             this.ShowSpeedInKBytesPerSecItem.Name = "ShowSpeedInKBytesPerSecItem";
             this.ShowSpeedInKBytesPerSecItem.Size = new System.Drawing.Size(211, 22);
-            this.ShowSpeedInKBytesPerSecItem.Text = "Show Speed In KBytes/sec";
+            this.ShowSpeedInKBytesPerSecItem.Text = "Show Speed In &KBytes/sec";
             this.ShowSpeedInKBytesPerSecItem.CheckedChanged += new System.EventHandler(this.ShowSpeedInKBytesPerSecItem_CheckedChanged);
             // 
             // ShowAllAdaptersItem
@@ -1322,6 +1336,9 @@ namespace Dzmac.Forms
             this.CheckUpdateItem,
             this.UpdateOuiItem,
             this.toolStripSeparator5,
+            new ToolStripMenuItem("OpenMAC &Issues", null, ProjectIssuesItem_Click),
+            new ToolStripMenuItem("OpenMAC &Website", null, ProjectWebsiteItem_Click),
+            new ToolStripSeparator(),
             this.AboutItem});
             this.HelpMenu.Name = "HelpMenu";
             this.HelpMenu.Size = new System.Drawing.Size(44, 20);
@@ -1332,14 +1349,14 @@ namespace Dzmac.Forms
             this.HelpTopicsItem.Name = "HelpTopicsItem";
             this.HelpTopicsItem.ShortcutKeys = System.Windows.Forms.Keys.F1;
             this.HelpTopicsItem.Size = new System.Drawing.Size(262, 22);
-            this.HelpTopicsItem.Text = "Help Topics";
+            this.HelpTopicsItem.Text = "Help &Topics";
             this.HelpTopicsItem.Click += new System.EventHandler(this.HelpTopicsItem_Click);
             // 
             // CliParamsHelpItem
             // 
             this.CliParamsHelpItem.Name = "CliParamsHelpItem";
             this.CliParamsHelpItem.Size = new System.Drawing.Size(262, 22);
-            this.CliParamsHelpItem.Text = "Command Line Parameters Help";
+            this.CliParamsHelpItem.Text = "&Command Line Parameters Help";
             this.CliParamsHelpItem.Click += new System.EventHandler(this.CliParamsHelpItem_Click);
             // 
             // toolStripSeparator6
@@ -1351,14 +1368,14 @@ namespace Dzmac.Forms
             // 
             this.CheckUpdateItem.Name = "CheckUpdateItem";
             this.CheckUpdateItem.Size = new System.Drawing.Size(262, 22);
-            this.CheckUpdateItem.Text = "Check For Software Updates";
+            this.CheckUpdateItem.Text = "Check For &Software Updates";
             this.CheckUpdateItem.Click += new System.EventHandler(this.CheckUpdateItem_Click);
             // 
             // UpdateOuiItem
             // 
             this.UpdateOuiItem.Name = "UpdateOuiItem";
             this.UpdateOuiItem.Size = new System.Drawing.Size(262, 22);
-            this.UpdateOuiItem.Text = "Update Vendors List (OUI) from IEEE";
+            this.UpdateOuiItem.Text = "Update &Vendors List (OUI) From IEEE.org";
             this.UpdateOuiItem.Click += new System.EventHandler(this.UpdateOuiItem_ClickAsync);
             // 
             // toolStripSeparator5
@@ -1370,7 +1387,7 @@ namespace Dzmac.Forms
             // 
             this.AboutItem.Name = "AboutItem";
             this.AboutItem.Size = new System.Drawing.Size(262, 22);
-            this.AboutItem.Text = "About dzmac";
+            this.AboutItem.Text = "&About OpenMAC";
             this.AboutItem.Click += new System.EventHandler(this.AboutItem_Click);
             // 
             // MainStatusBar
@@ -1397,7 +1414,7 @@ namespace Dzmac.Forms
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(96F, 96F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Dpi;
-            this.ClientSize = new System.Drawing.Size(962, 575);
+            this.ClientSize = new System.Drawing.Size(608, 455);
             this.Controls.Add(this._loadingPanel);
             this.Controls.Add(this.MainTableLayoutPanel);
             this.Controls.Add(this.MainStatusBar);
@@ -1409,7 +1426,7 @@ namespace Dzmac.Forms
             this.Name = "MainForm";
             this.SizeGripStyle = System.Windows.Forms.SizeGripStyle.Hide;
             this.StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen;
-            this.Text = "dzmac";
+            this.Text = "OpenMAC";
             this.FormClosing += new System.Windows.Forms.FormClosingEventHandler(this.MainForm_FormClosing);
             this.Load += new System.EventHandler(this.MainForm_LoadAsync);
             this.Resize += new System.EventHandler(this.MainForm_Resize);
@@ -1422,7 +1439,6 @@ namespace Dzmac.Forms
             this.tableLayoutPanel1.PerformLayout();
             this.ConnectionDetailsGroup.ResumeLayout(false);
             this.ConnectionDetailsGroup.PerformLayout();
-            this.PerformanceCounterGroup.ResumeLayout(false);
             this.PerformancePanel.ResumeLayout(false);
             this.PerformancePanel.PerformLayout();
             this.ChangeMacAddressGroup.ResumeLayout(false);
@@ -1505,7 +1521,6 @@ namespace Dzmac.Forms
         private GroupBox? ConnectionDetailsGroup;
         private Label? ConnectionLabel;
         private GroupBox? ChangeMacAddressGroup;
-        private GroupBox? PerformanceCounterGroup;
         private Label? ConnectionValueTextbox;
         private Label? DeviceLabel;
         private Label? DeviceValueTextbox;
@@ -1531,11 +1546,11 @@ namespace Dzmac.Forms
         private Label? Ipv4Label;
         private Label? Ipv6ValueTextbox;
         private Label? Ipv6Label;
-        private Label? OriginalMacVendorTextbox;
-        private Label? OriginalMacValueTextbox;
+        private TextBox? OriginalMacVendorTextbox;
+        private TextBox? OriginalMacValueTextbox;
         private Label? OriginalMacLabel;
-        private Label? ActiveMacVendorTextbox;
-        private Label? ActiveMacValueTextbox;
+        private TextBox? ActiveMacVendorTextbox;
+        private TextBox? ActiveMacValueTextbox;
         private Label? ActiveMacLabel;
         private Button? RestoreMacButton;
         private Button? ChangeMacButton;

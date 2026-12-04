@@ -20,6 +20,7 @@ namespace Dzmac.Forms
             VersionLabel!.Text = $"Version {AssemblyVersion}";
             CopyrightLabel!.Text = AssemblyCopyright;
             DescriptionLabel!.Text = AssemblyDescription;
+            ProjectLinkLabel!.Text = OpenMacProject.HomePage(OpenMacProject.Repository).AbsoluteUri;
         }
 
         #region Assembly Attribute Accessors
@@ -50,11 +51,11 @@ namespace Dzmac.Forms
                 var attributes = Assembly.GetExecutingAssembly().GetCustomAttributes(typeof(AssemblyProductAttribute), false);
                 if (attributes.Length == 0)
                 {
-                    return "dzmac";
+                    return "OpenMAC";
                 }
 
                 var product = ((AssemblyProductAttribute)attributes[0]).Product;
-                return string.IsNullOrWhiteSpace(product) ? "dzmac" : product;
+                return string.IsNullOrWhiteSpace(product) ? "OpenMAC" : product;
             }
         }
 
@@ -81,7 +82,7 @@ namespace Dzmac.Forms
             ProjectLinkLabel!.LinkVisited = true;
             try
             {
-                Process.Start("https://github.com/DeltaZulu-OU/dzmac");
+                Process.Start(OpenMacProject.HomePage(OpenMacProject.Repository).AbsoluteUri);
             }
             catch
             {
