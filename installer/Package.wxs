@@ -46,11 +46,28 @@
                  Value='personal-links "[INSTALLFOLDER]OpenMAC.exe" "[ProductCode]" "[DesktopLinkOn][StartLinkOn][ProgramsLinkOn]" "[OpenMacDesktopDestination]OpenMAC.lnk" "[OpenMacStartDestination]OpenMAC.lnk" "[OpenMacProgramsDestination]OpenMAC"' />
     <CustomAction Id="SyncOpenMacPersonalShortcuts" BinaryRef="OpenMacAssociationCleanup" ExeCommand="[OpenMacPersonalLinkArguments]" Execute="commit" Impersonate="yes" Return="check" />
     <CustomAction Id="SyncOpenMacPersonalWithoutRollback" BinaryRef="OpenMacAssociationCleanup" ExeCommand="[OpenMacPersonalLinkArguments]" Execute="deferred" Impersonate="yes" Return="check" />
+    <!-- UserSID is supplied by Windows Installer. A protected product receipt outlives the uninstall script. -->
+    <CustomAction Id="RememberOpenMacShortcutOwner" BinaryRef="OpenMacAssociationCleanup" ExeCommand='remember-shortcut-owner "[ProductCode]" "[UserSID]"'
+                  Execute="commit" Impersonate="no" Return="ignore" />
+    <CustomAction Id="RememberOpenMacShortcutOwnerWithoutRollback" BinaryRef="OpenMacAssociationCleanup" ExeCommand='remember-shortcut-owner "[ProductCode]" "[UserSID]"'
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="RetireOpenMacShortcutOwner" BinaryRef="OpenMacAssociationCleanup" ExeCommand='retire-shortcut-owner "[ProductCode]" "[UserSID]"'
+                  Execute="commit" Impersonate="no" Return="ignore" />
+    <CustomAction Id="RetireOpenMacShortcutOwnerWithoutRollback" BinaryRef="OpenMacAssociationCleanup" ExeCommand='retire-shortcut-owner "[ProductCode]" "[UserSID]"'
+                  Execute="deferred" Impersonate="no" Return="ignore" />
     <InstallExecuteSequence>
       <CreateShortcuts Condition="NOT OpenMacPersonalShortcuts" />
       <RemoveShortcuts Condition="NOT OpenMacPersonalShortcuts" />
       <Custom Action="SyncOpenMacPersonalShortcuts" Before="InstallFinalize" Condition="OpenMacPersonalShortcuts AND NOT (RollbackDisabled OR DISABLEROLLBACK)" />
       <Custom Action="SyncOpenMacPersonalWithoutRollback" Before="InstallFinalize" Condition="OpenMacPersonalShortcuts AND (RollbackDisabled OR DISABLEROLLBACK)" />
+      <Custom Action="RememberOpenMacShortcutOwner" After="SyncOpenMacPersonalShortcuts"
+              Condition='OpenMacPersonalShortcuts AND NOT Installed AND (DesktopLinkOn OR StartLinkOn OR ProgramsLinkOn) AND NOT (REMOVE ~= "ALL") AND NOT (RollbackDisabled OR DISABLEROLLBACK)' />
+      <Custom Action="RememberOpenMacShortcutOwnerWithoutRollback" After="SyncOpenMacPersonalWithoutRollback"
+              Condition='OpenMacPersonalShortcuts AND NOT Installed AND (DesktopLinkOn OR StartLinkOn OR ProgramsLinkOn) AND NOT (REMOVE ~= "ALL") AND (RollbackDisabled OR DISABLEROLLBACK)' />
+      <Custom Action="RetireOpenMacShortcutOwner" After="RememberOpenMacShortcutOwner"
+              Condition='Installed AND REMOVE ~= "ALL" AND NOT (RollbackDisabled OR DISABLEROLLBACK)' />
+      <Custom Action="RetireOpenMacShortcutOwnerWithoutRollback" After="RememberOpenMacShortcutOwnerWithoutRollback"
+              Condition='Installed AND REMOVE ~= "ALL" AND (RollbackDisabled OR DISABLEROLLBACK)' />
       <Custom Action="SeedOpenMacDefaultPreset" Before="InstallFinalize" Condition='NOT Installed AND &amp;Main = 3 AND NOT (REMOVE ~= "ALL") AND NOT UPGRADINGPRODUCTCODE AND NOT PATCH AND NOT REINSTALL' />
       <Custom Action="RemoveOwnedOpenMacSeed" Before="InstallFinalize" Condition='Installed AND REMOVE ~= "ALL" AND NOT UPGRADINGPRODUCTCODE AND NOT PATCH AND NOT REINSTALL' />
       <Custom Action="ClearRemovedOpenMacAssociation" Before="InstallFinalize"

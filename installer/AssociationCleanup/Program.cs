@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security;
+using System.Security.AccessControl;
 using System.Security.Principal;
 using Microsoft.Win32;
 
@@ -11,6 +12,10 @@ namespace OpenMac.Setup
     internal static class Program
     {
         private const string PresetClass = "dzmac.TpfPreset";
+        private const string ShortcutOwners = @"Software\OpenMAC\Setup\PersonalShortcutOwners";
+        private const string ShortcutOwnerSid = "InstallerSID";
+        private static readonly SecurityIdentifier SystemSid = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+        private static readonly SecurityIdentifier AdministratorsSid = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
 
         private static int Main(string[] args)
         {
@@ -22,6 +27,18 @@ namespace OpenMac.Setup
                     return 0;
                 }
                 using var identity = WindowsIdentity.GetCurrent();
+                if (args.Length == 3 && args[0] is "remember-shortcut-owner" or "retire-shortcut-owner")
+                {
+                    if (!Guid.TryParseExact(args[1], "B", out var product) || product == Guid.Empty)
+                        return 1;
+                    var caller = new SecurityIdentifier(args[2]);
+                    if (!identity.IsSystem)
+                        return 1;
+                    if (args[0] == "remember-shortcut-owner")
+                        return RememberShortcutOwner(product, caller) ? 0 : 1;
+                    return RetireShortcutOwner(product, caller) ? 0 : 1;
+                }
+
                 if (identity.User == null || identity.IsSystem
                     || identity.User.IsWellKnown(WellKnownSidType.LocalServiceSid)
                     || identity.User.IsWellKnown(WellKnownSidType.NetworkServiceSid))
@@ -47,6 +64,75 @@ namespace OpenMac.Setup
             {
                 return 1;
             }
+        }
+
+        private static bool RememberShortcutOwner(Guid product, SecurityIdentifier owner)
+        {
+            if (owner.IsWellKnown(WellKnownSidType.LocalSystemSid)
+                || owner.IsWellKnown(WellKnownSidType.LocalServiceSid)
+                || owner.IsWellKnown(WellKnownSidType.NetworkServiceSid))
+                return false;
+
+            var security = new RegistrySecurity();
+            security.SetOwner(SystemSid);
+            security.SetAccessRuleProtection(true, false);
+            security.AddAccessRule(new RegistryAccessRule(SystemSid, RegistryRights.FullControl, AccessControlType.Allow));
+            security.AddAccessRule(new RegistryAccessRule(AdministratorsSid, RegistryRights.FullControl, AccessControlType.Allow));
+            using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry32);
+            using var receipt = machine.CreateSubKey($@"{ShortcutOwners}\{product:B}", RegistryKeyPermissionCheck.ReadWriteSubTree,
+                RegistryOptions.None, security);
+            if (receipt == null || !IsProtectedOwnerReceipt(receipt)) return false;
+            if (receipt.GetValue(ShortcutOwnerSid, null, RegistryValueOptions.DoNotExpandEnvironmentNames) == null)
+            {
+                receipt.SetValue(ShortcutOwnerSid, owner.Value, RegistryValueKind.String);
+                MachineShortcutReceipt.Remember(receipt, product, owner);
+            }
+            return true;
+        }
+
+        private static bool RetireShortcutOwner(Guid product, SecurityIdentifier caller)
+        {
+            using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry32);
+            using var owners = machine.OpenSubKey(ShortcutOwners, writable: true);
+            if (owners == null) return true;
+            var name = product.ToString("B");
+            bool removeReceipt = false;
+            try
+            {
+                using var receipt = owners.OpenSubKey(name, writable: true);
+                if (receipt == null) return true;
+                if (!IsProtectedOwnerReceipt(receipt)) return false;
+                if (receipt.GetValue(ShortcutOwnerSid, null, RegistryValueOptions.DoNotExpandEnvironmentNames) is not string ownerValue
+                    || receipt.GetValueKind(ShortcutOwnerSid) != RegistryValueKind.String)
+                    return true;
+
+                try
+                {
+                    var owner = new SecurityIdentifier(ownerValue);
+                    // The same-user shortcut action already worked with this user's receipts.
+                    if (!owner.Equals(caller)) MachineShortcutReceipt.Remove(receipt, owner);
+                    return true;
+                }
+                finally
+                {
+                    MachineShortcutReceipt.Forget(receipt);
+                    receipt.DeleteValue(ShortcutOwnerSid, false);
+                    removeReceipt = receipt.ValueCount == 0 && receipt.SubKeyCount == 0;
+                }
+            }
+            finally
+            {
+                if (removeReceipt) owners.DeleteSubKey(name, false);
+            }
+        }
+
+        private static bool IsProtectedOwnerReceipt(RegistryKey receipt)
+        {
+            var security = receipt.GetAccessControl(AccessControlSections.Access | AccessControlSections.Owner);
+            return security.AreAccessRulesProtected && SystemSid.Equals(security.GetOwner(typeof(SecurityIdentifier)))
+                && security.GetAccessRules(true, true, typeof(SecurityIdentifier)).OfType<RegistryAccessRule>()
+                    .All(rule => rule.AccessControlType != AccessControlType.Allow || SystemSid.Equals(rule.IdentityReference)
+                        || AdministratorsSid.Equals(rule.IdentityReference));
         }
 
         internal static bool ClearOwnedAssociation(RegistryKey user, string executable)
