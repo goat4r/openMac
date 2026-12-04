@@ -46,6 +46,8 @@
         <Control Id="Next" Type="PushButton" X="248" Y="245" Width="56" Height="17" Disabled="yes" Text="!(loc.WixUINext)" />
       </Dialog>
       <InstallUISequence>
+        <!-- A confirmed cancel ends the transaction without a second dismissal. -->
+        <Show Dialog="override UserExit" OnExit="cancel" Condition="0" />
         <Show Dialog="override ResumeDlg" Before="ProgressDlg" Condition="Installed AND (RESUME OR Preselected) AND NOT OpenMacFullRemoval" />
         <Show Dialog="override MaintenanceWelcomeDlg" Before="ProgressDlg" Condition="Installed AND NOT RESUME AND NOT Preselected AND NOT PATCH AND NOT OpenMacFullRemoval" />
         <Show Dialog="OpenMacRemoveBackdropDlg" Before="ShowOpenMacRemovalNotice" Condition="OpenMacFullRemoval" />
