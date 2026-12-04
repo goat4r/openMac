@@ -1,6 +1,8 @@
 # OpenMAC handoff
 
-The current release passed 260 tests. Its evidence is in [PARITY.md](<C:/Users/rkfam/Desktop/web-re/lab/tmac-clone/PARITY.md>). The Windows 10 guest is stopped, with `Ethernet 2` restored to its hardware address and no override. [Shutdown receipt](<C:/Users/rkfam/Documents/Codex/2026-11-29/can-2/work/claude-cli-live-2/shutdown-receipt.json>)
+The current release is commit `2312022`, the combined parity, GitHub updater and installer build. It passed 280 tests. Its evidence is in [PARITY.md](<C:/Users/rkfam/Desktop/web-re/lab/tmac-clone/PARITY.md>), sections 9 and 10.
+
+The Windows 10 guest is stopped. `Ethernet 2` is enabled, on its hardware address `52-54-00-AA-BB-CC`, with no override and the dashed original-address record. The combined package is installed at `C:\TestLab\claudelive3\OpenMAC`. [Shutdown receipt](<C:/Users/rkfam/Documents/Codex/2026-11-29/can-2/work/claude-cli-live-3/shutdown-receipt.json>)
 
 ## Windows 10 harness
 
@@ -53,11 +55,18 @@ Release directory `C:\Users\rkfam\Desktop\web-re\lab\dzmac-ref\artifacts\live-re
 
 | Artifact | Path under Release | SHA-256 |
 |---|---|---|
-| Application | `net481\OpenMAC.exe` | `B9359F79ABE87A6C247B34971791AFDC7D1B9DAD959817C07952474FEAAB3CFD` |
-| Setup | `net481\OpenMAC.Setup.exe` | `B659B45C6A35744EF955E6C8BC8FC3E9A2299F8CFAACDA98591BADBB919A7D82` |
-| MSI | `OpenMAC.Installer.msi` | `ABD207D992C1CE562234A9E335C95BA13E3B36FD08077542EF344F8A1408D2B6` |
+| Application | `net481\OpenMAC.exe` | `85240FDD13D42BA3F09A0AEA231884007ED9CD082A86D477C72A9913AAE8A058` |
+| Setup | `net481\OpenMAC.Setup.exe` | `00B104BF659E897D7405C0442AA17E1A5430600EBF4A23B1D035A9A94FB4B006` |
+| MSI | `OpenMAC.Installer.msi` | `2338B236C946980DD00C9EF026CF87C2A30A30AF00A069B5D276C0EFAC9ECF9D` |
 
-Current as of the second December 4 run: 260/260 tests. Receipts for rows 4 to 6 are in `C:\Users\rkfam\Documents\Codex\2026-11-29\can-2\work\claude-cli-live-2\`. The guest copy of that run is `C:\TestLab\claudelive2`. It has no hyphens, contains the TMAC copy and the four fixtures, and has the final package installed under `OpenMAC`. The previous package `B814F77B…6C2F0D` and its receipts remain in `claude-cli-live`.
+Current as of the third December 4 run: 280/280 tests. Receipts and scripts are in `C:\Users\rkfam\Documents\Codex\2026-11-29\can-2\work\claude-cli-live-3\`. `host-run.ps1` copies every guest receipt back to the host after each call. The scripts are:
+- `di.ps1`: disable and re-enable matrix, plus `-re`.
+- `ona.ps1`: original-address record cases. TMAC exits through File > Exit because its close box hides it to the tray. OpenMAC answers the association prompt with No and uses File > Exit.
+- `inst.ps1`: install and removal steps.
+- `wiz.ps1`, `hdr.ps1` and `header-pixels.py`: wizard clicks and header measurement.
+- `dlg.ps1` and `menu.ps1`: app dialogs and menus.
+
+The guest copy is `C:\TestLab\claudelive3`, which holds the TMAC copy and the installed package. The fixtures stay in `C:\TestLab\claudelive2`. Earlier receipts remain in `claude-cli-live-2` (`B9359F79…`) and `claude-cli-live`.
 
 ## Open rows
 
@@ -71,6 +80,19 @@ New follow-ups found during those runs:
 5. ~~**OriginalNetworkAddress writes.**~~ Closed December 4. When a command names a connection, TMAC writes any missing record for each listed connection from its live address, in dashed form. This happens even when the command fails. It never replaces an existing record except with `-ro`, which rewrites it after restoring. OpenMAC now follows the same rule. TMAC's acceptance of an invalid `-m` address is recorded as a reference defect.
 6. ~~**Hyphen-path reruns.**~~ Closed December 4. From hyphen-free paths, TMAC applied Original MAC, network-only (including `-re`, `-di` and `-en`) and proxy presets exactly as OpenMAC does. The earlier reference-defect entries were withdrawn from finding 13.
 
-Not covered: whether TMAC's GUI writes the record on startup, and TMAC's handling of disabled or non-present connections when writing it. OpenMAC's CLI skips connections with no live address. After OpenMAC's `-di`, the harness had to re-enable the device through WMI because `Enable-NetAdapter` did not work. TMAC's `-di` left the same Windows problem code (22), and `Enable-NetAdapter` worked afterward. The cause is unexplained.
+7. ~~**`-di` re-enable difference.**~~ Closed December 4. TMAC disables at global scope (`ConfigFlags` 0x1). OpenMAC used WMI, which disables in the current profile only (`CSConfigFlags` 0x1), and `Enable-NetAdapter` and TMAC `-en` cannot undo that. OpenMAC now uses the same `SetupDiChangeState` call. All five re-enable paths work after either app's `-di`, and `-en` and `-re` match. TMAC's `-en` fails on a profile-disabled connection; this is recorded in finding 13.
+8. ~~**Record at GUI startup.**~~ Closed December 4. TMAC writes missing or empty records, from the live address, when its main window opens. OpenMAC now does the same.
+9. ~~**Record for disabled connections.**~~ Closed December 4. Neither app writes a record for a disabled connection, either at GUI startup or from the CLI.
 
-Installer branding and support URLs, plus the hosted OpenMAC update feed, are waiting on the user's decision. Cross-account removal remains an unverified caveat in the tracker. [Open rows and evidence](<C:/Users/rkfam/Desktop/web-re/lab/tmac-clone/PARITY.md>)
+Still open:
+- **Non-present adapters.** The only non-present adapter belongs to a different device, so it was not changed.
+- **Installer:**
+  - Same-version upgrade installs alongside the old product. Bump the version for releases.
+  - The header is 497 × 57 where TMAC's is 497 × 56.
+  - The setup bootstrapper shows an empty console window.
+  - The header was not measured at 120 or 144 DPI.
+- **Updater:**
+  - A manual check with no network shows "A task was canceled." instead of "up to date".
+  - The GitHub 404 path has not been tested live.
+
+Installer branding and support links now point to `github.com/goat4r/openMac`, and updates come from its GitHub Releases. Live updates need that repository public with a release that has the `OpenMAC.Setup.exe` asset. Cross-account removal remains an unverified caveat in the tracker. [Open rows and evidence](<C:/Users/rkfam/Desktop/web-re/lab/tmac-clone/PARITY.md>)
