@@ -303,3 +303,13 @@ Windows 10 VM results on `Ethernet 2` (e1000, hardware `52-54-00-AA-BB-CC`, over
 [1.2.3 false success](<C:/Users/rkfam/Documents/Codex/2026-11-29/can-2/work/claude-cli-live-3/rst-old-sticky-auto.json>) · [Fixed warning](<C:/Users/rkfam/Documents/Codex/2026-11-29/can-2/work/claude-cli-live-3/rst-final-sticky-auto.json>) · [Fixed normal restore](<C:/Users/rkfam/Documents/Codex/2026-11-29/can-2/work/claude-cli-live-3/rst-final-normal.json>) · [Fixed change](<C:/Users/rkfam/Documents/Codex/2026-11-29/can-2/work/claude-cli-live-3/rst-final-change.json>) · [Script](<C:/Users/rkfam/Documents/Codex/2026-11-29/can-2/work/claude-cli-live-3/rst.ps1>)
 
 Not covered: physical Windows 11 Wi-Fi adapters. The VM has only emulated wired adapters.
+
+**Release 1.2.4.** The version bump is the only change from section 16's code. `./installer/Build-Setup.ps1 -OutputRoot ./artifacts/openmac-1.2.4 -GitHubRepository goat4r/openMac` built it, and 287 of 287 tests passed.
+
+| Artifact | SHA-256 |
+|---|---|
+| `OpenMAC.Setup.exe` (1.2.4.0) | `039D5EA8930C606E09B80A267493A1768E859E851A499B2F00B539784E58F6C8` |
+| `OpenMAC.exe` (1.2.4.0) | `C2AF3D038F2A47F43C78AE09A07A8F62840BB2F7093E49C59C92FBF121176BFB` |
+| `OpenMAC.Installer.msi` | `F96D186FB2B092431E120368250D2A0BF4FEA714BFF5E116930523076699EB33` |
+
+The guest's existing OpenMAC install was upgraded in place with `/path … /allusers`. Setup exited 0, the installed `OpenMAC.exe` matched the build, `Default.tpf` was preserved byte for byte, and Apps & Features showed one visible 1.2.4.0 entry plus the hidden servicing entry. The installed app then reported a normal restore as successful and warned when the override came back. [Upgrade receipt](<C:/Users/rkfam/Documents/Codex/2026-11-29/can-2/work/claude-cli-live-3/upgrade-1.2.4.json>) · [Installed normal restore](<C:/Users/rkfam/Documents/Codex/2026-11-29/can-2/work/claude-cli-live-3/rst-installed124-normal.json>) · [Installed sticky restore](<C:/Users/rkfam/Documents/Codex/2026-11-29/can-2/work/claude-cli-live-3/rst-installed124-sticky-auto.json>)

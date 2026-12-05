@@ -1,8 +1,8 @@
 # OpenMAC handoff
 
-The current release is commit `2312022`, the combined parity, GitHub updater and installer build. It passed 280 tests. Its evidence is in [PARITY.md](<C:/Users/rkfam/Desktop/web-re/lab/tmac-clone/PARITY.md>), sections 9 and 10.
+The current release is OpenMAC 1.2.4 (tag `v1.2.4`). GUI Restore Original and Change Now! report the live address outcome. It passed 287 tests. Its evidence is in [PARITY.md](<C:/Users/rkfam/Desktop/web-re/lab/tmac-clone/PARITY.md>), section 16. Earlier releases are in sections 9 to 15.
 
-The Windows 10 guest is stopped. `Ethernet 2` is enabled, on its hardware address `52-54-00-AA-BB-CC`, with no override and the dashed original-address record. The combined package is installed at `C:\TestLab\claudelive3\OpenMAC`. [Shutdown receipt](<C:/Users/rkfam/Documents/Codex/2026-11-29/can-2/work/claude-cli-live-3/shutdown-receipt.json>)
+The Windows 10 guest is stopped. `Ethernet 2` is enabled, on its hardware address `52-54-00-AA-BB-CC`, with no override and the dashed original-address record. OpenMAC 1.2.4 is installed at `C:\TestLab\claudelive3\OpenMAC` (upgraded in place December 5). `C:\TestLab\claudelive3\rst.ps1` runs the GUI restore and change checks. [Shutdown receipt](<C:/Users/rkfam/Documents/Codex/2026-11-29/can-2/work/claude-cli-live-3/shutdown-receipt.json>)
 
 ## Windows 10 harness
 

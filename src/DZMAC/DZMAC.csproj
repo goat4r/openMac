@@ -14,7 +14,7 @@
     <Company>DeltaZulu OÜ</Company>
     <Product>OpenMAC</Product>
     <Copyright>Copyright © 2026</Copyright>
-    <Version>1.2.3.0</Version>
+    <Version>1.2.4.0</Version>
     <StartupObject>Dzmac.Program</StartupObject>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
