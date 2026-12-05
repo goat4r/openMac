@@ -343,3 +343,13 @@ Unlike a real ignoring driver, the simulation also removes the registry value, s
 - **Tests:** 294 of 294 pass, stable over five runs. Seven of them are new, covering the CLI check and the first-octet rule.
 
 [CLI receipts](<C:/Users/rkfam/Documents/Codex/2026-11-29/can-2/work/claude-cli-live-3>) (`cli-*.json`) · [GUI receipts](<C:/Users/rkfam/Documents/Codex/2026-11-29/can-2/work/claude-cli-live-3>) (`rst-wifi124-*.json`, `rst-wififix-change-laa.json`)
+
+**Release 1.2.5.** The version bump is the only change from the code above. All 294 tests passed.
+
+| Artifact | SHA-256 |
+|---|---|
+| `OpenMAC.Setup.exe` (1.2.5.0) | `1EF5FDDC2970F6C10E67B9530617C7B9698C5AF40C0208A1ECA38F7EBF97C393` |
+| `OpenMAC.exe` (1.2.5.0) | `56B102AD17DF9C0B98E76DE716940EC116115DEDE648D12406A1963043569F09` |
+| `OpenMAC.Installer.msi` | `221C8EB67B53B8B7CB1ED60C268739C73773F56135F768B2DD20B21D3D7EC309` |
+
+The setup upgraded the guest's 1.2.4 install in place. It exited 0, the installed app matched the build, `Default.tpf` was preserved, and Apps & Features listed only 1.2.5.0. The installed app exited 1 with the `-r02` hint for `-r -re` under the ignore policy, and exited 0 with `02-22-E5-14-49-44` live for `-r02 -re` under the LAA-only policy. [Upgrade receipt](<C:/Users/rkfam/Documents/Codex/2026-11-29/can-2/work/claude-cli-live-3/upgrade-1.2.5.json>) · [Ignore](<C:/Users/rkfam/Documents/Codex/2026-11-29/can-2/work/claude-cli-live-3/cli-125-ignore-r-re.json>) · [LAA `-r02`](<C:/Users/rkfam/Documents/Codex/2026-11-29/can-2/work/claude-cli-live-3/cli-125-laa-r02-re.json>)

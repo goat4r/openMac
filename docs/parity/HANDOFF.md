@@ -1,8 +1,8 @@
 # OpenMAC handoff
 
-The current release is OpenMAC 1.2.4 (tag `v1.2.4`). GUI Restore Original and Change Now! report the live address outcome. It passed 287 tests. Its evidence is in [PARITY.md](<C:/Users/rkfam/Desktop/web-re/lab/tmac-clone/PARITY.md>), section 16. Earlier releases are in sections 9 to 15.
+The current release is OpenMAC 1.2.5 (tag `v1.2.5`, on both `goat4r/openMac` and `goat4r/openmac-private`). The GUI and the CLI after `-re` report the live address outcome, including for simulated Wi-Fi drivers that ignore or reject an address. It passed 294 tests. Its evidence is in [PARITY.md](<C:/Users/rkfam/Desktop/web-re/lab/tmac-clone/PARITY.md>), sections 16 and 17. Earlier releases are in sections 9 to 15.
 
-The Windows 10 guest is stopped. `Ethernet 2` is enabled, on its hardware address `52-54-00-AA-BB-CC`, with no override and the dashed original-address record. OpenMAC 1.2.4 is installed at `C:\TestLab\claudelive3\OpenMAC` (upgraded in place December 5). `C:\TestLab\claudelive3\rst.ps1` runs the GUI restore and change checks. [Shutdown receipt](<C:/Users/rkfam/Documents/Codex/2026-11-29/can-2/work/claude-cli-live-3/shutdown-receipt.json>)
+The Windows 10 guest is stopped. `Ethernet 2` is enabled, on its hardware address `52-54-00-AA-BB-CC`, with no override and the dashed original-address record. OpenMAC 1.2.5 is installed at `C:\TestLab\claudelive3\OpenMAC` (upgraded in place December 5). `C:\TestLab\claudelive3\rst.ps1` runs the GUI restore and change checks. `cli-wifi.ps1` runs CLI checks. `wifi-name.ps1 -Mode on|off` renames the test connection to and from `Wi-Fi` and builds `FakeWifiDriver.exe`. [Shutdown receipt](<C:/Users/rkfam/Documents/Codex/2026-11-29/can-2/work/claude-cli-live-3/shutdown-receipt.json>)
 
 ## Windows 10 harness
 
