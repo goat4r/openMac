@@ -140,6 +140,18 @@
   <data name="MacAddressRestoreFailed" xml:space="preserve">
     <value>Failed to restore MAC address</value>
   </data>
+  <data name="CliMacChangeNotApplied" xml:space="preserve">
+    <value>The connection restarted, but {0} is using {1} instead of {2}. The network adapter driver did not apply the address.</value>
+  </data>
+  <data name="CliMacChangeWifiHint" xml:space="preserve">
+    <value> Many Wi-Fi adapters only accept addresses whose first octet is x2, x6, xA or xE, such as 02. Try -r02 or an address that starts with 02.</value>
+  </data>
+  <data name="CliMacChangeUnconfirmed" xml:space="preserve">
+    <value>The connection restarted, but {0} did not report its address, so the change could not be confirmed.</value>
+  </data>
+  <data name="CliMacRestoreNotApplied" xml:space="preserve">
+    <value>The connection restarted, but {0} is still using {1}. The network adapter driver did not return to its original address.</value>
+  </data>
   <data name="MacAddressRestoreNotApplied" xml:space="preserve">
     <value>The MAC address override was removed, but {0} is still using {1}.
 

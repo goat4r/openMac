@@ -79,6 +79,31 @@ namespace Dzmac.Tests
         }
 
         [TestMethod]
+        public void WaitForAddressStopsOnTheRequestedAddressOrReturnsTheLastOneSeen()
+        {
+            var reads = new Queue<MacAddress?>(new MacAddress?[] { null, Hardware, Override, Hardware });
+            Assert.AreEqual(Override, LinkAddressVerification.WaitForAddress(Override, () => reads.Dequeue(), 5000, 250, _ => { }));
+            Assert.AreEqual(1, reads.Count);
+
+            Assert.AreEqual(Hardware, LinkAddressVerification.WaitForAddress(Override, () => Hardware, 1000, 250, _ => { }));
+            Assert.IsNull(LinkAddressVerification.WaitForAddress(Override, () => null, 1000, 250, _ => { }));
+        }
+
+        [TestMethod]
+        public void LocallyAdministeredUnicastFollowsTheWifiFirstOctetRule()
+        {
+            foreach (var accepted in new[] { "02", "06", "0A", "0E", "3E", "F2" })
+            {
+                Assert.IsTrue(LinkAddressVerification.IsLocallyAdministeredUnicast(new MacAddress(accepted + "1B2C3D4E5F")), accepted);
+            }
+
+            foreach (var rejected in new[] { "00", "01", "03", "3C", "98", "FF" })
+            {
+                Assert.IsFalse(LinkAddressVerification.IsLocallyAdministeredUnicast(new MacAddress(rejected + "1B2C3D4E5F")), rejected);
+            }
+        }
+
+        [TestMethod]
         public void WaitIsUnconfirmedWhenTheConnectionNeverReportsAnAddress()
         {
             var (outcome, live) = LinkAddressVerification.WaitForRestore(Override, () => null, 1000, 250, _ => { });

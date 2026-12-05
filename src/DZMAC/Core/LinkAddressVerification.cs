@@ -59,6 +59,56 @@ namespace Dzmac.Core
             }
         }
 
+        /// <summary>
+        ///     Whether the address is a locally administered unicast address (second hex digit 2, 6, A or E), the only
+        ///     kind many Wi-Fi drivers accept as an override.
+        /// </summary>
+        internal static bool IsLocallyAdministeredUnicast(MacAddress address) =>
+            "26AE".IndexOf(char.ToUpperInvariant(address.ToString()[1])) >= 0;
+
+        /// <summary>
+        ///     Polls until the connection reports <paramref name="expected" /> or the timeout passes, and returns the
+        ///     last address it reported (null if it reported none).
+        /// </summary>
+        internal static MacAddress? WaitForAddress(MacAddress expected, Func<MacAddress?> readLiveAddress,
+            int timeoutMs = DefaultTimeoutMs, int pollIntervalMs = DefaultPollIntervalMs, Action<int>? sleep = null)
+        {
+            if (expected is null)
+            {
+                throw new ArgumentNullException(nameof(expected));
+            }
+
+            if (readLiveAddress is null)
+            {
+                throw new ArgumentNullException(nameof(readLiveAddress));
+            }
+
+            sleep ??= Thread.Sleep;
+            var elapsed = Stopwatch.StartNew();
+            var waitedMs = 0;
+            MacAddress? lastSeen = null;
+            while (true)
+            {
+                var live = readLiveAddress();
+                if (live is not null && !live.Equals(NetworkAdapter.UnknownMacAddress))
+                {
+                    lastSeen = live;
+                    if (live.Equals(expected))
+                    {
+                        return live;
+                    }
+                }
+
+                if (waitedMs >= timeoutMs || elapsed.ElapsedMilliseconds >= timeoutMs)
+                {
+                    return lastSeen;
+                }
+
+                sleep(pollIntervalMs);
+                waitedMs += pollIntervalMs;
+            }
+        }
+
         internal static RestoreOutcome Classify(MacAddress? removedOverride, MacAddress? liveAddress)
         {
             if (liveAddress is null || liveAddress.Equals(NetworkAdapter.UnknownMacAddress))

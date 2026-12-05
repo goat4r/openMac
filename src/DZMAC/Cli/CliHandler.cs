@@ -153,6 +153,9 @@ namespace Dzmac.Cli
 
         private static int RunAdapterOptions(NetworkAdapter adapter, CliOptions options)
         {
+            var storedOverride = false;
+            MacAddress? storedMac = null;
+            var removedOverride = adapter.ActiveMacAddress;
             using (var vendorManager = new VendorList())
             {
                 if (options.RestoreOriginalRecord && !adapter.TryRestoreOriginalRecord())
@@ -168,6 +171,8 @@ namespace Dzmac.Cli
                         // Like TMAC, -m, -r and -r02 only store the override. The live address changes when the
                         // connection restarts, which -re does in this same run.
                         adapter.StoreRegistryMacOverride(mac);
+                        storedOverride = true;
+                        storedMac = mac;
                     }
                     else if (mac is null)
                     {
@@ -193,7 +198,57 @@ namespace Dzmac.Cli
             }
 
             var ipv4Result = RunIpv4Options(adapter, options);
-            return ipv4Result == 0 ? RunAdapterStateOptions(adapter, options) : ipv4Result;
+            if (ipv4Result != 0)
+            {
+                return ipv4Result;
+            }
+
+            var stateResult = RunAdapterStateOptions(adapter, options);
+            return stateResult == 0 && storedOverride && options.ResetAdapter
+                ? VerifyRestartedAddress(adapter.Name, storedMac, removedOverride, adapter.GetLiveLinkAddress, Console.Error)
+                : stateResult;
+        }
+
+        /// <summary>
+        ///     After -re restarts the connection for a stored -m, -r or -r02 change, reports the address the connection
+        ///     actually uses. TMAC reported success even when the driver ignored the address, which is how Wi-Fi
+        ///     adapters commonly fail; OpenMAC exits 1 instead.
+        /// </summary>
+        internal static int VerifyRestartedAddress(string name, MacAddress? requested, MacAddress? removedOverride,
+            Func<MacAddress?> readLiveAddress, System.IO.TextWriter error, Action<int>? sleep = null)
+        {
+            if (requested is not null)
+            {
+                var live = LinkAddressVerification.WaitForAddress(requested, readLiveAddress, sleep: sleep);
+                if (live is null)
+                {
+                    error.WriteLine(string.Format(Resources.CliMacChangeUnconfirmed, name));
+                    return 0;
+                }
+
+                if (live.Equals(requested))
+                {
+                    return 0;
+                }
+
+                var hint = LinkAddressVerification.IsLocallyAdministeredUnicast(requested) ? string.Empty : Resources.CliMacChangeWifiHint;
+                error.WriteLine(string.Format(Resources.CliMacChangeNotApplied, name,
+                    live.ToString(MacAddress.MacDelimiter.Dash), requested.ToString(MacAddress.MacDelimiter.Dash)) + hint);
+                return 1;
+            }
+
+            var (outcome, address) = LinkAddressVerification.WaitForRestore(removedOverride, readLiveAddress, sleep: sleep);
+            switch (outcome)
+            {
+                case RestoreOutcome.StillChanged:
+                    error.WriteLine(string.Format(Resources.CliMacRestoreNotApplied, name, address!.ToString(MacAddress.MacDelimiter.Dash)));
+                    return 1;
+                case RestoreOutcome.Unconfirmed:
+                    error.WriteLine(string.Format(Resources.CliMacChangeUnconfirmed, name));
+                    return 0;
+                default:
+                    return 0;
+            }
         }
 
         private static int RunIpv4Options(NetworkAdapter adapter, CliOptions options)

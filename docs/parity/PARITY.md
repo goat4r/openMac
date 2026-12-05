@@ -313,3 +313,33 @@ Not covered: physical Windows 11 Wi-Fi adapters. The VM has only emulated wired 
 | `OpenMAC.Installer.msi` | `F96D186FB2B092431E120368250D2A0BF4FEA714BFF5E116930523076699EB33` |
 
 The guest's existing OpenMAC install was upgraded in place with `/path … /allusers`. Setup exited 0, the installed `OpenMAC.exe` matched the build, `Default.tpf` was preserved byte for byte, and Apps & Features showed one visible 1.2.4.0 entry plus the hidden servicing entry. The installed app then reported a normal restore as successful and warned when the override came back. [Upgrade receipt](<C:/Users/rkfam/Documents/Codex/2026-11-29/can-2/work/claude-cli-live-3/upgrade-1.2.4.json>) · [Installed normal restore](<C:/Users/rkfam/Documents/Codex/2026-11-29/can-2/work/claude-cli-live-3/rst-installed124-normal.json>) · [Installed sticky restore](<C:/Users/rkfam/Documents/Codex/2026-11-29/can-2/work/claude-cli-live-3/rst-installed124-sticky-auto.json>)
+
+## 17. Simulated Wi-Fi adapters (December 5)
+
+The VM has no Wi-Fi hardware and QEMU emulates no wireless adapter. These runs use the e1000 test connection, renamed `Wi-Fi`, with [FakeWifiDriver](<C:/Users/rkfam/Documents/Codex/2026-11-29/can-2/work/claude-cli-live-3/FakeWifiDriver.cs>) standing in for the driver's address policy. It watches the adapter's driver key and acts on `NetworkAddress` as soon as an app writes it, before the driver reads it on restart:
+- **ignore:** drops every override, like Wi-Fi drivers that don't support changing the address.
+- **laa:** drops overrides whose second hex digit isn't 2, 6, A or E. This is the Windows Wi-Fi rule for locally administered addresses.
+
+Unlike a real ignoring driver, the simulation also removes the registry value, so it can't reproduce how each app displays a value that is stored but unused. The runs don't cover vendor driver quirks, roaming, or Wi-Fi Direct adapters. [GUI script](<C:/Users/rkfam/Documents/Codex/2026-11-29/can-2/work/claude-cli-live-3/rst.ps1>) · [CLI script](<C:/Users/rkfam/Documents/Codex/2026-11-29/can-2/work/claude-cli-live-3/cli-wifi.ps1>) · [Rename helper](<C:/Users/rkfam/Documents/Codex/2026-11-29/can-2/work/claude-cli-live-3/wifi-name.ps1>)
+
+| Case | TMAC 6.0.7 | OpenMAC 1.2.4 | Fixed OpenMAC |
+|---|---|---|---|
+| CLI `-r -re`, ignore | "Command was executed successfully.", exit 0, hardware address live | Exit 0, nothing printed, hardware address live | Exit 1: "…Wi-Fi is using 52-54-00-AA-BB-CC instead of 24-E9-B3-0E-08-09…" plus the `-r02` hint |
+| CLI `-nr`, ignore | "Command was executed successfully.", hardware address live | Exit 1, ERR_HW_LOCKED | Exit 1 |
+| CLI `-r -re`, laa | "Command was executed successfully.", hardware address live | Exit 0, nothing printed | Exit 1 with the `-r02` hint |
+| CLI `-nr`, laa | n/a | n/a | Exit 1: "did not apply 00-E0-8C-1B-39-75. Many Wi-Fi adapters only accept…" |
+| CLI `-r02 -re`, laa | Success, `02-0E-E1-55-B7-67` live | Success, `02-45-8F-64-C6-D8` live | Exit 0, `02-50-1E-70-49-0D` live |
+| CLI `-r -re` and `-m 00:11:22:33:44:55 -re`, no simulated driver | n/a | n/a | Exit 0, requested address live (no regression) |
+| GUI Change Now!, ignore, "Use '02'" off and on | not run | ERR_HW_LOCKED after trying 02, 06, 0A and 0E; hardware address kept | same |
+| GUI Change Now!, laa, "Use '02'" off | not run | ERR_HW_LOCKED | "The network adapter did not apply B8-EE-79-C4-49-EE. Many Wi-Fi adapters only accept…" |
+| GUI Change Now!, laa, "Use '02'" on | not run | Success, `02-0C-48-21-2E-19` live | same |
+| GUI Restore Original, laa | not run | Success after the hardware address was live | same |
+
+**Changes:**
+- **CLI after `-re`:** for a stored `-m`, `-r` or `-r02` change, OpenMAC now waits up to 15 seconds for the requested address. For a bare `-m` restore, it waits for the connection to leave the old override.
+  - **Wrong address:** it exits 1 and names the address in use.
+  - **No address reported:** it prints a could-not-confirm warning and exits 0.
+- **ERR_HW_LOCKED message:** when the requested address isn't locally administered and "Use '02'" (or `-nr02`) wasn't used, the message now explains the Wi-Fi first-octet rule.
+- **Tests:** 294 of 294 pass, stable over five runs. Seven of them are new, covering the CLI check and the first-octet rule.
+
+[CLI receipts](<C:/Users/rkfam/Documents/Codex/2026-11-29/can-2/work/claude-cli-live-3>) (`cli-*.json`) · [GUI receipts](<C:/Users/rkfam/Documents/Codex/2026-11-29/can-2/work/claude-cli-live-3>) (`rst-wifi124-*.json`, `rst-wififix-change-laa.json`)

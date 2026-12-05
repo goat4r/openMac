@@ -78,6 +78,22 @@ namespace Dzmac.Properties
             get { return ResourceManager.GetString("MacAddressUpdateSuccess", resourceCulture); }
         }
 
+        internal static string CliMacChangeNotApplied {
+            get { return ResourceManager.GetString("CliMacChangeNotApplied", resourceCulture); }
+        }
+
+        internal static string CliMacChangeWifiHint {
+            get { return ResourceManager.GetString("CliMacChangeWifiHint", resourceCulture); }
+        }
+
+        internal static string CliMacChangeUnconfirmed {
+            get { return ResourceManager.GetString("CliMacChangeUnconfirmed", resourceCulture); }
+        }
+
+        internal static string CliMacRestoreNotApplied {
+            get { return ResourceManager.GetString("CliMacRestoreNotApplied", resourceCulture); }
+        }
+
         internal static string MacAddressRestoreNotApplied {
             get { return ResourceManager.GetString("MacAddressRestoreNotApplied", resourceCulture); }
         }
