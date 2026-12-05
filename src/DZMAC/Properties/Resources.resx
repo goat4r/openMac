@@ -140,6 +140,16 @@
   <data name="MacAddressRestoreFailed" xml:space="preserve">
     <value>Failed to restore MAC address</value>
   </data>
+  <data name="MacAddressRestoreNotApplied" xml:space="preserve">
+    <value>The MAC address override was removed, but {0} is still using {1}.
+
+The network adapter driver may need a restart of the connection or of Windows before it uses its original address.</value>
+  </data>
+  <data name="MacAddressRestoreUnconfirmed" xml:space="preserve">
+    <value>The MAC address override was removed, but {0} did not report its address, so the restore could not be confirmed.
+
+Check the address after the connection is enabled and connected.</value>
+  </data>
   <data name="NotImplemented" xml:space="preserve">
     <value>Not implemented.</value>
   </data>

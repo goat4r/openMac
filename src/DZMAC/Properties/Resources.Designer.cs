@@ -78,6 +78,14 @@ namespace Dzmac.Properties
             get { return ResourceManager.GetString("MacAddressUpdateSuccess", resourceCulture); }
         }
 
+        internal static string MacAddressRestoreNotApplied {
+            get { return ResourceManager.GetString("MacAddressRestoreNotApplied", resourceCulture); }
+        }
+
+        internal static string MacAddressRestoreUnconfirmed {
+            get { return ResourceManager.GetString("MacAddressRestoreUnconfirmed", resourceCulture); }
+        }
+
         internal static string AdapterRegistryDeleteSuccess {
             get { return ResourceManager.GetString("AdapterRegistryDeleteSuccess", resourceCulture); }
         }

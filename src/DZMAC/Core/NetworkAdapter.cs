@@ -50,7 +50,7 @@ namespace Dzmac.Core
         private const string RegistryClassKey = @"SYSTEM\CurrentControlSet\Control\Class\{4D36E972-E325-11CE-BFC1-08002BE10318}";
         private const string RegistryMacOverrideValueName = "NetworkAddress";
         private const string TmacOriginalMacValueName = "OriginalNetworkAddress";
-        private static readonly MacAddress UnknownMacAddress = new MacAddress("000000000000");
+        internal static readonly MacAddress UnknownMacAddress =new MacAddress("000000000000");
         private static readonly HashSet<int> StandardSuccessCodes = new HashSet<int> { 0, 1 };
 
         private static readonly Regex _adapterNumberPattern = new Regex("\\\"(\\d+)\\\"$");

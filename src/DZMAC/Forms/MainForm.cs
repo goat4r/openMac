@@ -952,16 +952,36 @@ namespace Dzmac.Forms
 
             try
             {
+                var removedOverride = selected.Adapter.ActiveMacAddress;
                 var resetResult = await Task.Run(() => _adminService.ResetRegistryMac(selected.Adapter));
                 if (resetResult.IsSuccess)
                 {
-                    MainStatusBar.Text = $"Restored original MAC address for {selected.Name}.";
-                    _ = MessageBox.Show(Resources.MacAddressRestoreSuccess, Resources.MacAddressRestore_Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
-
                     if (_reenableOnChange)
                     {
                         _ = await Task.Run(() => _adminService.SetAdapterEnabled(selected.Adapter, false));
                         _ = await Task.Run(() => _adminService.SetAdapterEnabled(selected.Adapter, true));
+                    }
+
+                    // Report what the connection actually uses, not what the registry write or restart call returned.
+                    MainStatusBar.Text = $"Checking the MAC address of {selected.Name}...";
+                    var (outcome, liveAddress) = await Task.Run(() =>
+                        LinkAddressVerification.WaitForRestore(removedOverride, selected.Adapter.GetLiveLinkAddress));
+                    switch (outcome)
+                    {
+                        case RestoreOutcome.Restored:
+                            MainStatusBar.Text = $"Restored original MAC address for {selected.Name}.";
+                            _ = MessageBox.Show(Resources.MacAddressRestoreSuccess, Resources.MacAddressRestore_Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                            break;
+                        case RestoreOutcome.StillChanged:
+                            MainStatusBar.Text = $"{selected.Name} is still using {liveAddress!.ToString(MacAddress.MacDelimiter.Dash)}.";
+                            _ = MessageBox.Show(string.Format(Resources.MacAddressRestoreNotApplied, selected.Name, liveAddress.ToString(MacAddress.MacDelimiter.Dash)),
+                                Resources.MacAddressRestore_Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            break;
+                        default:
+                            MainStatusBar.Text = $"Removed the MAC address override for {selected.Name}.";
+                            _ = MessageBox.Show(string.Format(Resources.MacAddressRestoreUnconfirmed, selected.Name),
+                                Resources.MacAddressRestore_Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                            break;
                     }
 
                     _ = RefreshConnectionsBackground();

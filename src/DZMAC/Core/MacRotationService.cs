@@ -33,6 +33,7 @@ namespace Dzmac.Core
         private const int DisablePollTimeoutMs = 10000;
         private const int EnablePollTimeoutMs = 10000;
         private const int AttemptWatchdogTimeoutMs = 20000;
+        private const int LiveAddressTimeoutMs = 5000;
         private static readonly string[] LaaPrefixes = { "02", "06", "0A", "0E" };
 
         public static (bool Success, string Message) TryRotateMac(NetworkAdapter? adapter, MacAddress? target, bool persistOriginalRecord, IProgress<string>? progress, bool allowCompatiblePrefixRetry = true)
@@ -170,7 +171,7 @@ namespace Dzmac.Core
             }
 
             progress.Report("Verifying MAC change...");
-            var liveMac = adapter.GetLiveLinkAddress();
+            var liveMac = LinkAddressVerification.WaitForReportedAddress(adapter.GetLiveLinkAddress, LiveAddressTimeoutMs);
             if (liveMac is not null && liveMac.Equals(target))
             {
                 if (!persistOriginalRecord)
