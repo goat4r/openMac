@@ -43,9 +43,14 @@
     <SetProperty Id="ProgramsForCost" Action="CostSavedPrograms" Value="[OPENMAC_SAVED_PROGRAMS]" After="CostRequestedPrograms" Sequence="execute" Condition="OPENMAC_SAVED_PROGRAMS AND (Installed OR NOT OPENMAC_PROGRAMS)" />
     <SetProperty Id="ProgramsForCostWithSlash" Value="[ProgramsForCost]\" After="CostSavedPrograms" Sequence="execute" Condition="ProgramsForCost" />
     <SetProperty Id="OpenMacPersonalLinkArguments" Before="InstallInitialize" Sequence="execute" Condition="OpenMacPersonalShortcuts"
-                 Value='personal-links "[INSTALLFOLDER]OpenMAC.exe" "[ProductCode]" "[DesktopLinkOn][StartLinkOn][ProgramsLinkOn]" "[OpenMacDesktopDestination]OpenMAC.lnk" "[OpenMacStartDestination]OpenMAC.lnk" "[OpenMacProgramsDestination]OpenMAC"' />
+                 Value='personal-links "[INSTALLFOLDER]OpenMAC.exe" "[ProductCode]" "[DesktopLinkOn][StartLinkOn][ProgramsLinkOn]" "[OpenMacDesktopDestination]OpenMAC.lnk" "[OpenMacStartDestination]OpenMAC.lnk" "[OpenMacProgramsDestination]OpenMAC" "[WIX_UPGRADE_DETECTED]"' />
     <CustomAction Id="SyncOpenMacPersonalShortcuts" BinaryRef="OpenMacAssociationCleanup" ExeCommand="[OpenMacPersonalLinkArguments]" Execute="commit" Impersonate="yes" Return="check" />
     <CustomAction Id="SyncOpenMacPersonalWithoutRollback" BinaryRef="OpenMacAssociationCleanup" ExeCommand="[OpenMacPersonalLinkArguments]" Execute="deferred" Impersonate="yes" Return="check" />
+    <!-- Read the previous personal shortcut receipt before its own MSI retires it. -->
+    <CustomAction Id="CaptureLegacyUninstallShortcut" BinaryRef="OpenMacAssociationCleanup"
+                  ExeCommand='capture-legacy-shortcut "[ProductCode]" "[UserSID]" "[WIX_UPGRADE_DETECTED]"' Return="ignore" />
+    <CustomAction Id="DiscardLegacyUninstallShortcut" BinaryRef="OpenMacAssociationCleanup"
+                  ExeCommand='discard-legacy-shortcut "[ProductCode]" "[UserSID]"' Execute="rollback" Impersonate="yes" Return="ignore" />
     <!-- UserSID is supplied by Windows Installer. A protected product receipt outlives the uninstall script. -->
     <CustomAction Id="RememberOpenMacShortcutOwner" BinaryRef="OpenMacAssociationCleanup" ExeCommand='remember-shortcut-owner "[ProductCode]" "[UserSID]"'
                   Execute="commit" Impersonate="no" Return="ignore" />
@@ -58,6 +63,10 @@
     <InstallExecuteSequence>
       <CreateShortcuts Condition="NOT OpenMacPersonalShortcuts" />
       <RemoveShortcuts Condition="NOT OpenMacPersonalShortcuts" />
+      <Custom Action="CaptureLegacyUninstallShortcut" Before="InstallInitialize"
+              Condition='OpenMacPersonalShortcuts AND ProgramsLinkOn AND NOT Installed AND WIX_UPGRADE_DETECTED ~= "{658899A4-F50E-4529-A6EF-44C2F1E33B41}"' />
+      <Custom Action="DiscardLegacyUninstallShortcut" Before="InstallFiles"
+              Condition='OpenMacPersonalShortcuts AND ProgramsLinkOn AND NOT Installed AND WIX_UPGRADE_DETECTED ~= "{658899A4-F50E-4529-A6EF-44C2F1E33B41}" AND NOT (RollbackDisabled OR DISABLEROLLBACK)' />
       <Custom Action="SyncOpenMacPersonalShortcuts" Before="InstallFinalize" Condition="OpenMacPersonalShortcuts AND NOT (RollbackDisabled OR DISABLEROLLBACK)" />
       <Custom Action="SyncOpenMacPersonalWithoutRollback" Before="InstallFinalize" Condition="OpenMacPersonalShortcuts AND (RollbackDisabled OR DISABLEROLLBACK)" />
       <Custom Action="RememberOpenMacShortcutOwner" After="SyncOpenMacPersonalShortcuts"

@@ -45,11 +45,27 @@ namespace OpenMac.Setup
                 {
                     // Services have no installing user's shell folders. A full removal can
                     // continue without personal link changes, just as for another user.
-                    return args.FirstOrDefault() == "personal-links" && (args.Length != 7 || args[3].Length != 0)
+                    return args.FirstOrDefault() == "personal-links" && (args.Length is not (7 or 8) || args[3].Length != 0)
                         ? 1 : 0;
                 }
 
-                if (args.Length == 7 && args[0] == "personal-links")
+                if (args.Length == 4 && args[0] == "capture-legacy-shortcut")
+                {
+                    if (!Guid.TryParseExact(args[1], "B", out var product) || product == Guid.Empty
+                        || !identity.User.Equals(new SecurityIdentifier(args[2]))) return 1;
+
+                    PersonalShortcuts.CaptureLegacyMigration(product, identity.User, args[3]);
+                    return 0;
+                }
+                if (args.Length == 3 && args[0] == "discard-legacy-shortcut")
+                {
+                    if (!Guid.TryParseExact(args[1], "B", out var product) || product == Guid.Empty
+                        || !identity.User.Equals(new SecurityIdentifier(args[2]))) return 1;
+
+                    PersonalShortcuts.DiscardLegacyMigration(product);
+                    return 0;
+                }
+                if (args.Length is 7 or 8 && args[0] == "personal-links")
                     return PersonalShortcuts.Run(args) ? 0 : 1;
                 if (args.Length != 1) return 0;
                 if (ClearOwnedAssociation(Registry.CurrentUser, args[0]))

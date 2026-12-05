@@ -16,6 +16,9 @@ namespace OpenMac.Setup
     internal static class PersonalShortcuts
     {
         private const string Receipts = @"Software\OpenMAC\Setup\PersonalShortcuts";
+        private const string LegacyMigrations = @"Software\OpenMAC\Setup\LegacyUninstallMigrations";
+        private const string UninstallLinkName = "Uninstall OpenMAC.lnk";
+        private const string LegacyProduct = "{658899A4-F50E-4529-A6EF-44C2F1E33B41}";
 
         internal static bool Run(string[] args)
         {
@@ -38,11 +41,66 @@ namespace OpenMac.Setup
                 return args[3].Length == 0;
 
             var installer = Path.Combine(commonFiles, "OpenMAC", "OpenMAC.Remove.exe");
-            Synchronize(Registry.CurrentUser, product, args[1], installer, desktop, start, group, args[3]);
+            string[]? migration = null;
+            if (args.Length == 8 && IsLegacyProduct(args[7]))
+            {
+                using (var ticket = Registry.CurrentUser.OpenSubKey(LegacyMigrations + "\\" + product.ToString("B")))
+                    migration = ticket?.GetValue("Shortcut") as string[];
+                DiscardLegacyMigration(product);
+                if (migration?.Length is not (2 or 4) || !MatchesPath(GetLegacyPath(), Path.Combine(group, UninstallLinkName)))
+                    migration = null;
+            }
+            Synchronize(Registry.CurrentUser, product, args[1], installer, desktop, start, group, args[3], migration);
             return true;
         }
 
-        private static bool MatchesPath(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+        private static bool MatchesPath(string? a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+        internal static bool IsLegacyProduct(string product) => MatchesPath(product, LegacyProduct);
+
+        internal static void CaptureLegacyMigration(Guid product, SecurityIdentifier caller, string relatedProducts)
+        {
+            using var identity = WindowsIdentity.GetCurrent();
+            if (identity.IsSystem || !caller.Equals(identity.User) || !IsLegacyProduct(relatedProducts)) return;
+            DiscardLegacyMigration(product);
+            const int installed = 5; // INSTALLSTATE_DEFAULT
+            if (MsiQueryProductState(LegacyProduct) != installed) return;
+
+            var path = GetLegacyPath();
+            if (path == null) return;
+            using var original = Registry.CurrentUser.OpenSubKey(Receipts + "\\" + new Guid(LegacyProduct).ToString("B"));
+            if (original == null) return;
+            var proof = original.GetValue("P-" + UninstallLinkName) as string;
+            if (proof?.Length != 44) return;
+            using var shortcut = LegacyUninstallShortcut.Open(path, proof);
+            if (shortcut == null) return;
+
+            // The cached legacy MSI removes its per-user digest while uninstalling.
+            // Capture its group only when the old receipt and every child still match.
+            // Commit verifies the same ordinary directory before taking ownership.
+            var group = shortcut.CaptureGroup(original, caller);
+            using var ticket = Registry.CurrentUser.CreateSubKey(LegacyMigrations + "\\" + product.ToString("B"));
+            var migration = group == null ? new[] { proof, shortcut.Identity } : new[] { proof, shortcut.Identity, group[0], group[1] };
+            ticket.SetValue("Shortcut", migration, RegistryValueKind.MultiString);
+        }
+
+        internal static void DiscardLegacyMigration(Guid product)
+        {
+            using var migrations = Registry.CurrentUser.OpenSubKey(LegacyMigrations, writable: true);
+            migrations?.DeleteSubKey(product.ToString("B"), false);
+        }
+
+        private static string? GetLegacyPath()
+        {
+            var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile, Environment.SpecialFolderOption.DoNotVerify);
+            if (string.IsNullOrEmpty(profile)) return null;
+            var programs = Path.Combine(profile, @"AppData\Roaming\Microsoft\Windows\Start Menu\Programs");
+            return MatchesPath(GetPersonalFolderPaths()[2], programs)
+                ? Path.Combine(programs, "OpenMAC", UninstallLinkName) : null;
+        }
+
+        [DllImport("msi.dll", CharSet = CharSet.Unicode)]
+        private static extern int MsiQueryProductState(string product);
 
         internal static string[] GetPersonalFolderPaths()
         {
@@ -51,7 +109,7 @@ namespace OpenMac.Setup
         }
 
         internal static void Synchronize(RegistryKey user, Guid product, string app, string installer,
-                                         string desktop, string start, string group, string selected)
+                                         string desktop, string start, string group, string selected, string[]? migration = null)
         {
             var key = Receipts + "\\" + product.ToString("B");
             var appDirectory = app.Length == 0 ? string.Empty : Path.GetDirectoryName(app)!;
@@ -74,8 +132,14 @@ namespace OpenMac.Setup
                 Sync('P', Path.Combine(group, "Help.lnk"), "Help", Path.Combine(appDirectory, "help.html"));
                 Sync('P', Path.Combine(group, "Read Me.lnk"), "Read Me File", Path.Combine(appDirectory, "Read Me.txt"));
                 Sync('P', Path.Combine(group, "License.lnk"), "GNU General Public License", Path.Combine(appDirectory, "LICENSE.txt"));
-                Sync('P', Path.Combine(group, "Uninstall OpenMAC.lnk"), "Completely Remove OpenMAC From Your Computer", installer,
+                Sync('P', Path.Combine(group, UninstallLinkName), "Completely Remove OpenMAC From Your Computer", installer,
                      product.ToString("B").ToUpperInvariant(), uninstallLink: true);
+                if (!createdGroup && selected.Contains("P") && owner != null && migration?.Length == 4 &&
+                    receipt.GetValue("P-" + UninstallLinkName) is string newProof)
+                {
+                    using var shortcut = LegacyUninstallShortcut.Open(Path.Combine(group, UninstallLinkName), newProof);
+                    shortcut?.AdoptGroup(receipt, owner, migration[2], migration[3]);
+                }
                 if (!selected.Contains("P") && Equals(receipt.GetValue("OwnsGroup"), group))
                 {
                     RemoveEmptyGroup(group);
@@ -104,7 +168,11 @@ namespace OpenMac.Setup
                     receipt.DeleteValue(name, false);
                     return;
                 }
-                if (File.Exists(path) || Directory.Exists(path)) return;
+                bool exists = File.Exists(path) || Directory.Exists(path);
+                using var legacy = exists && uninstallLink && migration != null
+                    ? LegacyUninstallShortcut.Open(path, migration[0], migration[1])
+                    : null;
+                if (exists && legacy == null) return;
                 var directory = Path.GetDirectoryName(path)!;
                 Directory.CreateDirectory(directory);
                 var temp = Path.Combine(directory, "." + Guid.NewGuid().ToString("N") + ".lnk");
@@ -112,15 +180,27 @@ namespace OpenMac.Setup
                 {
                     WriteLink(temp, target, arguments, description, arguments.Length == 0 ? appDirectory : "", uninstallLink);
                     var proof = Digest(temp);
-                    var ownedStage = StageOwnedLink(temp, owner, proof);
+                    bool redirectedDesktop = feature == 'D' && !MatchesPath(directory,
+                        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Desktop"));
+                    var ownedStage = StageOwnedLink(temp, owner, proof, redirectedDesktop);
                     try
                     {
+                        if (legacy != null && !legacy.MoveAside()) return;
                         // File.Move on this volume refuses replacement, including a link added concurrently.
                         File.Move(ownedStage ?? temp, path);
+                        try
+                        {
+                            receipt.SetValue(name, proof);
+                            legacy?.Complete();
+                        }
+                        catch
+                        {
+                            RemoveOwned(path, proof);
+                            receipt.DeleteValue(name, false);
+                            throw;
+                        }
                     }
                     finally { if (ownedStage != null) RemoveOwned(ownedStage, proof); }
-                    try { receipt.SetValue(name, proof); }
-                    catch { RemoveOwned(path, proof); throw; }
                     installed.Add((path, name));
                 }
                 finally { if (File.Exists(temp)) File.Delete(temp); }
@@ -139,11 +219,12 @@ namespace OpenMac.Setup
             return Convert.ToBase64String(sha.ComputeHash(file));
         }
 
-        private static string? StageOwnedLink(string source, SecurityIdentifier? owner, string proof)
+        private static string? StageOwnedLink(string source, SecurityIdentifier? owner, string proof, bool grantOwnerDelete)
         {
             if (owner == null) return null;
             var path = Path.Combine(Path.GetDirectoryName(source)!, "." + Guid.NewGuid().ToString("N") + ".tmp");
             const uint readWrite = 0xC0000000;
+            const uint writeDac = 0x00040000;
             const uint shareRead = 1;
             const uint createNew = 1;
             const uint ordinaryFile = 128;
@@ -153,7 +234,8 @@ namespace OpenMac.Setup
             {
                 // COM controls how it saves the original link. Assign the owner only as this new
                 // file is created, and move it to the final name after verifying the copied bytes.
-                handle = CreateFileWithOwner(path, readWrite, shareRead, ref security, createNew, ordinaryFile, IntPtr.Zero);
+                uint access = grantOwnerDelete ? readWrite | writeDac : readWrite;
+                handle = CreateFileWithOwner(path, access, shareRead, ref security, createNew, ordinaryFile, IntPtr.Zero);
                 if (handle.IsInvalid)
                 {
                     int error = Marshal.GetLastWin32Error();
@@ -169,6 +251,7 @@ namespace OpenMac.Setup
                 using (var stage = new FileStream(handle, FileAccess.ReadWrite))
                 using (var original = File.OpenRead(source))
                 {
+                    if (grantOwnerDelete) GrantOwnerDelete(stage, owner);
                     original.CopyTo(stage);
                     stage.Position = 0;
                     if (!string.Equals(proof, Digest(stage), StringComparison.Ordinal))
@@ -203,6 +286,21 @@ namespace OpenMac.Setup
             int fallbackError = Marshal.GetLastWin32Error();
             if (fallbackError == 183 && Directory.Exists(path)) return false;
             throw new Win32Exception(fallbackError);
+        }
+
+        private static void GrantOwnerDelete(FileStream stage, SecurityIdentifier owner)
+        {
+            try
+            {
+                // Supplement the inherited ACL only on this newly created file handle.
+                var security = stage.GetAccessControl();
+                security.AddAccessRule(new FileSystemAccessRule(owner, FileSystemRights.Delete, AccessControlType.Allow));
+                stage.SetAccessControl(security);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is NotSupportedException)
+            {
+                // A redirected filesystem can support normal links without supporting ACLs.
+            }
         }
 
         private static CreationSecurity OwnerAttributes(SecurityIdentifier owner)
