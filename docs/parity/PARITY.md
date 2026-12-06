@@ -353,3 +353,35 @@ Unlike a real ignoring driver, the simulation also removes the registry value, s
 | `OpenMAC.Installer.msi` | `221C8EB67B53B8B7CB1ED60C268739C73773F56135F768B2DD20B21D3D7EC309` |
 
 The setup upgraded the guest's 1.2.4 install in place. It exited 0, the installed app matched the build, `Default.tpf` was preserved, and Apps & Features listed only 1.2.5.0. The installed app exited 1 with the `-r02` hint for `-r -re` under the ignore policy, and exited 0 with `02-22-E5-14-49-44` live for `-r02 -re` under the LAA-only policy. [Upgrade receipt](<C:/Users/rkfam/Documents/Codex/2026-11-29/can-2/work/claude-cli-live-3/upgrade-1.2.5.json>) · [Ignore](<C:/Users/rkfam/Documents/Codex/2026-11-29/can-2/work/claude-cli-live-3/cli-125-ignore-r-re.json>) · [LAA `-r02`](<C:/Users/rkfam/Documents/Codex/2026-11-29/can-2/work/claude-cli-live-3/cli-125-laa-r02-re.json>)
+
+## 18. Editions and side-by-side matrix (December 5)
+
+OpenMAC 1.2.5 now ships in two editions:
+- **Public** (`goat4r/openMac`, branch `master`): includes the section 16 and 17 reporting improvements.
+- **Parity** (`goat4r/openmac-private`, branch `private-parity`): leaves them out. Its source is exactly the 1.2.3 source with the version set to 1.2.5.0.
+
+The parity edition still keeps the earlier accepted differences in finding 13, where OpenMAC succeeds where TMAC fails. That includes `MacRotationService`'s check after a GUI change and after `-nm`/`-nr`, inherited from DZMAC.
+
+| Edition | Setup SHA-256 | App SHA-256 | Tests |
+|---|---|---|---|
+| Public | `1EF5FDDC2970F6C10E67B9530617C7B9698C5AF40C0208A1ECA38F7EBF97C393` | `56B102AD17DF9C0B98E76DE716940EC116115DEDE648D12406A1963043569F09` | 294/294 |
+| Parity | `37EE2A29AE3BC4D587948F4823934B1D279E0824DD00529F1D666CE8DF304856` | `350F8CF3A85F7F0638B5CF5AB1F9A6AF27DAB6EB876ADBF049395BA9BD7A720C` | 280/280 |
+
+**Test procedure.** Each setup installed over the guest's existing 1.2.5 install. Both exited 0, preserved `Default.tpf`, and left one visible 1.2.5.0 entry in Apps & Features. The e1000 test connection was renamed `Wi-Fi`. Each edition then ran 8 GUI cases and 11 CLI cases, and TMAC 6.0.7 ran the same 11 CLI cases. [Parity results](<C:/Users/rkfam/Documents/Codex/2026-11-29/can-2/work/claude-cli-live-3/matrix-parity.txt>) · [TMAC results](<C:/Users/rkfam/Documents/Codex/2026-11-29/can-2/work/claude-cli-live-3/matrix-tmac.txt>) · [Public results](<C:/Users/rkfam/Documents/Codex/2026-11-29/can-2/work/claude-cli-live-3/matrix-public.txt>) · [Runner](<C:/Users/rkfam/Documents/Codex/2026-11-29/can-2/work/claude-cli-live-3/matrix.ps1>)
+
+| Case | TMAC 6.0.7 | Parity edition | Public edition |
+|---|---|---|---|
+| CLI `-r -re`, `-m … -re`, `-r02 -re`, `-nr`, `-ro` (no simulated driver) | Success; address applied | Exit 0; address applied | Exit 0; address applied |
+| CLI `-r -re`, ignore | Success; hardware live | Exit 0; hardware live | Exit 1, names hardware address, `-r02` hint |
+| CLI `-nr`, ignore | Success; hardware live | Exit 1, ERR_HW_LOCKED | Exit 1, ERR_HW_LOCKED with the Wi-Fi hint |
+| CLI `-r -re`, laa | Success; hardware live | Exit 0; hardware live | Exit 1 with the hint |
+| CLI `-r02 -re` and `-nr02`, laa | Success; 02 address live | Exit 0; 02 address live | Exit 0; 02 address live |
+| CLI `-nr`, laa | Excluded: TMAC restarts within milliseconds of writing, so the fake driver lost the race and the address was applied | Exit 1, ERR_HW_LOCKED | Exit 1 with the hint |
+| GUI normal restore; restore under laa | not automated | Success after the hardware address was live | Success after the hardware address was live |
+| GUI restore, driver keeps the override, automatic restart | not automated | "Successfully restored", then `02-AA-BB-CC-DD-01` came back | Warns that Wi-Fi is still using `02-AA-BB-CC-DD-01` |
+| GUI Change Now! (no simulated driver) | not automated | Success, address live | Success, address live |
+| GUI Change Now!, ignore or laa, "Use '02'" off | not automated | ERR_HW_LOCKED | ERR_HW_LOCKED with the Wi-Fi hint |
+| GUI Change Now!, ignore, "Use '02'" on | not automated | ERR_HW_LOCKED | ERR_HW_LOCKED |
+| GUI Change Now!, laa, "Use '02'" on | not automated | Success, 02 address live | Success, 02 address live |
+
+The parity edition matched TMAC in every CLI case except `-nr` under a refusing driver. TMAC reports success there; the parity edition reports ERR_HW_LOCKED through the inherited `MacRotationService` check (finding 13 acceptance rule). TMAC's GUI was not automated in this run, so the GUI rows compare the two OpenMAC editions only.
