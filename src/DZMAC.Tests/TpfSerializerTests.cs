@@ -598,28 +598,30 @@ public class TpfSerializerTests
     }
 
     [TestMethod]
-    public void CreateDefaultFile_ContainsThreeExpectedPresets()
+    public void CreateDefaultFile_ContainsFourExpectedPresets()
     {
         var file = TpfDefaults.CreateDefaultFile();
 
-        Assert.AreEqual(3, file.Presets.Count);
+        Assert.AreEqual(4, file.Presets.Count);
         Assert.AreEqual("Random MAC Address", file.Presets[0].Name);
         Assert.AreEqual(TpfMacMode.Random, file.Presets[0].MacMode);
         Assert.AreEqual("Original MAC Address", file.Presets[1].Name);
         Assert.AreEqual(TpfMacMode.Original, file.Presets[1].MacMode);
         Assert.AreEqual("Sample Network", file.Presets[2].Name);
-        Assert.AreEqual(TpfMacMode.Random, file.Presets[2].MacMode);
+        Assert.AreEqual(TpfMacMode.Excluded, file.Presets[2].MacMode);
+        Assert.AreEqual("Automatic IPv4", file.Presets[3].Name);
+        Assert.IsTrue(NetworkPresetSettings.FromPreset(file.Presets[3]).Ipv4!.UseDhcp);
         Assert.AreEqual((byte)0, file.SelectedPresetIndex);
     }
 
     [TestMethod]
-    public void CreateDefaultFile_SerializesToTmac607FactoryPresetBytes()
+    public void CreateDefaultFile_MatchesOpenMacInstallerSeed()
     {
         var payload = TpfSerializer.Save(TpfDefaults.CreateDefaultFile());
 
-        Assert.AreEqual(327, payload.Length);
+        Assert.AreEqual(391, payload.Length);
         using var sha256 = System.Security.Cryptography.SHA256.Create();
-        Assert.AreEqual("29106FA8E3C3D9370CED3D1C18F6D99A139710D6F77C8E61D468934DBD7EFEEB",
+        Assert.AreEqual("E6DE4F3EF59D86E446C13435CA7D95E628983A1B4936F82772EA0D3D3EF8D66F",
             BitConverter.ToString(sha256.ComputeHash(payload)).Replace("-", string.Empty));
     }
 

@@ -21,7 +21,7 @@ namespace Dzmac.Core.Presets
                 new TpfPreset
                 {
                     Name = "Sample Network",
-                    MacMode = TpfMacMode.Random,
+                    MacMode = TpfMacMode.Excluded,
                     Ipv4 = new TpfIpv4Settings
                     {
                         Enabled = true,
@@ -34,6 +34,12 @@ namespace Dzmac.Core.Presets
                         DnsEnabled = true,
                         PrimaryDnsServer = "192.168.1.1"
                     }
+                },
+                new TpfPreset
+                {
+                    Name = "Automatic IPv4",
+                    MacMode = TpfMacMode.Excluded,
+                    Ipv4 = new TpfIpv4Settings { Enabled = true, IsStatic = false }
                 }
             };
     }

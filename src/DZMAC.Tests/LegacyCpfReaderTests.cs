@@ -36,7 +36,7 @@ public class LegacyCpfReaderTests
         var modern = TpfSerializer.Save(TpfDefaults.CreateDefaultFile());
         var parsed = ImportTpf(modern, out var isLegacy);
         Assert.IsFalse(isLegacy);
-        Assert.AreEqual(3, parsed.Presets.Count);
+        Assert.AreEqual(4, parsed.Presets.Count);
 
         var factory = FactoryV45();
         foreach (var invalid in new[] { factory.Take(factory.Length - 1).ToArray(), factory.Concat(new byte[1]).ToArray() })

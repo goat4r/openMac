@@ -27,6 +27,7 @@ namespace Dzmac.Core
         private readonly string _cachePath;
         private readonly string? _tmacDatabasePath;
         private readonly string? _bundledDatabasePath;
+        private string? _nativeSource;
         private readonly object _sync = new object();
         private readonly object _refreshSync = new object();
         private CancellationTokenSource? _refreshCancellation;
@@ -83,9 +84,7 @@ namespace Dzmac.Core
             }
             else if (!File.Exists(UsesNativeCache ? Path.ChangeExtension(_cachePath, ".csv") : _cachePath))
             {
-                source = _tmacDatabasePath is not null && File.Exists(_tmacDatabasePath) && LoadNativeRecords(_tmacDatabasePath, out _).Count > 0
-                    ? _tmacDatabasePath
-                    : _bundledDatabasePath;
+                source = _nativeSource;
             }
 
             if (source is not null && File.Exists(source))
@@ -439,11 +438,10 @@ namespace Dzmac.Core
                 return records;
             }
 
-            var installed = LoadNativeRecords(_tmacDatabasePath, out _);
-            // Like TMAC, fall back to the oui.db shipped beside the executable when no cache or installed copy exists.
-            return installed.Count == 0 && _bundledDatabasePath is not null
-                ? LoadNativeRecords(_bundledDatabasePath, out _)
-                : installed;
+            // OpenMAC ships an IEEE snapshot. Consult an older installation only as a fallback.
+            var bundled = LoadNativeRecords(_bundledDatabasePath, out _);
+            _nativeSource = bundled.Count > 0 ? _bundledDatabasePath : _tmacDatabasePath;
+            return bundled.Count > 0 ? bundled : LoadNativeRecords(_tmacDatabasePath, out _);
         }
 
         private void EnrichLegacyCache(List<Vendor> records)

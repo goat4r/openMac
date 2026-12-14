@@ -5,7 +5,7 @@
     <security>
       <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">
         <!-- Runs as the caller: read-only commands work without administrator rights; changes need an elevated prompt
-             or --elevate. -->
+             or an explicit UAC prompt. -->
         <requestedExecutionLevel level="asInvoker" uiAccess="false" />
       </requestedPrivileges>
     </security>

@@ -224,6 +224,9 @@ namespace Dzmac.Forms
                 return;
             }
 
+            if (SupportInfo.PossibleHotspot() && MessageBox.Show(this, SupportInfo.HotspotStatus() + " Continue?",
+                "Mobile Hotspot", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            var protect = _protectConnection.Checked;
             var target = new MacAddress(composed);
             var autoRestart = AutoStartCheckBox!.Checked;
             var persistent = PersistentAddressCheckBox!.Checked;
@@ -231,7 +234,7 @@ namespace Dzmac.Forms
             var options = new MacChangeOptions { Restart = autoRestart, Persistent = persistent, AllowPrefixRetry = allowPrefixRetry, Source = "gui" };
             await RunMacOperationAsync(selected, TmacMacChange.ChangingCell, () =>
             {
-                var result = MacOperations.Change(selected.Adapter, target, options);
+                var result = ConnectionRecovery.Apply(selected.Adapter, target, options, protect ? 30 : 0, ConfirmChange);
                 return result.Success
                     ? MacOperationOutcome.Succeeded(result.Note is null
                         ? TmacMacChange.ChangeSuccessText
@@ -294,6 +297,7 @@ namespace Dzmac.Forms
                 await WaitForLinkAsync(selected.ConfigId, wasUp);
                 await RefreshConnectionsBackground();
                 UseWaitCursor = false;
+                _notificationArea.Notify(outcome.Message);
                 _ = MessageBox.Show(this, outcome.Message, outcome.Success ? successTitle : failureTitle, MessageBoxButtons.OK, outcome.Icon);
             }
             catch (Exception ex)
@@ -638,6 +642,10 @@ namespace Dzmac.Forms
             var trayCommands = new ToolStripItem[]
             {
                 new ToolStripSeparator(),
+                new ToolStripMenuItem("Change &history...", null, (_, _) => ShowHistory()),
+                new ToolStripMenuItem("&Restore all...", null, async (_, _) => await RestoreAllAsync()),
+                new ToolStripMenuItem("Copy &support info", null, (_, _) => CopySupport()),
+                new ToolStripSeparator(),
                 new ToolStripMenuItem("Check For Software &Updates", null, CheckUpdateItem_Click),
                 new ToolStripSeparator(),
                 new ToolStripMenuItem("OpenMAC &Releases", null, BlogItem_Click),
@@ -814,7 +822,7 @@ namespace Dzmac.Forms
 
         private void MainForm_FormClosing(object sender, FormClosingEventArgs e)
         {
-            if (e.CloseReason == CloseReason.UserClosing && (_changingIpSettings || _applyingPreset))
+            if (e.CloseReason == CloseReason.UserClosing && (_changingIpSettings || _applyingPreset || _changingMac))
             {
                 e.Cancel = true;
                 return;
@@ -828,7 +836,12 @@ namespace Dzmac.Forms
             _performanceTimer.Dispose();
             _loadingProgressTimer?.Stop();
             _loadingProgressTimer?.Dispose();
-            _selected?.Dispose();
+            // Detach the bound rows while the native list handle is still alive.
+            _isRefreshing = true;
+            ConnectionsGrid!.SelectedIndexChanged -= ConnectionsGrid_SelectedIndexChanged;
+            ConnectionsGrid.DataSource = null;
+            ConnectionsGrid.ClearObjects();
+            _selected = null;
             DisposeConnections(NetworkConnections);
             _connectionDetailsTooltip?.Dispose();
             _vm?.Dispose();
@@ -1572,8 +1585,8 @@ namespace Dzmac.Forms
         {
             var preset = GetSelectedPreset();
             var canChange = CanEditLiveIp;
-            // TMAC keeps Apply enabled whichever connection is selected, the kernel debug adapter included (VM, December 6).
-            _presetApplyButton!.Enabled = preset is not null;
+            // Disable Apply whenever a change would be ignored or overlap another operation.
+            _presetApplyButton!.Enabled = preset is not null && canChange && !_changingMac;
             _dhcpv6Menu.Enabled = canChange;
             PresetsFrameCaption = TmacPresetMatcher.Caption(_currentPresetFilePath, _presets, _selected is null ? null
                 : new TmacPresetMatcher.ConnectionState
@@ -1655,6 +1668,9 @@ namespace Dzmac.Forms
                 return;
             }
 
+            if (preset.MacMode != TpfMacMode.Excluded && SupportInfo.PossibleHotspot() &&
+                MessageBox.Show(this, SupportInfo.HotspotStatus() + " Continue?", "Mobile Hotspot",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             var autoRestart = AutoStartCheckBox!.Checked;
             _applyingPreset = true;
             UseWaitCursor = true;
@@ -1976,7 +1992,7 @@ namespace Dzmac.Forms
             return _networkReportBuilder.BuildReport(entries, DateTime.Now, AppIdentity.VersionText);
         }
 
-        private static IReadOnlyList<NetworkReportEntry> CreateReportEntries(IEnumerable<NetworkConnection> connections)
+        internal static IReadOnlyList<NetworkReportEntry> CreateReportEntries(IEnumerable<NetworkConnection> connections)
         {
             var order = ReportNetworkSettings.ReadDeviceOrder();
             var entries = new List<NetworkReportEntry>();
@@ -2412,11 +2428,15 @@ namespace Dzmac.Forms
 
         private void RestoreSelection(string? selectedConfigId)
         {
-            if (string.IsNullOrWhiteSpace(selectedConfigId) || NetworkConnections is null || NetworkConnections.Count == 0)
+            if (NetworkConnections is null || NetworkConnections.Count == 0)
             {
-                ConnectionsGrid!.SelectedItem = ConnectionsGrid.GetItem(0);
-                _selected = ConnectionsGrid.SelectedItem?.RowObject as NetworkConnection;
+                _selected = null;
                 return;
+            }
+            if (!NetworkConnections.Any(row => row.ConfigId == selectedConfigId))
+            {
+                selectedConfigId = NetworkConnections.FirstOrDefault(row =>
+                    row.Adapter.IsPhysicalAdapter && row.Enabled && IsLinkUp(row.ConfigId))?.ConfigId;
             }
 
             foreach (OLVListItem item in ConnectionsGrid!.Items)

@@ -118,6 +118,21 @@ namespace Dzmac.Cli
             }
         }
 
+        // Reuse the existing address, mask, metric and DHCP validation without re-parsing
+        // adapter names or running the legacy command's startup side effects.
+        internal static Action<NetworkAdapter> ParseNetworkChange(string flag, string? value)
+        {
+            var args = value == null ? new[] { "-n", "adapter", flag } : new[] { "-n", "adapter", flag, value };
+            if (!TryParse(args, out var options, out var reason))
+                throw new Commands.UsageException(reason);
+            return adapter =>
+            {
+                if (RunIpv4Options(adapter, options, message => throw new InvalidOperationException(message)) != 0)
+                    throw new InvalidOperationException("Windows could not apply the IPv4 configuration.");
+                ApplyAdditionalNetworkSettings(adapter, options);
+            };
+        }
+
         private static void ApplyAdditionalNetworkSettings(NetworkAdapter adapter, CliOptions options)
         {
             var ipv6 = options.Ipv6;
@@ -251,36 +266,37 @@ namespace Dzmac.Cli
             }
         }
 
-        private static int RunIpv4Options(NetworkAdapter adapter, CliOptions options)
+        private static int RunIpv4Options(NetworkAdapter adapter, CliOptions options, Func<string, int>? fail = null)
         {
+            fail ??= ExitWithError;
             if (options.EnableDhcpV4 && !adapter.TryDhcpEnable())
             {
-                return ExitWithError(Resources.CliEnableDhcpFailed);
+                return fail(Resources.CliEnableDhcpFailed);
             }
 
             if (options.Ipv4Addresses.Count > 0 && !adapter.TrySetIPv4Addresses(options.Ipv4Addresses.Select(x => x.Address).ToArray(), options.Ipv4Addresses.Select(x => x.SubnetMask).ToArray()))
             {
-                return ExitWithError(Resources.CliSetIpv4Failed);
+                return fail(Resources.CliSetIpv4Failed);
             }
 
             if (options.Ipv4Gateways.Count > 0 && !adapter.TrySetIPv4Gateways(options.Ipv4Gateways.Select(x => x.Address).ToArray(), options.Ipv4Gateways.Select(x => x.Metric).ToArray()))
             {
-                return ExitWithError(Resources.CliSetGatewayFailed);
+                return fail(Resources.CliSetGatewayFailed);
             }
 
             if (options.Ipv4DnsServers.Count > 0 && !adapter.TrySetIPv4DnsServers(options.Ipv4DnsServers.ToArray()))
             {
-                return ExitWithError(Resources.CliSetDnsFailed);
+                return fail(Resources.CliSetDnsFailed);
             }
 
             if (options.ReleaseDhcpV4 && !adapter.TryDhcpRelease(out var releaseMessage))
             {
-                return ExitWithError($"Failed to release DHCPv4 lease. {releaseMessage}");
+                return fail($"Failed to release DHCPv4 lease. {releaseMessage}");
             }
 
             if (options.RenewDhcpV4 && !adapter.TryDhcpRenew(out var renewMessage))
             {
-                return ExitWithError($"Failed to renew DHCPv4 lease. {renewMessage}");
+                return fail($"Failed to renew DHCPv4 lease. {renewMessage}");
             }
 
             return 0;

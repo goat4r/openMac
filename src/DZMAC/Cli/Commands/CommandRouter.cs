@@ -10,8 +10,8 @@ using Dzmac.Core;
 namespace Dzmac.Cli.Commands
 {
     /// <summary>
-    ///     The verb command line (<c>omac list</c>, <c>omac random Wi-Fi</c>, ...). Every action of the main window is
-    ///     available here, with --json output and documented exit codes. TMAC-style options (-n, -m, -r ...) are still
+    ///     The verb command line (<c>omac list</c>, <c>omac random Wi-Fi</c>, ...). The verb commands are
+    ///     described in the help below, with --json output and documented exit codes. Legacy options are still
     ///     handled by <see cref="CliHandler"/>.
     /// </summary>
     internal static class CommandRouter
@@ -38,15 +38,30 @@ namespace Dzmac.Cli.Commands
             Group("Adapters and MAC addresses",
                 ("list", "list [--physical]", "List network connections with their current and factory MAC addresses.", AdapterCommands.List),
                 ("show", "show <connection>", "Show one connection: addresses, IP settings and whether MAC changes work.", AdapterCommands.Show),
-                ("set", "set <connection> <mac> [--no-restart] [--temporary] [--prefix-retry]", "Change the MAC address and check that the adapter uses it.", AdapterCommands.Set),
-                ("random", "random <connection> [--mode laa|vendor|keep-vendor|brand:<name>] [--02]", "Change to a random MAC address.", AdapterCommands.Random),
+                ("set", "set <connection> <mac> [--no-restart] [--temporary] [--prefix-retry] [--rollback <seconds>]", "Change the MAC address and check that the adapter uses it.", AdapterCommands.Set),
+                ("random", "random <connection> [--mode laa|vendor|keep-vendor|brand:<name>] [--02] [--no-restart] [--temporary] [--prefix-retry] [--rollback <seconds>]", "Change to a random MAC address.", AdapterCommands.Random),
                 ("restore", "restore <connection> [--no-restart]", "Go back to the factory MAC address.", AdapterCommands.Restore),
                 ("restore-all", "restore-all [--no-restart]", "Restore every connection whose MAC address was changed.", AdapterCommands.RestoreAll),
-                ("enable", "enable <connection>", "Enable a network adapter.", c => AdapterCommands.SetEnabled(c, true)),
-                ("disable", "disable <connection>", "Disable a network adapter.", c => AdapterCommands.SetEnabled(c, false)),
-                ("restart", "restart <connection>", "Disable and enable a network adapter.", AdapterCommands.Restart));
+                ("enable", "enable <connection> [--timeout <seconds>]", "Enable a network adapter.", c => AdapterCommands.SetEnabled(c, true)),
+                ("disable", "disable <connection> [--timeout <seconds>]", "Disable a network adapter.", c => AdapterCommands.SetEnabled(c, false)),
+                ("restart", "restart <connection> [--timeout <seconds>]", "Disable and enable a network adapter.", AdapterCommands.Restart));
+            Group("Network configuration",
+                ("ip", "ip <connection> [address/mask,...] [--ipv6]", "Read or set IP addresses. Use prefix lengths for IPv6.", ManagementCommands.Network),
+                ("dns", "dns <connection> [server,...] [--ipv6]", "Read or set ordered DNS servers.", ManagementCommands.Network),
+                ("gateway", "gateway <connection> [address/metric,...] [--ipv6]", "Read or set gateways.", ManagementCommands.Network),
+                ("dhcp", "dhcp <connection> [enable|disable|release|renew] [--ipv6]", "Read or change DHCP settings.", ManagementCommands.Network),
+                ("proxy", "proxy [show|off|set <host:port>]", "Manage this user's Windows manual proxy.", ManagementCommands.Proxy),
+                ("preset", "preset list|show <name>|apply <name> <connection>|export <path>|defaults <path>|associate --yes|rename <old> <new>|remove <name>|import <path> [--file <path>] [--output <path>]", "Inspect, export or apply a preset. Legacy CPF import is network-only.", ManagementCommands.Preset));
+            Group("Maintenance",
+                ("settings", "settings [show|set <key> <true|false>|import <file>|export <file>]", "Read or change OpenMAC preferences.", ManagementCommands.Settings),
+                ("vendor", "vendor [status|lookup <prefix>|search <name>|update] [--count N]", "Search the IEEE vendor list or refresh it.", ManagementCommands.Vendor),
+                ("update", "update [check|download|install --yes]", "Check GitHub releases and verify the setup checksum.", ManagementCommands.Update),
+                ("report", "report [--output <path>]", "Export the same network report as the main window.", ManagementCommands.Report),
+                ("support-info", "support-info [--output <path>]", "Collect limited local diagnostics for review.", ManagementCommands.Report),
+                ("privacy", "privacy [status]", "Read the IPv6 privacy configuration.", ManagementCommands.Status),
+                ("hotspot", "hotspot [status]", "Check for signs of Mobile Hotspot activity.", ManagementCommands.Status));
             Group("History",
-                ("history", "history [--count <n>] | history clear", "Show (or clear) the list of MAC address changes.", MiscCommands.History));
+                ("history", "history [connection] [--count <n>] | history clear --yes", "Show (or clear) the list of MAC address changes.", MiscCommands.History));
             Group("Other",
                 ("version", "version", "Show the OpenMAC version.", MiscCommands.Version),
                 ("help", "help [command]", "Show help for all commands or one command.", Help));
@@ -61,17 +76,31 @@ namespace Dzmac.Cli.Commands
             error ??= Console.Error;
             var parsed = new CommandArgs(args);
             var resultFile = parsed.Get("result-file");
+            if (parsed.Has("result-file") && (resultFile == null || !CliContext.IsElevated ||
+                !string.Equals(Path.GetDirectoryName(resultFile), Path.GetTempPath().TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase) ||
+                !System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(resultFile), @"^openmac-[a-f0-9]{32}\.txt$") || File.Exists(resultFile)))
+            {
+                using var invalid = new CliContext(parsed, output, error);
+                return Fail(invalid, ExitCodes.Usage, "usage", "Reserved option.");
+            }
             if (resultFile is not null)
             {
                 // The elevated copy started by --elevate writes its output to a file the caller prints.
                 using var capture = new StringWriter();
-                var code = RunParsed(parsed, capture, capture);
-                File.WriteAllText(resultFile, code.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n" + capture, new UTF8Encoding(false));
+                using var warnings = new StringWriter();
+                var code = RunParsed(parsed, capture, warnings);
+                using var file = new FileStream(resultFile, FileMode.CreateNew, FileAccess.Write);
+                using var writer = new StreamWriter(file, new UTF8Encoding(false));
+                writer.Write(capture.GetStringBuilder().Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n" + capture + warnings);
                 return code;
             }
 
-            if (parsed.Has("elevate") && !CliContext.IsElevated)
+            if (parsed.Has("elevate") && !parsed.DryRun && !CliContext.IsElevated)
             {
+                if (!Commands.TryGetValue(parsed.Verb, out var command))
+                    return RunParsed(parsed, output, error);
+                try { parsed.Validate(command.Usage); }
+                catch (UsageException) { return RunParsed(parsed, output, error); }
                 return RunElevated(args, output, error);
             }
 
@@ -82,27 +111,21 @@ namespace Dzmac.Cli.Commands
         {
             if (!Commands.TryGetValue(parsed.Verb, out var command))
             {
-                error.WriteLine($"Unknown command '{parsed.Verb}'. Run 'omac help' for the list of commands.");
-                return ExitCodes.Usage;
+                using var unknown = new CliContext(parsed, output, error);
+                return Fail(unknown, ExitCodes.Usage, "usage", $"Unknown command '{parsed.Verb}'. Run 'omac help' for the list of commands.");
             }
 
             using var context = new CliContext(parsed, output, error);
             if (parsed.Has("help") && parsed.Verb != "help")
             {
-                output.WriteLine("Usage: omac " + command.Usage);
-                output.WriteLine(command.Summary);
+                PrintHelp(context, "Usage: omac " + command.Usage + Environment.NewLine + command.Summary);
                 return ExitCodes.Success;
             }
 
             try
             {
-                var code = command.Run(context);
-                foreach (var unknown in parsed.UnknownOptions)
-                {
-                    error.WriteLine($"Warning: --{unknown} is not an option of '{parsed.Verb}' and was ignored.");
-                }
-
-                return code;
+                parsed.Validate(command.Usage);
+                return command.Run(context);
             }
             catch (UsageException ex)
             {
@@ -116,12 +139,16 @@ namespace Dzmac.Cli.Commands
             {
                 return Fail(context, ExitCodes.NeedsAdministrator, "access_denied", ex.Message);
             }
-            catch (Exception ex) when (AppError.IsNetworkFailure(ex))
+            catch (Exception ex) when (ex is TimeoutException || ex is OperationCanceledException)
+            {
+                return Fail(context, ExitCodes.Timeout, "timeout", ex.Message);
+            }
+            catch (Exception ex) when (ex is System.Net.Http.HttpRequestException || AppError.IsNetworkFailure(ex))
             {
                 return Fail(context, ExitCodes.NetworkError, "network_error", AppError.Describe(ex));
             }
-            catch (Exception ex) when (ex is DzmacException || ex is AppException || ex is InvalidDataException || ex is IOException
-                || ex is UnauthorizedAccessException || ex is InvalidOperationException || ex is System.Management.ManagementException)
+            catch (Exception ex) when (ex is System.Security.SecurityException || ex is FormatException || ex is DzmacException || ex is AppException || ex is InvalidDataException || ex is IOException
+                || ex is UnauthorizedAccessException || ex is ArgumentException || ex is Win32Exception || ex is InvalidOperationException || ex is System.Management.ManagementException)
             {
                 Diagnostics.Warning("cli_command_failed", ex.Message, ("command", parsed.Verb));
                 return Fail(context, ex is UnauthorizedAccessException ? ExitCodes.NeedsAdministrator : ExitCodes.Failed,
@@ -146,6 +173,7 @@ namespace Dzmac.Cli.Commands
         /// <summary>Re-runs the command in an elevated copy of this program (one UAC prompt) and relays its output.</summary>
         private static int RunElevated(string[] args, TextWriter output, TextWriter error)
         {
+            using var context = new CliContext(new CommandArgs(args), output, error);
             var resultFile = Path.Combine(Path.GetTempPath(), "openmac-" + Guid.NewGuid().ToString("N") + ".txt");
             var arguments = string.Join(" ", args.Where(a => !string.Equals(a, "--elevate", StringComparison.OrdinalIgnoreCase)).Select(Quote))
                 + " --result-file " + Quote(resultFile);
@@ -160,19 +188,21 @@ namespace Dzmac.Cli.Commands
                 process!.WaitForExit();
                 if (!File.Exists(resultFile))
                 {
-                    error.WriteLine("The elevated command did not report a result.");
-                    return process.ExitCode == 0 ? ExitCodes.Failed : process.ExitCode;
+                    return Fail(context, process.ExitCode == 0 ? ExitCodes.Failed : process.ExitCode, "failed",
+                        "The elevated command did not report a result.");
                 }
 
                 var text = File.ReadAllText(resultFile, Encoding.UTF8);
                 var newline = text.IndexOf('\n');
-                output.Write(newline >= 0 ? text.Substring(newline + 1) : string.Empty);
+                if (newline < 1 || !int.TryParse(text.Substring(0, newline), out var count) || count < 0 || count > text.Length - newline - 1)
+                    return Fail(context, ExitCodes.Failed, "failed", "Invalid elevated command result.");
+                output.Write(text.Substring(newline + 1, count));
+                error.Write(text.Substring(newline + 1 + count));
                 return process.ExitCode;
             }
             catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
             {
-                error.WriteLine("The administrator prompt was cancelled.");
-                return ExitCodes.NeedsAdministrator;
+                return Fail(context, ExitCodes.NeedsAdministrator, "access_denied", "The administrator prompt was cancelled.");
             }
             finally
             {
@@ -221,13 +251,19 @@ namespace Dzmac.Cli.Commands
                     throw new UsageException($"Unknown command '{verb}'.");
                 }
 
-                context.Out.WriteLine("Usage: omac " + command.Usage);
-                context.Out.WriteLine(command.Summary);
+                PrintHelp(context, "Usage: omac " + command.Usage + Environment.NewLine + command.Summary);
                 return ExitCodes.Success;
             }
 
-            context.Out.WriteLine(HelpText());
+            PrintHelp(context, HelpText());
             return ExitCodes.Success;
+        }
+
+        private static void PrintHelp(CliContext c, string text)
+        {
+            var json = CliContext.Ok();
+            json["help"] = text;
+            c.Result(json, text);
         }
 
         internal static string HelpText()

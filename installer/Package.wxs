@@ -175,21 +175,13 @@
         <Component Id="OpenMacHelp">
           <File Id="HelpFile" Source="$(var.OpenMacHelpPage)" Name="help.html" />
         </Component>
-        <!-- TMAC's help stylesheet, logo and page images, installed beside help.html as TMAC does. -->
-        <Component Id="OpenMacHelpStylesheet">
-          <File Id="HelpStylesheetFile" Source="!(bindpath.Repository)\installer\Help\index.css" KeyPath="yes" />
+        <Component Id="OpenMacConsole">
+          <File Id="OpenMacConsoleExecutable" Source="$(var.OpenMacFiles)\omac.exe" KeyPath="yes" />
+          <Environment Id="OpenMacConsolePath" Name="PATH" Action="set" Part="last" System="yes"
+                       Permanent="no" Value="[INSTALLFOLDER]" />
         </Component>
-        <Component Id="OpenMacHelpLogo">
-          <File Id="HelpLogoFile" Source="!(bindpath.Repository)\installer\Help\logo.gif" KeyPath="yes" />
-        </Component>
-        <Component Id="OpenMacHelpPageBackground">
-          <File Id="HelpPageBackgroundFile" Source="!(bindpath.Repository)\installer\Help\normal_back_blue_w800.jpg" KeyPath="yes" />
-        </Component>
-        <Component Id="OpenMacHelpFooterBackground">
-          <File Id="HelpFooterBackgroundFile" Source="!(bindpath.Repository)\installer\Help\normal_footer_back_h30.jpg" KeyPath="yes" />
-        </Component>
-        <Component Id="OpenMacHelpLogoBackground">
-          <File Id="HelpLogoBackgroundFile" Source="!(bindpath.Repository)\installer\Help\normal_logo_back.jpg" KeyPath="yes" />
+        <Component Id="OpenMacConsoleConfiguration">
+          <File Id="OpenMacConsoleConfig" Source="$(var.OpenMacFiles)\omac.exe.config" KeyPath="yes" />
         </Component>
         <Component Id="OpenMacCommandLineHelp">
           <File Id="CommandLineHelpFile" Source="$(var.OpenMacFiles)\CLIHelp.txt" />
@@ -265,11 +257,8 @@
       <ComponentRef Id="OpenMacConfiguration" />
       <ComponentRef Id="OpenMacLicense" />
       <ComponentRef Id="OpenMacHelp" />
-      <ComponentRef Id="OpenMacHelpStylesheet" />
-      <ComponentRef Id="OpenMacHelpLogo" />
-      <ComponentRef Id="OpenMacHelpPageBackground" />
-      <ComponentRef Id="OpenMacHelpFooterBackground" />
-      <ComponentRef Id="OpenMacHelpLogoBackground" />
+      <ComponentRef Id="OpenMacConsole" />
+      <ComponentRef Id="OpenMacConsoleConfiguration" />
       <ComponentRef Id="OpenMacCommandLineHelp" />
       <ComponentRef Id="OpenMacReadMe" />
       <ComponentRef Id="OpenMacVendorDatabase" />

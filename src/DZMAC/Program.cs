@@ -30,7 +30,8 @@ namespace Dzmac
 
             Diagnostics.Info("application_start", ("host", "cli"));
             EnsureConsole();
-            return CommandRouter.IsCommand(args[0]) || args[0] == "--version" ? CommandRouter.Run(args[0] == "--version" ? new[] { "version" } : args) : CliHandler.Run(args);
+            if (args[0] == "--version") args[0] = "version";
+            return CommandRouter.IsCommand(args[0]) ? CommandRouter.Run(args) : CliHandler.Run(args);
         }
 
         internal static bool TryGetGuiLaunch(string[] args, out string? path)

@@ -1,5 +1,9 @@
 # OpenMAC build / run (this machine)
 
+For version 1.3, use the [current build commands](README.md#build-and-test) and [preview checks](docs/verification-1.3.md). The following notes describe the earlier 1.2.5 environment.
+
+## Historical 1.2.5 notes
+
 The OpenMAC Release application and setup can be rebuilt with the local .NET SDK.
 
 ## Toolchain

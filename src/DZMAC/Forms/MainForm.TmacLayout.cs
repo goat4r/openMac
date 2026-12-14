@@ -500,6 +500,7 @@ namespace Dzmac.Forms
                     Item("System Tray &Animation", _animateTrayIconItem), Item("Startup &File Association Check", _checkFileAssociationItem),
                     Item("Show Speed In &KBytes/sec", ShowSpeedInKBytesPerSecItem), Sep(),
                     Item("Show All A&dapters", ShowAllAdaptersItem), Item("Import &TMAC Settings...", _importTmacSettingsItem)),
+                ManagementMenu(),
                 Sub("&Help", HelpMenu,
                     Item("Help &Topics", HelpTopicsItem, Shortcut.F1), Item("&Command Line Parameters Help", CliParamsHelpItem), Sep(),
                     Item("Check For &Software Updates", CheckUpdateItem), Item("Update &Vendors List (OUI) From IEEE.org", UpdateOuiItem), Sep(),

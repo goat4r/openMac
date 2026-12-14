@@ -1,5 +1,7 @@
 # OpenMAC 1.3.0 plan (public edition)
 
+**December 14 checkpoint.** The local preview builds. The sections below describe the original plan. See [verification and remaining gaps](verification-1.3.md) for the current status. The public release is pending owner approval.
+
 Branch `release-1.3` (worktree `lab/openmac-1.3`), cut from public `main` at `acedbec`.
 Ships as one release, 1.3.0, after VM testing. Nothing is pushed or released without the owner's go-ahead.
 
@@ -78,4 +80,5 @@ installer build, then ask the owner before pushing to `main` and publishing v1.3
 
 - 2026-12-14: branch and plan created.
 - 2026-12-14: Phase B done (look port, original splash/About art and icons; help page and default files still to replace in Phase E). Phase A done: CI on main, 30 s adapter state timeout with SetupAPI fallback, original MAC from the permanent address (driver IOCTL, MSFT_NetAdapter), MacOperations service with change history and interrupted-change notice, verified updater (SHA256SUMS.txt), portable zip and checksums in Build-Setup, logged catches, SecureRandom. 307 tests pass.
-- 2026-12-14 (WIP, build currently FAILS): Phase D started. Added Cli/Commands (CommandArgs, CliContext, AdapterSelector, CommandRouter, AdapterCommands: list/show/set/random/restore/restore-all/enable/disable/restart, MiscCommands: history/version), Core/MacGenerator (laa/vendor/keep-vendor/brand modes), Core/AdapterCapabilities (feature 3 probe), src/OpenMAC.Cli (omac.exe console project, not yet wired into DZMAC.csproj). Version set to 1.3.0.0. BLOCKER: ObjectListView2022 now fails with MSB3823/MSB3822 (non-string resources) after the omac project build/restore; try deleting src/ObjectListView/src/ObjectListView2022/obj and rebuilding, then re-add the omac ProjectReference + CopyConsoleCommandLine target. Remaining: network/preset/vendor/report/settings/update/support commands, features 1,2,4,5,6(GUI),8,10,11,12, GUI menus for new features, help page + Default.tpf/oui.db replacement, README/CLIHelp docs, installer (omac.exe + PATH), VM test matrix.
+- 2026-12-14, b3c6fcb. Started the verb CLI. This checkpoint had an ObjectListView resource failure and a malformed XML comment in the console manifest.
+- 2026-12-14, local preview. Restored the resource props and console project, connected the installer and PATH, replaced the help assets, generated the default presets and IEEE database, and updated the packaging and draft workflow. Added CLI network administration, settings, presets, reports, diagnostics and update commands. Added Tools, connection recovery, restore-all, tray and history controls. Rebuilt and passed 317 tests. The Windows 10 VM passed 50 CLI cases and shut down cleanly. See [verification](verification-1.3.md) for scope and limits.

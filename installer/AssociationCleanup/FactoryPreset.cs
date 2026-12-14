@@ -12,7 +12,7 @@ namespace OpenMac.Setup
     internal static class FactoryPreset
     {
         private const string Receipts = @"Software\OpenMAC\Setup\FactoryPresetReceipts";
-        private const string FactoryHash = "29106FA8E3C3D9370CED3D1C18F6D99A139710D6F77C8E61D468934DBD7EFEEB";
+        private const string FactoryHash = "E6DE4F3EF59D86E446C13435CA7D95E628983A1B4936F82772EA0D3D3EF8D66F";
         private const uint Read = 0x80000000, Write = 0x40000000, Delete = 0x10000;
 
         internal static bool Process(RegistryKey machine, string path, bool create)
@@ -36,7 +36,7 @@ namespace OpenMac.Setup
                 // The same exclusive handle supplies the identity, bytes and deletion. A replacement cannot redirect it.
                 using var file = directory.OpenPreset(Read | Delete, create: false);
                 return !file.IsInvalid && TryIdentify(file, out var info) && info.Receipt == proof
-                    && info.Size == 327 && MatchesFactory(file) && RemoveByHandle(file);
+                    && info.Size == 391 && MatchesFactory(file) && RemoveByHandle(file);
             }
             finally
             {
@@ -52,7 +52,7 @@ namespace OpenMac.Setup
             using var source = new MemoryStream();
             resource.CopyTo(source);
             var bytes = source.ToArray();
-            if (bytes.Length != 327 || Hash(bytes) != FactoryHash) return false;
+            if (bytes.Length != 391 || Hash(bytes) != FactoryHash) return false;
 
             FileInfoNative created;
             bool identified;
@@ -77,7 +77,7 @@ namespace OpenMac.Setup
             // Closing the writing handle commits the file's last-write timestamp before we capture its receipt.
             using var verify = directory.OpenPreset(Read, create: false);
             if (verify.IsInvalid || !TryIdentify(verify, out var installed) || !created.SameFile(installed)
-                || installed.Size != 327 || !MatchesFactory(verify)) return false;
+                || installed.Size != 391 || !MatchesFactory(verify)) return false;
             using var receipts = machine.CreateSubKey(Receipts);
             receipts.SetValue(receiptName, installed.Receipt, RegistryValueKind.String);
             return true;

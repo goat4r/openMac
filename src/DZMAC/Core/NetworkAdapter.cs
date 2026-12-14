@@ -588,6 +588,8 @@ namespace Dzmac.Core
 
         /// <summary>How long Windows may take to enable or disable an adapter before OpenMAC stops waiting.</summary>
         internal static int AdapterStateTimeoutMs { get; set; } = 30000;
+        internal int? StateTimeoutOverrideMs { get; set; }
+        internal bool StateTimedOut { get; private set; }
 
         /// <summary>
         ///     Enables or disables the adapter, giving up after <see cref="AdapterStateTimeoutMs"/>. Some drivers never
@@ -597,11 +599,13 @@ namespace Dzmac.Core
         private bool TrySetAdapterEnabled(bool enable)
         {
             var action = enable ? "enable" : "disable";
+            StateTimedOut = false;
+            var timeout = StateTimeoutOverrideMs ?? AdapterStateTimeoutMs;
             var request = Task.Factory.StartNew(() => TrySetAdapterEnabledCore(enable), CancellationToken.None,
                 TaskCreationOptions.LongRunning, TaskScheduler.Default);
             try
             {
-                if (request.Wait(AdapterStateTimeoutMs))
+                if (request.Wait(timeout))
                 {
                     return request.Result;
                 }
@@ -612,7 +616,8 @@ namespace Dzmac.Core
                 return false;
             }
 
-            Diagnostics.Warning($"adapter_{action}_timeout", $"Windows did not finish the {action} request within {AdapterStateTimeoutMs / 1000} s.", ("adapter", Name));
+            StateTimedOut = true;
+            Diagnostics.Warning($"adapter_{action}_timeout", $"Windows did not finish the {action} request within {timeout / 1000} s.", ("adapter", Name));
             return false;
         }
 
@@ -903,8 +908,14 @@ namespace Dzmac.Core
                 Diagnostics.Debug("adapter_read_failed", ("adapter", Name), ("detail", $"Failed to read active MAC from registry. {ex.GetType().Name}: {ex.Message}"));
                 return null;
             }
-            var macString = address.ToString().Replace("-", string.Empty).ToUpperInvariant();
-            return new MacAddress(macString);
+            return ParseStoredAddress(address);
+        }
+
+        internal static MacAddress? ParseStoredAddress(object? value)
+        {
+            if (value is not string text || text.Length > 32) return null;
+            var hex = text.Trim().Replace("-", "").Replace(":", "").ToUpperInvariant();
+            return hex.Length == 12 && MacAddress.IsValidMac(hex) ? new MacAddress(hex) : null;
         }
 
         internal Vendor? LookupVendor(MacAddress address, bool allowWildcard = false)
@@ -969,11 +980,7 @@ namespace Dzmac.Core
                 if (!string.IsNullOrWhiteSpace(registryKey)
                     && _registryClient.ReadValue(registryKey!, TmacOriginalMacValueName) is { } address)
                 {
-                    var macString = address.ToString().Replace("-", string.Empty).Replace(":", string.Empty).ToUpperInvariant();
-                    if (MacAddress.IsValidMac(macString))
-                    {
-                        return new MacAddress(macString);
-                    }
+                    if (ParseStoredAddress(address) is { } saved) return saved;
                 }
             }
             catch (Exception ex) when (ex is System.Security.SecurityException || ex is UnauthorizedAccessException || ex is System.IO.IOException)

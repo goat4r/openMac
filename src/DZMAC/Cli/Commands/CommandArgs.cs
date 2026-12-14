@@ -53,7 +53,7 @@ namespace Dzmac.Cli.Commands
         };
 
         private readonly Dictionary<string, string?> _options = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
-        private readonly HashSet<string> _used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private string? _duplicate;
 
         public CommandArgs(IReadOnlyList<string> args)
         {
@@ -71,6 +71,8 @@ namespace Dzmac.Cli.Commands
                 {
                     var body = arg.Substring(2);
                     var equals = body.IndexOf('=');
+                    var key = equals >= 0 ? body.Substring(0, equals) : body;
+                    if (_options.ContainsKey(key)) _duplicate = key;
                     if (equals >= 0)
                     {
                         _options[body.Substring(0, equals)] = body.Substring(equals + 1);
@@ -98,10 +100,33 @@ namespace Dzmac.Cli.Commands
         /// <summary>Options that take a value as the next argument (others are flags unless written --name=value).</summary>
         internal static readonly HashSet<string> ValueOptions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "mode", "brand", "count", "file", "preset", "name", "mac", "address", "addresses", "gateway", "gateways", "dns",
-            "metric", "rollback", "timeout", "interval", "at", "ssid", "gateway-mac", "action", "id", "key", "value", "output",
-            "result-file", "source", "match", "adapter", "prefix", "hostname", "days", "delay",
+            "mode", "count", "file", "rollback", "timeout", "output", "result-file",
         };
+
+        public void Validate(string usage)
+        {
+            if (_duplicate != null) throw new UsageException($"Duplicate option --{_duplicate}.");
+            foreach (var option in _options)
+            {
+                var key = option.Key.ToLowerInvariant();
+                if (key != "result-file" && !GlobalFlags.Contains(key) &&
+                    !usage.Split(' ', '[', ']', '|').Contains("--" + key))
+                    throw new UsageException($"Unknown option --{key}.");
+                if (ValueOptions.Contains(key) && string.IsNullOrWhiteSpace(option.Value))
+                    throw new UsageException($"--{key} needs a value.");
+                if (!ValueOptions.Contains(key) && option.Value != null)
+                    throw new UsageException($"--{key} does not take a value.");
+            }
+
+            var max = Verb switch
+            {
+                "version" or "list" or "restore-all" or "report" or "support-info" => 0,
+                "set" or "ip" or "dns" or "gateway" or "dhcp" or "proxy" or "vendor" => 2,
+                "settings" or "preset" => 3,
+                _ => 1,
+            };
+            if (Positionals.Count > max) throw new UsageException("Too many arguments.");
+        }
 
         public string Verb { get; }
 
@@ -117,13 +142,11 @@ namespace Dzmac.Cli.Commands
 
         public bool Has(string name)
         {
-            _used.Add(name);
             return _options.ContainsKey(name);
         }
 
         public string? Get(string name)
         {
-            _used.Add(name);
             return _options.TryGetValue(name, out var value) ? value : null;
         }
 
@@ -150,8 +173,5 @@ namespace Dzmac.Cli.Commands
             => index < Positionals.Count ? Positionals[index] : throw new UsageException($"Missing {description}.");
 
         public string? OptionalPositional(int index) => index < Positionals.Count ? Positionals[index] : null;
-
-        /// <summary>Options that were given but never read by the command, to report typos.</summary>
-        public IEnumerable<string> UnknownOptions => _options.Keys.Where(k => !_used.Contains(k) && !GlobalFlags.Contains(k) && k != "result-file");
     }
 }

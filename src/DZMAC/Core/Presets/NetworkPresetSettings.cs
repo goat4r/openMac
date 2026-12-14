@@ -84,7 +84,7 @@ namespace Dzmac.Core.Presets
         // The window applies a preset's MAC selection separately, so this path carries only its network settings.
         public static NetworkPresetSettings FromPreset(TpfPreset preset) => FromPreset(preset, TpfMacMode.Excluded);
 
-        private static NetworkPresetSettings FromPreset(TpfPreset preset, TpfMacMode macMode)
+        internal static NetworkPresetSettings FromPreset(TpfPreset preset, TpfMacMode macMode)
         {
             if (preset.NativeRecord is TmacTpfSourceRecord native)
             {

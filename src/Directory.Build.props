@@ -1,0 +1,9 @@
+<Project>
+  <!-- Required when building net481 WinForms with `dotnet msbuild` (no full VS GenerateResource). -->
+  <PropertyGroup>
+    <GenerateResourceUsePreserializedResources>true</GenerateResourceUsePreserializedResources>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="System.Resources.Extensions" Version="8.0.0" />
+  </ItemGroup>
+</Project>

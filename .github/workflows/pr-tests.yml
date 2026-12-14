@@ -6,6 +6,10 @@ permissions:
 on:
   pull_request:
     paths:
+      - 'assets/**'
+      - 'installer/**'
+      - 'patches/**'
+      - '**/*.manifest'
       - '**/*.cs'
       - '**/*.csproj'
       - '**/*.sln'
@@ -26,6 +30,10 @@ on:
       - main
       - master
     paths:
+      - 'assets/**'
+      - 'installer/**'
+      - 'patches/**'
+      - '**/*.manifest'
       - '**/*.cs'
       - '**/*.csproj'
       - '**/*.sln'
@@ -91,25 +99,11 @@ jobs:
 
           Write-Host "Repository checkout validated."
 
-      - name: Setup MSBuild
-        uses: microsoft/setup-msbuild@30375c66a4eea26614e0d39710365f22f8b0af57
-
-      - name: Setup NuGet
-        uses: NuGet/setup-nuget@fd55a6f3b34392fa83fde1454582407d8c714123
-
-      - name: Restore packages
-        run: nuget restore src/DZMAC.sln
-
-      - name: Build solution (Release)
-        run: msbuild src/DZMAC.sln /p:Configuration=Release /p:Platform="Any CPU" /m
-
-      - name: Run unit tests
-        run: dotnet test src/DZMAC.Tests/DZMAC.Tests.csproj --configuration Release --no-build --logger "trx;LogFileName=results.trx" --results-directory TestResults
-
-      - name: Upload test results
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: test-results
-          path: TestResults/**/*.trx
-          if-no-files-found: ignore
+      - name: Build and test OpenMAC
+        shell: pwsh
+        run: |
+          dotnet build src/DZMAC.Tests/DZMAC.Tests.csproj -c Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & ./src/DZMAC.Tests/bin/Release/net481/DZMAC.Tests.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & ./src/DZMAC/bin/Release/net481/omac.exe version --json

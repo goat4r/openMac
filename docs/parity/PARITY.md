@@ -1,5 +1,11 @@
 # OpenMAC / TMAC Parity Tracker
 
+## OpenMAC 1.3.0 preview · December 14, 2026
+
+The public preview keeps the classic layout with original OpenMAC artwork, a separate console, a Tools menu and offline help. The first selection favors a working physical adapter. The sample network preset leaves the MAC alone and the new Automatic IPv4 profile enables DHCP. The installer preserves edited preset files. Adapter details distinguish factory, configured and live addresses. See the [Windows 10 verification record](../verification-1.3.md) for coverage and outstanding checks.
+
+## Historical baseline
+
 **Target baseline:** Technitium MAC Address Changer v6.0.7 (`targets/technitium-tmac`)  
 **Static evidence (authoritative gaps):** `C:\Users\rkfam\Desktop\web-re\targets\technitium-tmac\findings\01-tmac-feature-inventory.md`  
 **Reference codebase:** OpenMAC fork of DeltaZulu DZMAC v1.2.0.0 (`C:\Users\rkfam\Desktop\web-re\lab\dzmac-ref`)  

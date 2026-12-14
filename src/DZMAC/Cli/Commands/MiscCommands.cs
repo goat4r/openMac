@@ -12,6 +12,8 @@ namespace Dzmac.Cli.Commands
         {
             if (string.Equals(context.Args.OptionalPositional(0), "clear", System.StringComparison.OrdinalIgnoreCase))
             {
+                if (context.DryRun) return ManagementCommands.Preview(context, "Clear the change history");
+                if (!context.Args.Yes) throw new UsageException("Use --yes to confirm clearing history.");
                 context.RequireAdministrator("Clearing the change history");
                 ChangeHistory.Clear();
                 context.Result(CliContext.Ok("ok", "The change history was cleared."), "The change history was cleared.");

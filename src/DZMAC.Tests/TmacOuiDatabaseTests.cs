@@ -52,6 +52,26 @@ namespace Dzmac.Tests
         }
 
         [TestMethod]
+        public void OpenMacSnapshotWinsOverInstalledCopyForLookupAndDisplay()
+        {
+            WithDatabase((csv, installed) =>
+            {
+                var bundled = installed + ".bundled";
+                try
+                {
+                    TmacOuiDatabase.Write(bundled, new[] { new Vendor("001122", "New IEEE name") });
+                    using var vendors = new VendorList(csv, installed, bundled);
+                    Assert.AreEqual("New IEEE name", vendors.Get("001122").VendorName);
+                    Assert.AreEqual("New IEEE name", vendors.GetDisplayList().Single().VendorName);
+                    File.WriteAllText(csv, "001122,User cache");
+                    using var cached = new VendorList(csv, installed, bundled);
+                    Assert.AreEqual("User cache", cached.GetDisplayList().Single().VendorName);
+                }
+                finally { File.Delete(bundled); }
+            });
+        }
+
+        [TestMethod]
         public void ReadsNativeRecordsWithoutCreatingCsvCache()
         {
             WithDatabase((csv, database) =>

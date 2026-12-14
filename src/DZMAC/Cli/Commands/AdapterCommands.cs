@@ -32,7 +32,7 @@ namespace Dzmac.Cli.Commands
                 var lines = new List<string> { string.Format(CultureInfo.InvariantCulture, "{0,-3} {1,-28} {2,-17} {3,-17} {4,-7} {5}", "#", "Connection", "Current MAC", "Factory MAC", "Changed", "Status") };
                 lines.AddRange(rows.Select(row => string.Format(CultureInfo.InvariantCulture, "{0,-3} {1,-28} {2,-17} {3,-17} {4,-7} {5}",
                     row.Index, Truncate(row.Adapter.Name, 28), CliContext.Dashed(row.Adapter.GetLiveLinkAddress()) ?? "-",
-                    CliContext.Dashed(row.Adapter.OriginalMacAddress) ?? "-", row.Adapter.Changed ? "Yes" : "No", row.Adapter.LinkStatus)));
+                    CliContext.Dashed(PermanentAddressReader.TryRead(row.Adapter.ConfigId)) ?? "-", row.Adapter.Changed ? "Yes" : "No", row.Adapter.LinkStatus)));
                 context.Result(CliContext.Ok(), lines.ToArray());
                 return ExitCodes.Success;
             }
@@ -59,7 +59,8 @@ namespace Dzmac.Cli.Commands
                 $"Hardware ID    {adapter.HardwareId}",
                 $"Config ID      {adapter.ConfigId}",
                 $"Status         {adapter.LinkStatus}{(adapter.Enabled ? string.Empty : " (disabled)")}",
-                $"Factory MAC    {CliContext.Dashed(adapter.OriginalMacAddress)}  {adapter.OriginalVendorRecord?.VendorName}",
+                $"Factory MAC    {CliContext.Dashed(PermanentAddressReader.TryRead(adapter.ConfigId)) ?? "(unavailable)"}",
+                $"Original MAC   {CliContext.Dashed(adapter.OriginalMacAddress)}  {adapter.OriginalVendorRecord?.VendorName}",
                 $"Configured MAC {CliContext.Dashed(adapter.ActiveMacAddress) ?? "(none, uses the factory address)"}",
                 $"Current MAC    {CliContext.Dashed(live) ?? "(not reported)"}{InactiveNote(adapter, live)}",
                 $"IPv4           {string.Join(", ", adapter.GetIpv4Addresses().Select(a => a.Address + "/" + a.SubnetMask))}{(adapter.IsDhcpEnabled ? " (DHCP)" : string.Empty)}",
@@ -140,7 +141,7 @@ namespace Dzmac.Cli.Commands
                 var changed = adapters.Where(a => a.Changed).ToList();
                 if (changed.Count == 0)
                 {
-                    var none = CliContext.Ok("ok", "No network connection has a changed MAC address.");
+                    var none = CliContext.Ok(context.DryRun ? "dry_run" : "ok", "No network connection has a changed MAC address.");
                     none["results"] = results;
                     context.Result(none, "No network connection has a changed MAC address.");
                     return ExitCodes.Success;
@@ -173,7 +174,7 @@ namespace Dzmac.Cli.Commands
                 }
             }
 
-            var json = exit == ExitCodes.Success ? CliContext.Ok() : CliContext.Error("partial", "Some connections could not be restored.");
+            var json = exit == ExitCodes.Success ? CliContext.Ok(context.DryRun ? "dry_run" : "ok") : CliContext.Error("partial", "Some connections could not be restored.");
             json["results"] = results;
             context.Result(json);
             return exit;
@@ -181,6 +182,7 @@ namespace Dzmac.Cli.Commands
 
         public static int SetEnabled(CliContext context, bool enable)
         {
+            var timeout = context.Args.GetInt("timeout", 30, 1, 300);
             var name = context.Args.Positional(0, "network connection");
             context.RequireAdministrator(enable ? "Enabling a network adapter" : "Disabling a network adapter");
             using var adapter = AdapterSelector.Resolve(name, context.Vendors);
@@ -190,7 +192,9 @@ namespace Dzmac.Cli.Commands
                 return ExitCodes.Success;
             }
 
+            adapter.StateTimeoutOverrideMs = timeout * 1000;
             var ok = enable ? adapter.TryEnableAdapter() : adapter.TryDisableAdapter();
+            if (adapter.StateTimedOut) throw new TimeoutException("Windows has not finished. Check the adapter state before retrying.");
             var verb = enable ? "enabled" : "disabled";
             if (!ok)
             {
@@ -206,6 +210,7 @@ namespace Dzmac.Cli.Commands
         public static int Restart(CliContext context)
         {
             var name = context.Args.Positional(0, "network connection");
+            var timeout = context.Args.GetInt("timeout", 30, 1, 300);
             context.RequireAdministrator("Restarting a network connection");
             using var adapter = AdapterSelector.Resolve(name, context.Vendors);
             if (context.DryRun)
@@ -214,8 +219,10 @@ namespace Dzmac.Cli.Commands
                 return ExitCodes.Success;
             }
 
+            adapter.StateTimeoutOverrideMs = timeout * 1000;
             if (!adapter.TryDisableAdapter() || !adapter.TryEnableAdapter())
             {
+                if (adapter.StateTimedOut) throw new TimeoutException("Windows has not finished. Check the adapter state before retrying.");
                 context.Result(CliContext.Error(MacResultCodes.StateChangeFailed, $"Windows did not restart {adapter.Name}."), $"Windows did not restart {adapter.Name}.");
                 return ExitCodes.Failed;
             }
@@ -226,6 +233,9 @@ namespace Dzmac.Cli.Commands
 
         private static int Change(CliContext context, string name, MacAddress target, string action)
         {
+            var seconds = context.Args.GetInt("rollback", 0, 5, 300);
+            if (seconds > 0 && context.Args.Has("no-restart")) throw new UsageException("Rollback needs a restart.");
+            if (context.Args.Has("temporary") && context.Args.Has("no-restart")) throw new UsageException("Temporary changes need a restart.");
             context.RequireAdministrator("Changing a MAC address");
             using var adapter = AdapterSelector.Resolve(name, context.Vendors);
             if (context.DryRun)
@@ -235,7 +245,8 @@ namespace Dzmac.Cli.Commands
 
             context.Say($"Changing {adapter.Name} to {CliContext.Dashed(target)}...");
             var options = Options(context, action);
-            var result = MacOperations.Change(adapter, target, options);
+            if (SupportInfo.PossibleHotspot()) context.Warn(SupportInfo.HotspotStatus());
+            var result = ConnectionRecovery.Apply(adapter, target, options, seconds);
             return Report(context, adapter, result);
         }
 
@@ -302,7 +313,8 @@ namespace Dzmac.Cli.Commands
                 ["name"] = adapter.Name,
                 ["description"] = adapter.DeviceDescription,
                 ["configId"] = adapter.ConfigId,
-                ["factoryMac"] = CliContext.Dashed(adapter.OriginalMacAddress),
+                ["factoryMac"] = CliContext.Dashed(PermanentAddressReader.TryRead(adapter.ConfigId)),
+                ["originalMac"] = CliContext.Dashed(adapter.OriginalMacAddress),
                 ["configuredMac"] = CliContext.Dashed(adapter.ActiveMacAddress),
                 ["currentMac"] = CliContext.Dashed(live),
                 ["changed"] = adapter.Changed,
@@ -311,6 +323,7 @@ namespace Dzmac.Cli.Commands
                 ["linkStatus"] = adapter.LinkStatus,
                 ["speedBps"] = adapter.Speed,
                 ["physical"] = adapter.IsPhysicalAdapter,
+                ["usb"] = adapter.HardwareId.StartsWith("USB", StringComparison.OrdinalIgnoreCase),
                 ["vendor"] = adapter.OriginalVendorRecord?.VendorName,
             };
             if (index is { } number)

@@ -22,20 +22,31 @@ namespace Dzmac
             ConfigReader.Current.ValidateAndWarn();
             if (args.Length == 0 || args[0] is "-h" or "/?" or "--help" or "-help" or "-?")
             {
-                Console.WriteLine(CommandRouter.HelpText());
-                return ExitCodes.Success;
+                if (args.Length == 0) return CommandRouter.Run(new[] { "help" });
+                args[0] = "help";
+                return CommandRouter.Run(args);
             }
 
             if (args[0] is "--version" or "-v")
             {
-                return CommandRouter.Run(new[] { "version" });
+                args[0] = "version";
+                return CommandRouter.Run(args);
             }
 
             if (string.Equals(args[0], "gui", StringComparison.OrdinalIgnoreCase))
             {
+                if (args.Length != 1) return CommandRouter.Run(args);
                 var gui = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "OpenMAC.exe");
-                using var process = Process.Start(new ProcessStartInfo(gui) { UseShellExecute = true });
-                return ExitCodes.Success;
+                try
+                {
+                    using var process = Process.Start(new ProcessStartInfo(gui) { UseShellExecute = true });
+                    return ExitCodes.Success;
+                }
+                catch (System.ComponentModel.Win32Exception ex)
+                {
+                    Console.Error.WriteLine(ex.Message);
+                    return ex.NativeErrorCode == 1223 ? ExitCodes.NeedsAdministrator : ExitCodes.Failed;
+                }
             }
 
             Diagnostics.Info("application_start", ("host", "omac"));
@@ -49,8 +60,7 @@ namespace Dzmac
                 return CliHandler.Run(args);
             }
 
-            Console.Error.WriteLine($"Unknown command '{args[0]}'. Run 'omac help' for the list of commands.");
-            return ExitCodes.Usage;
+            return CommandRouter.Run(args);
         }
     }
 }

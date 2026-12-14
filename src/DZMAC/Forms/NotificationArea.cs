@@ -113,6 +113,12 @@ namespace Dzmac.Forms
 
         private bool WindowAcceptsInput => _window.IsHandleCreated && IsWindowEnabled(_window.Handle);
 
+        internal void Notify(string message)
+        {
+            if (_icon.Visible && !string.IsNullOrWhiteSpace(message))
+                _icon.ShowBalloonTip(4000, "OpenMAC", message.Length > 220 ? message.Substring(0, 220) + "..." : message, ToolTipIcon.Info);
+        }
+
         public void SetShowIcon(bool showIcon)
         {
             _showIcon = showIcon;

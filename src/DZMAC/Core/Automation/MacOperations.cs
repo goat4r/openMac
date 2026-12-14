@@ -137,7 +137,16 @@ namespace Dzmac.Core.Automation
                     };
                 }
 
-                return new MacOperationResult { Success = false, Code = MapErrorCode(message), Message = message, Live = live };
+                var code = MapErrorCode(message);
+                if (code == MacResultCodes.NotApplied || code == MacResultCodes.HardwareLocked)
+                {
+                    var probe = AdapterCapabilities.Probe(adapter);
+                    if (probe?.WindowsRandomAddresses == true)
+                        message += " Windows random hardware addresses are enabled on this interface.";
+                    else if (probe?.Support is MacChangeSupport.Unlikely or MacChangeSupport.Unsupported)
+                        message += " Driver assessment: " + probe.Summary;
+                }
+                return new MacOperationResult { Success = false, Code = code, Message = message, Live = live };
             }
             catch (Exception ex) when (ex is UnauthorizedAccessException || ex is System.Security.SecurityException)
             {

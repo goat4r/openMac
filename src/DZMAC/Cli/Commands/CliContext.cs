@@ -51,7 +51,7 @@ namespace Dzmac.Cli.Commands
 
         public void RequireAdministrator(string what)
         {
-            if (!IsElevated)
+            if (!DryRun && !IsElevated)
             {
                 throw new NeedsAdministratorException(
                     $"{what} needs administrator rights. Run the command from an elevated prompt, or add --elevate to approve it in a UAC prompt.");

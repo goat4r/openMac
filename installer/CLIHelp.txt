@@ -1,6 +1,131 @@
-OpenMAC Command Line
+OpenMAC 1.3.0 command line
 
-OpenMAC is based on DZMAC. Upstream documentation: https://github.com/DeltaZulu-OU/dzmac/
+Usage: omac <command> [arguments] [--json] [--quiet] [--dry-run] [--elevate]
+A <connection> is its name ("Wi-Fi"), its number from 'omac list', a unique start of the name, its GUID or a MAC address.
+
+Adapters and MAC addresses:
+  list [--physical]
+      List network connections with their current and factory MAC addresses.
+  show <connection>
+      Show one connection: addresses, IP settings and whether MAC changes work.
+  set <connection> <mac> [--no-restart] [--temporary] [--prefix-retry] [--rollback <seconds>]
+      Change the MAC address and check that the adapter uses it.
+  random <connection> [--mode laa|vendor|keep-vendor|brand:<name>] [--02] [--no-restart] [--temporary] [--prefix-retry] [--rollback <seconds>]
+      Change to a random MAC address.
+  restore <connection> [--no-restart]
+      Go back to the factory MAC address.
+  restore-all [--no-restart]
+      Restore every connection whose MAC address was changed.
+  enable <connection> [--timeout <seconds>]
+      Enable a network adapter.
+  disable <connection> [--timeout <seconds>]
+      Disable a network adapter.
+  restart <connection> [--timeout <seconds>]
+      Disable and enable a network adapter.
+
+Network configuration:
+  ip <connection> [address/mask,...] [--ipv6]
+      Read or set IP addresses. Use prefix lengths for IPv6.
+  dns <connection> [server,...] [--ipv6]
+      Read or set ordered DNS servers.
+  gateway <connection> [address/metric,...] [--ipv6]
+      Read or set gateways.
+  dhcp <connection> [enable|disable|release|renew] [--ipv6]
+      Read or change DHCP settings.
+  proxy [show|off|set <host:port>]
+      Manage this user's Windows manual proxy.
+  preset list|show <name>|apply <name> <connection>|export <path>|defaults <path>|associate --yes|rename <old> <new>|remove <name>|import <path> [--file <path>] [--output <path>]
+      Inspect, export or apply a preset. Legacy CPF import is network-only.
+
+Maintenance:
+  settings [show|set <key> <true|false>|import <file>|export <file>]
+      Read or change OpenMAC preferences.
+  vendor [status|lookup <prefix>|search <name>|update] [--count N]
+      Search the IEEE vendor list or refresh it.
+  update [check|download|install --yes]
+      Check GitHub releases and verify the setup checksum.
+  report [--output <path>]
+      Export the same network report as the main window.
+  support-info [--output <path>]
+      Collect limited local diagnostics for review.
+  privacy [status]
+      Read the IPv6 privacy configuration.
+  hotspot [status]
+      Check for signs of Mobile Hotspot activity.
+
+History:
+  history [connection] [--count <n>] | history clear --yes
+      Show (or clear) the list of MAC address changes.
+
+Other:
+  version
+      Show the OpenMAC version.
+  help [command]
+      Show help for all commands or one command.
+
+Options for every command:
+  --json      Print one JSON object with "ok", "code" and the details.
+  --quiet     Print nothing on success.
+  --dry-run   Show what would change without changing it.
+  --elevate   Ask for administrator rights (UAC) for this one command.
+
+Exit codes: 0 success, 1 failed, 2 wrong arguments, 3 not found, 4 the adapter refused the address,
+            5 administrator rights needed, 6 timed out, 7 network error.
+
+TMAC-style options (-n <connection> -m <mac> -re, -r, -r02, -nr, -list ...) still work: see CLIHelp.txt.
+
+Working with the console
+
+    Open a new terminal after installation. Portable users can run .\omac.exe
+    in the extracted folder. Run omac gui to open the desktop application.
+    Read-only commands run with the caller's permissions. Adapter writes need
+    administrator rights. Use an elevated shell for unattended administration.
+    Only verb commands support JSON, dry runs and the exit codes above.
+
+    omac list --physical --json
+    omac show "Ethernet 2" --json
+    omac ip "Ethernet 2"
+    omac dns "Ethernet 2" --ipv6
+    omac dhcp "Ethernet 2" renew --dry-run
+    omac preset list --file "C:\Lab\Office.tpf"
+    omac preset show "Automatic IPv4"
+    omac settings set tray true --dry-run
+    omac report --output network.txt
+    omac support-info --output support.txt
+
+    Select an adapter by its GUID for repeatable scripts. Numbers can change.
+    Use --ipv6 for IPv6 IP addresses, DNS, gateways and DHCP. IPv4 uses dotted
+    subnet masks and IPv6 uses prefix lengths. Gateways use address/metric.
+    Manual proxy changes apply to the current Windows user.
+
+    Settings keys are updates, tray, animation, association and kilobytes.
+    Close the GUI before saving preferences. Reopen it to read new settings.
+    Use a new destination for exports. Network reports include identifiers.
+    Review all files before sharing. No report is uploaded automatically.
+
+    The preset import, rename and remove actions need --output with a new
+    file path. Use --file to select the input instead of the default preset.
+    The original and the imported file are left intact. For example, run
+    omac preset rename "Automatic IPv4" Office --output Office.tpf
+    Use preset associate --yes to register .tpf for this Windows account.
+
+    Enable, disable and restart take --timeout in seconds (1 to 300, default
+    30 per step). Windows can still complete a request after the timeout.
+    Check the adapter state before retrying.
+
+    A rollback window accepts 5 to 300 seconds. OpenMAC checks the selected
+    adapter for link and usable IP, and an IPv4 gateway if it responded before.
+    It cannot verify internet access. The window starts after the restart.
+    A lost connection triggers an attempt to restore the previous stored
+    override. A rolled_back or rollback_unconfirmed result exits with code 1.
+    Lease renewal and driver operations have their own timing.
+
+    Preset apply stores the address portion for the next adapter restart.
+    Sample Network contains example static settings. Check before applying.
+    Update install --yes starts the verified setup. It does not wait for setup
+    to finish. The SHA-256 list comes from the same release as the installer.
+
+Legacy options
 
 Usage: OpenMAC -list
        OpenMAC -pxy [IPv4_address:port] [-s]
