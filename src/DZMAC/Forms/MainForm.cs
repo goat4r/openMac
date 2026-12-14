@@ -224,7 +224,7 @@ namespace Dzmac.Forms
                 return;
             }
 
-            if (SupportInfo.PossibleHotspot() && MessageBox.Show(this, SupportInfo.HotspotStatus() + " Continue?",
+            if (SupportInfo.HotspotWarning() is string warning && MessageBox.Show(this, warning + " Continue?",
                 "Mobile Hotspot", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             var protect = _protectConnection.Checked;
             var target = new MacAddress(composed);
@@ -1198,7 +1198,6 @@ namespace Dzmac.Forms
 
         private void ShowSpeedInKBytesPerSecItem_CheckedChanged(object sender, EventArgs e) => SavePreferencesFromMenu();
 
-        // TMAC has no "Show All Adapters" option; the item is never placed on a menu.
         private async void ShowAllAdaptersItem_CheckedChanged(object sender, EventArgs e)
         {
             if (!_isStartupInitialized)
@@ -1206,8 +1205,7 @@ namespace Dzmac.Forms
                 return;
             }
 
-            Settings.Default.ShowAllAdapters = ShowAllAdaptersItem!.Checked;
-            Settings.Default.Save();
+            SaveDesktopPreferences();
             await RefreshConnectionsBackground();
         }
 
@@ -1481,7 +1479,9 @@ namespace Dzmac.Forms
             Ipv6GatewayListView!.Columns.Add("Metric", 25);
             Ipv4GatewayGroupBox!.Text = Ipv4DnsGroupBox!.Text = Ipv6GatewayGroupBox!.Text = Ipv6DnsGroupBox!.Text = string.Empty;
             // Like TMAC, every Windows connection is listed in device order unless Show All Adapters is cleared.
-            ShowAllAdaptersItem!.Checked = Settings.Default.ShowAllAdapters;
+            var options = DesktopPreferences.Read(_preferencesPath, Settings.Default.ShowAllAdapters);
+            ShowAllAdaptersItem!.Checked = options.AllAdapters;
+            _protectConnection.Checked = options.CheckConnection;
         }
 
         private void ConfigureV1Surface()
@@ -1668,8 +1668,8 @@ namespace Dzmac.Forms
                 return;
             }
 
-            if (preset.MacMode != TpfMacMode.Excluded && SupportInfo.PossibleHotspot() &&
-                MessageBox.Show(this, SupportInfo.HotspotStatus() + " Continue?", "Mobile Hotspot",
+            if (preset.MacMode != TpfMacMode.Excluded && SupportInfo.HotspotWarning() is string warning &&
+                MessageBox.Show(this, warning + " Continue?", "Mobile Hotspot",
                     MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             var autoRestart = AutoStartCheckBox!.Checked;
             _applyingPreset = true;

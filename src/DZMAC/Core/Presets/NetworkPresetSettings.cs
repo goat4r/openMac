@@ -165,7 +165,7 @@ namespace Dzmac.Core.Presets
                 || WindowsProxySettings.Save(current, _proxy.Enabled, _proxyEndpoint);
         }
 
-        private static TpfNativeIpv4Settings? FromCompactIpv4(TpfIpv4Settings? compact)
+        internal static TpfNativeIpv4Settings? FromCompactIpv4(TpfIpv4Settings? compact)
         {
             if (compact is not { Enabled: true })
             {

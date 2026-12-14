@@ -1,16 +1,19 @@
 OpenMAC 1.3.0 command line
 
 Usage: omac <command> [arguments] [--json] [--quiet] [--dry-run] [--elevate]
-A <connection> is its name ("Wi-Fi"), its number from 'omac list', a unique start of the name, its GUID or a MAC address.
+A <connection> is its name ("Wi-Fi"), its number from 'omac list', a name prefix,
+its GUID or a MAC address. Prefixes must identify one connection.
 
 Adapters and MAC addresses:
   list [--physical]
       List network connections with their current and factory MAC addresses.
   show <connection>
       Show one connection: addresses, IP settings and whether MAC changes work.
-  set <connection> <mac> [--no-restart] [--temporary] [--prefix-retry] [--rollback <seconds>]
+  set <connection> <mac> [--no-restart]
+      [--temporary] [--prefix-retry] [--rollback <seconds>]
       Change the MAC address and check that the adapter uses it.
-  random <connection> [--mode laa|vendor|keep-vendor|brand:<name>] [--02] [--no-restart] [--temporary] [--prefix-retry] [--rollback <seconds>]
+  random <connection> [--mode laa|vendor|keep-vendor|brand:<name>] [--02] [--no-restart]
+      [--temporary] [--prefix-retry] [--rollback <seconds>]
       Change to a random MAC address.
   restore <connection> [--no-restart]
       Go back to the factory MAC address.
@@ -24,22 +27,39 @@ Adapters and MAC addresses:
       Disable and enable a network adapter.
 
 Network configuration:
-  ip <connection> [address/mask,...] [--ipv6]
+  ip <connection> [address/mask,...|add <address/prefix>|remove <address>] [--ipv6]
       Read or set IP addresses. Use prefix lengths for IPv6.
-  dns <connection> [server,...] [--ipv6]
+  dns <connection> [server,...|add|remove|up|down <server>] [--ipv6]
       Read or set ordered DNS servers.
-  gateway <connection> [address/metric,...] [--ipv6]
+  gateway <connection> [address/metric,...|add <gateway/metric>|remove <gateway>] [--ipv6]
       Read or set gateways.
   dhcp <connection> [enable|disable|release|renew] [--ipv6]
       Read or change DHCP settings.
   proxy [show|off|set <host:port>]
       Manage this user's Windows manual proxy.
-  preset list|show <name>|apply <name> <connection>|export <path>|defaults <path>|associate --yes|rename <old> <new>|remove <name>|import <path> [--file <path>] [--output <path>]
-      Inspect, export or apply a preset. Legacy CPF import is network-only.
+  preset list | show <name> | apply <name> <connection> [--file <path>]
+  preset export <path> [--file <path>] | defaults <path> | associate --yes
+  preset rename <old> <new> | remove <name> | import <path>
+      [--file <path>] --output <new.tpf>
+  preset create|edit <name> [--file <path>] --output <new.tpf>
+      [--ip4 <address/mask,...|dhcp|exclude>] [--gw4 <address/metric,...|exclude>]
+      [--ip6 <address/prefix,...|dhcp|exclude>] [--gw6 <address/metric,...|exclude>]
+      [--dns4 <servers|clear|exclude>] [--dns6 <servers|clear|exclude>]
+      [--proxy <host:port|off|exclude>] [--address-mode original|exclude]
+      Create starts a new collection unless --file is given. Edit preserves omitted fields.
+      Legacy CPF import reads network settings only.
+
+Adapter tools:
+  traffic <connection> [--count <samples>]
+      Sample receive and transmit rates at one-second intervals.
+  cleanup <config-guid> --yes
+      Remove registry information for a physically absent adapter.
+      Reinstalling the driver may be necessary.
 
 Maintenance:
   settings [show|set <key> <true|false>|import <file>|export <file>]
-      Read or change OpenMAC preferences.
+      Read or change updates, tray, animation, association, kilobytes,
+      all-adapters or check-connection.
   vendor [status|lookup <prefix>|search <name>|update] [--count N]
       Search the IEEE vendor list or refresh it.
   update [check|download|install --yes]
@@ -51,7 +71,7 @@ Maintenance:
   privacy [status]
       Read the IPv6 privacy configuration.
   hotspot [status]
-      Check for signs of Mobile Hotspot activity.
+      Read Mobile Hotspot status for the current internet profile.
 
 History:
   history [connection] [--count <n>] | history clear --yes
@@ -98,25 +118,58 @@ Working with the console
     subnet masks and IPv6 uses prefix lengths. Gateways use address/metric.
     Manual proxy changes apply to the current Windows user.
 
-    Settings keys are updates, tray, animation, association and kilobytes.
+    Settings keys are updates, tray, animation, association, kilobytes,
+    all-adapters and check-connection. The last two are desktop switches
+    stored separately. Legacy settings import and export cover the first five.
     Close the GUI before saving preferences. Reopen it to read new settings.
     Use a new destination for exports. Network reports include identifiers.
     Review all files before sharing. No report is uploaded automatically.
 
-    The preset import, rename and remove actions need --output with a new
+    Edit one entry at a time with add or remove. Use the address alone to
+    remove a gateway or an IP. For DNS, up and down move one position.
+
+    omac ip "Ethernet 2" add 192.0.2.10/24 --dry-run
+    omac gateway "Ethernet 2" add 192.0.2.1/10 --dry-run
+    omac ip "Ethernet 2" remove 2001:db8::10 --ipv6 --dry-run
+    omac dns "Ethernet 2" up 192.0.2.4 --dry-run
+    omac traffic "Ethernet 2" --count 3 --json
+
+    Traffic returns 1 to 120 samples with byte counters, rates in bytes per
+    second and UTC timestamps. The default is one sample.
+    Cleanup requires the exact configuration GUID and checks that the device
+    is absent and disabled. An unplugged cable is insufficient. Inspect with
+    --dry-run first. Deleting registry data can require driver reinstallation.
+
+    Create, edit, import, rename and remove need --output with a new
     file path. Use --file to select the input instead of the default preset.
     The original and the imported file are left intact. For example, run
     omac preset rename "Automatic IPv4" Office --output Office.tpf
+    omac preset create Dual --ip4 dhcp --ip6 2001:db8::10/64 --output dual.tpf
+    omac preset edit Dual --file dual.tpf --dns4 192.0.2.3,192.0.2.4 --output lab.tpf
+    omac preset show Dual --file lab.tpf --json
+    omac preset apply Dual "Ethernet 2" --file lab.tpf --dry-run
+
+    Create without --file starts an empty collection. Supply --file to append.
+    Edit keeps fields you omit. Setting an IP family to dhcp removes static
+    addresses and gateways. Excluding a family omits its DNS and gateways.
+    Use clear for an empty DNS list and exclude to leave DNS untouched when
+    applying the preset. For a proxy, off disables it and exclude skips it.
     Use preset associate --yes to register .tpf for this Windows account.
 
     Enable, disable and restart take --timeout in seconds (1 to 300, default
     30 per step). Windows can still complete a request after the timeout.
     Check the adapter state before retrying.
 
+    Hotspot status reads the Windows tethering state for the current profile.
+    JSON state is on, off, transition or unavailable. In the last case a
+    Wi-Fi Direct warning can also mean casting. No tethering setting changes.
+    Support files include event times, levels and IDs without raw log text.
+
     A rollback window accepts 5 to 300 seconds. OpenMAC checks the selected
     adapter for link and usable IP, and an IPv4 gateway if it responded before.
     It cannot verify internet access. The window starts after the restart.
-    A lost connection triggers an attempt to restore the previous stored
+    The console checks again at the end of the full window. If connectivity
+    is still lost, it attempts to restore and verify the previous stored
     override. A rolled_back or rollback_unconfirmed result exits with code 1.
     Lease renewal and driver operations have their own timing.
 

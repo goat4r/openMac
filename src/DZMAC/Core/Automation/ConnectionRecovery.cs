@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
@@ -15,7 +14,19 @@ namespace Dzmac.Core.Automation
         internal static bool ShouldUndo(bool wasConnected, bool connected, bool? keep)
             => keep.HasValue ? !keep.Value : wasConnected && !connected;
 
-        private static bool Connected(string id, IPAddress? gateway = null)
+        internal static bool AwaitDecision(bool wasConnected, int seconds, Func<bool> connected,
+            Func<int, bool?>? confirm, Action<int> delay)
+        {
+            var overrideDecision = confirm?.Invoke(seconds);
+            if (overrideDecision.HasValue) return !overrideDecision.Value;
+            if (!wasConnected) return false;
+            // A newly started adapter may report stale lease data. Do not accept the first
+            // "up" indication as proof that the connection survived the observation window.
+            if (confirm == null) delay(checked(seconds * 1000));
+            return ShouldUndo(wasConnected, connected(), null);
+        }
+
+        private static bool Connected(string id, IPAddress? gateway = null, bool requireV4 = false)
         {
             try
             {
@@ -26,7 +37,7 @@ namespace Dzmac.Core.Automation
                 if (!props.UnicastAddresses.Any(u => !IPAddress.IsLoopback(u.Address) &&
                     (u.Address.AddressFamily == AddressFamily.InterNetwork
                         ? !u.Address.ToString().StartsWith("169.254.", StringComparison.Ordinal)
-                        : !u.Address.IsIPv6LinkLocal))) return false;
+                        : !requireV4 && !u.Address.IsIPv6LinkLocal))) return false;
                 if (gateway == null) return true;
                 if (!props.GatewayAddresses.Any(g => g.Address.Equals(gateway))) return false;
                 using var ping = new Ping();
@@ -46,41 +57,36 @@ namespace Dzmac.Core.Automation
             var id = adapter.ConfigId;
             var previous = adapter.ActiveMacAddress;
             var wasConnected = Connected(id);
-            var dhcp = wasConnected && adapter.IsDhcpEnabled;
+            var hadIpv4 = wasConnected && Connected(id, requireV4: true);
+            var dhcp = hadIpv4 && adapter.IsDhcpEnabled;
             IPAddress? gateway = null;
             if (wasConnected && IPAddress.TryParse(adapter.GetIpv4Gateways().FirstOrDefault(), out var candidate)
                 && Connected(id, candidate)) gateway = candidate;
             var result = MacOperations.Change(adapter, target, options);
             if (!result.Success) return result;
 
-            if (dhcp && !Connected(id))
+            if (dhcp && !Connected(id, requireV4: true))
             {
                 var lease = new AdapterAdminService().RenewDhcpLease(adapter);
                 if (!lease.IsSuccess) Diagnostics.Warning("dhcp_renew_failed", lease.Message);
             }
-            var watch = Stopwatch.StartNew();
-            var keep = confirm?.Invoke(seconds);
-            var connected = Connected(id, gateway);
-            if (confirm == null && wasConnected)
-            {
-                while (!connected && watch.Elapsed.TotalSeconds < seconds)
-                {
-                    Thread.Sleep(500);
-                    connected = Connected(id, gateway);
-                }
-            }
-            if (!ShouldUndo(wasConnected, connected, keep)) return result;
+            if (!AwaitDecision(wasConnected, seconds, () => Connected(id, gateway, hadIpv4), confirm, Thread.Sleep))
+                return result;
 
             var undo = new MacChangeOptions { Source = options.Source, Action = "rollback" };
             var rollback = previous is null ? MacOperations.Restore(adapter, undo)
                 : MacOperations.Change(adapter, previous, undo);
+            var expected = previous ?? result.Previous;
+            var verified = rollback.Success && rollback.Code == MacResultCodes.Ok && expected is not null
+                && rollback.Live is not null && expected.Equals(rollback.Live);
             result.Success = false;
-            result.Code = rollback.Success && rollback.Code == MacResultCodes.Ok ? "rolled_back" : "rollback_unconfirmed";
+            result.Code = verified ? "rolled_back" : "rollback_unconfirmed";
             result.Live = rollback.Live;
             result.Note = null;
             result.Message = result.Code == "rolled_back"
                 ? "The previous adapter setting was restored."
-                : "Could not confirm recovery. " + rollback.Message;
+                : "Could not verify the previous address. Check the adapter state. " +
+                    (rollback.Success ? string.Empty : rollback.Message);
             return result;
         }
     }

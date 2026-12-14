@@ -26,6 +26,8 @@ namespace Dzmac.Cli.Commands
             }
 
             public string Usage { get; }
+            public string Format(string prefix) => prefix + Usage.Replace("\n", Environment.NewLine + "  ")
+                + Environment.NewLine + "      " + Summary.Replace("\n", Environment.NewLine + "      ");
             public string Summary { get; }
             public Func<CliContext, int> Run { get; }
         }
@@ -38,28 +40,41 @@ namespace Dzmac.Cli.Commands
             Group("Adapters and MAC addresses",
                 ("list", "list [--physical]", "List network connections with their current and factory MAC addresses.", AdapterCommands.List),
                 ("show", "show <connection>", "Show one connection: addresses, IP settings and whether MAC changes work.", AdapterCommands.Show),
-                ("set", "set <connection> <mac> [--no-restart] [--temporary] [--prefix-retry] [--rollback <seconds>]", "Change the MAC address and check that the adapter uses it.", AdapterCommands.Set),
-                ("random", "random <connection> [--mode laa|vendor|keep-vendor|brand:<name>] [--02] [--no-restart] [--temporary] [--prefix-retry] [--rollback <seconds>]", "Change to a random MAC address.", AdapterCommands.Random),
+                ("set", "set <connection> <mac> [--no-restart]\n    [--temporary] [--prefix-retry] [--rollback <seconds>]", "Change the MAC address and check that the adapter uses it.", AdapterCommands.Set),
+                ("random", "random <connection> [--mode laa|vendor|keep-vendor|brand:<name>] [--02] [--no-restart]\n    [--temporary] [--prefix-retry] [--rollback <seconds>]", "Change to a random MAC address.", AdapterCommands.Random),
                 ("restore", "restore <connection> [--no-restart]", "Go back to the factory MAC address.", AdapterCommands.Restore),
                 ("restore-all", "restore-all [--no-restart]", "Restore every connection whose MAC address was changed.", AdapterCommands.RestoreAll),
                 ("enable", "enable <connection> [--timeout <seconds>]", "Enable a network adapter.", c => AdapterCommands.SetEnabled(c, true)),
                 ("disable", "disable <connection> [--timeout <seconds>]", "Disable a network adapter.", c => AdapterCommands.SetEnabled(c, false)),
                 ("restart", "restart <connection> [--timeout <seconds>]", "Disable and enable a network adapter.", AdapterCommands.Restart));
             Group("Network configuration",
-                ("ip", "ip <connection> [address/mask,...] [--ipv6]", "Read or set IP addresses. Use prefix lengths for IPv6.", ManagementCommands.Network),
-                ("dns", "dns <connection> [server,...] [--ipv6]", "Read or set ordered DNS servers.", ManagementCommands.Network),
-                ("gateway", "gateway <connection> [address/metric,...] [--ipv6]", "Read or set gateways.", ManagementCommands.Network),
+                ("ip", "ip <connection> [address/mask,...|add <address/prefix>|remove <address>] [--ipv6]", "Read or set IP addresses. Use prefix lengths for IPv6.", ManagementCommands.Network),
+                ("dns", "dns <connection> [server,...|add|remove|up|down <server>] [--ipv6]", "Read or set ordered DNS servers.", ManagementCommands.Network),
+                ("gateway", "gateway <connection> [address/metric,...|add <gateway/metric>|remove <gateway>] [--ipv6]", "Read or set gateways.", ManagementCommands.Network),
                 ("dhcp", "dhcp <connection> [enable|disable|release|renew] [--ipv6]", "Read or change DHCP settings.", ManagementCommands.Network),
                 ("proxy", "proxy [show|off|set <host:port>]", "Manage this user's Windows manual proxy.", ManagementCommands.Proxy),
-                ("preset", "preset list|show <name>|apply <name> <connection>|export <path>|defaults <path>|associate --yes|rename <old> <new>|remove <name>|import <path> [--file <path>] [--output <path>]", "Inspect, export or apply a preset. Legacy CPF import is network-only.", ManagementCommands.Preset));
+                ("preset", "preset list | show <name> | apply <name> <connection> [--file <path>]\n" +
+                    "preset export <path> [--file <path>] | defaults <path> | associate --yes\n" +
+                    "preset rename <old> <new> | remove <name> | import <path>\n" +
+                    "    [--file <path>] --output <new.tpf>\n" +
+                    "preset create|edit <name> [--file <path>] --output <new.tpf>\n" +
+                    "    [--ip4 <address/mask,...|dhcp|exclude>] [--gw4 <address/metric,...|exclude>]\n" +
+                    "    [--ip6 <address/prefix,...|dhcp|exclude>] [--gw6 <address/metric,...|exclude>]\n" +
+                    "    [--dns4 <servers|clear|exclude>] [--dns6 <servers|clear|exclude>]\n" +
+                    "    [--proxy <host:port|off|exclude>] [--address-mode original|exclude]",
+                    "Create starts a new collection unless --file is given. Edit preserves omitted fields.\n" +
+                    "Legacy CPF import reads network settings only.", ManagementCommands.Preset));
+            Group("Adapter tools",
+                ("traffic", "traffic <connection> [--count <samples>]", "Sample receive and transmit rates at one-second intervals.", ManagementCommands.Traffic),
+                ("cleanup", "cleanup <config-guid> --yes", "Remove registry information for a physically absent adapter.\nReinstalling the driver may be necessary.", ManagementCommands.Cleanup));
             Group("Maintenance",
-                ("settings", "settings [show|set <key> <true|false>|import <file>|export <file>]", "Read or change OpenMAC preferences.", ManagementCommands.Settings),
+                ("settings", "settings [show|set <key> <true|false>|import <file>|export <file>]", "Read or change updates, tray, animation, association, kilobytes,\nall-adapters or check-connection.", ManagementCommands.Settings),
                 ("vendor", "vendor [status|lookup <prefix>|search <name>|update] [--count N]", "Search the IEEE vendor list or refresh it.", ManagementCommands.Vendor),
                 ("update", "update [check|download|install --yes]", "Check GitHub releases and verify the setup checksum.", ManagementCommands.Update),
                 ("report", "report [--output <path>]", "Export the same network report as the main window.", ManagementCommands.Report),
                 ("support-info", "support-info [--output <path>]", "Collect limited local diagnostics for review.", ManagementCommands.Report),
                 ("privacy", "privacy [status]", "Read the IPv6 privacy configuration.", ManagementCommands.Status),
-                ("hotspot", "hotspot [status]", "Check for signs of Mobile Hotspot activity.", ManagementCommands.Status));
+                ("hotspot", "hotspot [status]", "Read Mobile Hotspot status for the current internet profile.", ManagementCommands.Status));
             Group("History",
                 ("history", "history [connection] [--count <n>] | history clear --yes", "Show (or clear) the list of MAC address changes.", MiscCommands.History));
             Group("Other",
@@ -118,7 +133,7 @@ namespace Dzmac.Cli.Commands
             using var context = new CliContext(parsed, output, error);
             if (parsed.Has("help") && parsed.Verb != "help")
             {
-                PrintHelp(context, "Usage: omac " + command.Usage + Environment.NewLine + command.Summary);
+                PrintHelp(context, command.Format("Usage: omac "));
                 return ExitCodes.Success;
             }
 
@@ -129,7 +144,7 @@ namespace Dzmac.Cli.Commands
             }
             catch (UsageException ex)
             {
-                return Fail(context, ExitCodes.Usage, "usage", ex.Message + Environment.NewLine + "Usage: omac " + command.Usage);
+                return Fail(context, ExitCodes.Usage, "usage", ex.Message + Environment.NewLine + command.Format("Usage: omac "));
             }
             catch (AdapterNotFoundException ex)
             {
@@ -147,7 +162,7 @@ namespace Dzmac.Cli.Commands
             {
                 return Fail(context, ExitCodes.NetworkError, "network_error", AppError.Describe(ex));
             }
-            catch (Exception ex) when (ex is System.Security.SecurityException || ex is FormatException || ex is DzmacException || ex is AppException || ex is InvalidDataException || ex is IOException
+            catch (Exception ex) when (ex is System.Net.NetworkInformation.NetworkInformationException || ex is System.Security.SecurityException || ex is FormatException || ex is DzmacException || ex is AppException || ex is InvalidDataException || ex is IOException
                 || ex is UnauthorizedAccessException || ex is ArgumentException || ex is Win32Exception || ex is InvalidOperationException || ex is System.Management.ManagementException)
             {
                 Diagnostics.Warning("cli_command_failed", ex.Message, ("command", parsed.Verb));
@@ -251,7 +266,7 @@ namespace Dzmac.Cli.Commands
                     throw new UsageException($"Unknown command '{verb}'.");
                 }
 
-                PrintHelp(context, "Usage: omac " + command.Usage + Environment.NewLine + command.Summary);
+                PrintHelp(context, command.Format("Usage: omac "));
                 return ExitCodes.Success;
             }
 
@@ -272,15 +287,15 @@ namespace Dzmac.Cli.Commands
             text.AppendLine($"OpenMAC {AppIdentity.VersionText} command line");
             text.AppendLine();
             text.AppendLine("Usage: omac <command> [arguments] [--json] [--quiet] [--dry-run] [--elevate]");
-            text.AppendLine("A <connection> is its name (\"Wi-Fi\"), its number from 'omac list', a unique start of the name, its GUID or a MAC address.");
+            text.AppendLine("A <connection> is its name (\"Wi-Fi\"), its number from 'omac list', a name prefix,");
+            text.AppendLine("its GUID or a MAC address. Prefixes must identify one connection.");
             foreach (var (group, verbs) in Groups)
             {
                 text.AppendLine();
                 text.AppendLine(group + ":");
                 foreach (var verb in verbs)
                 {
-                    text.AppendLine("  " + Commands[verb].Usage);
-                    text.AppendLine("      " + Commands[verb].Summary);
+                    text.AppendLine(Commands[verb].Format("  "));
                 }
             }
 

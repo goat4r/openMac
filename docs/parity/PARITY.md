@@ -4,6 +4,8 @@
 
 The public preview keeps the classic layout with original OpenMAC artwork, a separate console, a Tools menu and offline help. The first selection favors a working physical adapter. The sample network preset leaves the MAC alone and the new Automatic IPv4 profile enables DHCP. The installer preserves edited preset files. Adapter details distinguish factory, configured and live addresses. See the [Windows 10 verification record](../verification-1.3.md) for coverage and outstanding checks.
 
+The console supports creating and editing native network presets without overwriting the input, changing one address or gateway at a time, ordering DNS servers, and sampling traffic. The desktop and console share the adapter filter and recovery switches. The support file includes event metadata without raw event messages. Windows tethering status takes precedence over Wi-Fi Direct activity. The preview does not include a background identity agent or complete automation of all desktop actions. The comparisons below describe earlier builds.
+
 ## Historical baseline
 
 **Target baseline:** Technitium MAC Address Changer v6.0.7 (`targets/technitium-tmac`)  

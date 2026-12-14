@@ -1,22 +1,81 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.Eventing.Reader;
 using System.Linq;
 using System.Management;
 using System.Net.NetworkInformation;
 using System.Text;
+using System.Reflection;
+using System.Runtime.InteropServices;
 using Microsoft.Win32;
 
 namespace Dzmac.Core.Automation
 {
     internal static class SupportInfo
     {
-        public static bool PossibleHotspot()
-            => NetworkInterface.GetAllNetworkInterfaces().Any(i => i.OperationalStatus == OperationalStatus.Up &&
-                i.Description.IndexOf("Wi-Fi Direct", StringComparison.OrdinalIgnoreCase) >= 0);
+        // Load WinRT on demand so older versions of Windows can still use the desktop and console.
+        private static string? NativeTetheringState()
+        {
+            const string connectivity = "Windows.Networking.Connectivity";
+            const string operators = "Windows.Networking.NetworkOperators";
+            try
+            {
+                var network = Type.GetType($"{connectivity}.NetworkInformation, {connectivity}, ContentType=WindowsRuntime");
+                var manager = Type.GetType($"{operators}.NetworkOperatorTetheringManager, {operators}, ContentType=WindowsRuntime");
+                var profile = network?.GetMethod("GetInternetConnectionProfile")?.Invoke(null, null);
+                if (profile == null || manager == null) return null;
+                var factory = manager.GetMethods().FirstOrDefault(m => m.Name == "CreateFromConnectionProfile"
+                    && m.IsStatic && m.GetParameters().Length == 1);
+                var instance = factory?.Invoke(null, new[] { profile });
+                return instance == null ? null : manager.GetProperty("TetheringOperationalState")?.GetValue(instance)?.ToString();
+            }
+            catch (Exception ex) when (ex is TargetInvocationException || ex is COMException || ex is TypeLoadException ||
+                ex is System.IO.IOException || ex is UnauthorizedAccessException || ex is NotSupportedException ||
+                ex is MemberAccessException || ex is System.Security.SecurityException || ex is ArgumentException)
+            {
+                Diagnostics.Debug("hotspot_unavailable", ("detail", ex.GetBaseException().Message));
+                return null;
+            }
+        }
 
-        public static string HotspotStatus() => PossibleHotspot()
-            ? "An active Wi-Fi Direct interface may be serving Mobile Hotspot. Restarting an adapter can disconnect clients."
-            : "No active Wi-Fi Direct interface detected. This does not rule out Internet Connection Sharing.";
+        internal static (string State, string Message, bool Warn) DescribeHotspot(string? native, Func<bool> direct)
+        {
+            switch (native)
+            {
+                case "On": return ("on", "Mobile Hotspot is on. Restarting an adapter can disconnect clients.", true);
+                case "Off": return ("off", "Mobile Hotspot is off for the current internet profile.", false);
+                case "InTransition": return ("transition", "Mobile Hotspot is changing state. Restarting an adapter can disconnect clients.", true);
+                default:
+                    return direct()
+                        ? ("unavailable", "Mobile Hotspot status unavailable. Wi-Fi Direct is active and may be used for casting or tethering.", true)
+                        : ("unavailable", "Mobile Hotspot status unavailable. No active Wi-Fi Direct interface detected.", false);
+            }
+        }
+
+        private static bool HasDirectInterface()
+        {
+            try
+            {
+                return NetworkInterface.GetAllNetworkInterfaces().Any(i => i.OperationalStatus == OperationalStatus.Up &&
+                    i.Description.IndexOf("Wi-Fi Direct", StringComparison.OrdinalIgnoreCase) >= 0);
+            }
+            catch (NetworkInformationException ex)
+            {
+                Diagnostics.Debug("wifi_direct_unavailable", ("detail", ex.Message));
+                return false;
+            }
+        }
+
+        internal static (string State, string Message, bool Warn) ReadHotspot()
+            => DescribeHotspot(NativeTetheringState(), HasDirectInterface);
+
+        public static string HotspotStatus() => ReadHotspot().Message;
+
+        public static string? HotspotWarning()
+        {
+            var status = ReadHotspot();
+            return status.Warn ? status.Message : null;
+        }
 
         public static string PrivacyStatus()
         {
@@ -39,6 +98,33 @@ namespace Dzmac.Core.Automation
                 Diagnostics.Debug("ipv6_status_unavailable", ("detail", ex.Message));
             }
             return "IPv6 privacy settings unavailable.";
+        }
+
+        private static void AppendRecentEvents(StringBuilder text)
+        {
+            text.AppendLine().AppendLine("Recent OpenMAC application events (UTC, level, event ID)");
+            try
+            {
+                var query = new EventLogQuery("Application", PathType.LogName, "*[System[Provider[@Name='dzmac']]]")
+                    { ReverseDirection = true };
+                using var reader = new EventLogReader(query);
+                for (var count = 0; count < 10; count++)
+                {
+                    using var entry = reader.ReadEvent();
+                    if (entry == null)
+                    {
+                        if (count == 0) text.AppendLine("No matching events.");
+                        break;
+                    }
+                    // Event text and properties can include adapter names, addresses and local paths.
+                    text.AppendLine($"{entry.TimeCreated?.ToUniversalTime():u}  level {entry.Level}  ID {entry.Id}");
+                }
+            }
+            catch (Exception ex) when (ex is EventLogException || ex is UnauthorizedAccessException ||
+                ex is System.Security.SecurityException || ex is NotSupportedException || ex is System.ComponentModel.Win32Exception)
+            {
+                text.AppendLine("Application log unavailable.");
+            }
         }
 
         public static string Create(IEnumerable<NetworkAdapter> adapters)
@@ -76,6 +162,7 @@ namespace Dzmac.Core.Automation
                     or "not_found" or "invalid_input" ? record.Code : "unknown";
                 text.AppendLine($"{record.Time:u} {action} {code}");
             }
+            AppendRecentEvents(text);
             return text.ToString();
         }
     }

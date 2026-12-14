@@ -245,7 +245,7 @@ namespace Dzmac.Cli.Commands
 
             context.Say($"Changing {adapter.Name} to {CliContext.Dashed(target)}...");
             var options = Options(context, action);
-            if (SupportInfo.PossibleHotspot()) context.Warn(SupportInfo.HotspotStatus());
+            if (SupportInfo.HotspotWarning() is string warning) context.Warn(warning);
             var result = ConnectionRecovery.Apply(adapter, target, options, seconds);
             return Report(context, adapter, result);
         }

@@ -1,6 +1,6 @@
 # OpenMAC 1.3.0 plan (public edition)
 
-**December 14 checkpoint.** The local preview builds. The sections below describe the original plan. See [verification and remaining gaps](verification-1.3.md) for the current status. The public release is pending owner approval.
+**December 14 checkpoint.** The local preview builds. The numbered items below record the original scope. Some features are excluded from this build. See [verification and remaining gaps](verification-1.3.md) for the current status. The public release is pending owner approval.
 
 Branch `release-1.3` (worktree `lab/openmac-1.3`), cut from public `main` at `acedbec`.
 Ships as one release, 1.3.0, after VM testing. Nothing is pushed or released without the owner's go-ahead.
@@ -82,3 +82,18 @@ installer build, then ask the owner before pushing to `main` and publishing v1.3
 - 2026-12-14: Phase B done (look port, original splash/About art and icons; help page and default files still to replace in Phase E). Phase A done: CI on main, 30 s adapter state timeout with SetupAPI fallback, original MAC from the permanent address (driver IOCTL, MSFT_NetAdapter), MacOperations service with change history and interrupted-change notice, verified updater (SHA256SUMS.txt), portable zip and checksums in Build-Setup, logged catches, SecureRandom. 307 tests pass.
 - 2026-12-14, b3c6fcb. Started the verb CLI. This checkpoint had an ObjectListView resource failure and a malformed XML comment in the console manifest.
 - 2026-12-14, local preview. Restored the resource props and console project, connected the installer and PATH, replaced the help assets, generated the default presets and IEEE database, and updated the packaging and draft workflow. Added CLI network administration, settings, presets, reports, diagnostics and update commands. Added Tools, connection recovery, restore-all, tray and history controls. Rebuilt and passed 317 tests. The Windows 10 VM passed 50 CLI cases and shut down cleanly. See [verification](verification-1.3.md) for scope and limits.
+
+## Current preview scope
+
+The latest local build passed 326 automated tests and 65 installed console cases. The console can now create and edit network presets, manage individual IP addresses, gateways and DNS entries, sample traffic, and share the adapter filter and connection preferences with the desktop. The support export includes recent Windows event metadata. The hotspot check consults the Windows tethering API before using Wi-Fi Direct as a fallback. Recovery waits for the requested interval and verifies the live address after undo.
+
+| Original request | Preview behavior |
+|---|---|
+| Reliability and packaging | Bounded restart waits, operation history, interrupted-change notice, factory and live address display, HTTPS vendor refresh, verified updater, original help, installer, portable archive and draft package manifests |
+| Network recovery | Keep or Undo in the desktop app and a timed check in the console. The check measures the local link, usable IP and a previously responsive IPv4 gateway |
+| User interface and scripting | Classic desktop, tray history, restore and support, a console with JSON results, and an inspection command on the clipboard |
+| Diagnostics | Driver and address information, event metadata, IPv6 privacy status and Mobile Hotspot status |
+| Exclusions | No background identity rules, scheduled rotation or reapplication, automatic startup task, linked hostname or DHCP identifier changes, or hotspot cloning. No one-click rotation in the tray. The CLI edits network fields and can restore or exclude the address field. Some GUI choices remain unavailable in scripts |
+| Distribution | Unsigned local preview. Signing needs owner configuration. Publishing requires approval |
+
+See [the verification record](verification-1.3.md) for test details and limitations.

@@ -12,7 +12,10 @@ Install .NET Framework 4.8.1. See [GitHub releases](https://github.com/goat4r/op
 omac version --json
 omac list --physical
 omac show 1 --json
-omac help dhcp
+omac traffic 1 --count 3 --json
+omac preset create Office --ip4 dhcp --output Office.tpf
+omac preset show Office --file Office.tpf --json
+omac help preset
 omac report --output network.txt
 ```
 
@@ -23,8 +26,10 @@ The desktop app requests administrator rights. The console runs as the current u
 - Tools → Adapter details distinguishes the driver-reported factory address, the configured override and the live address. Driver support is an estimate.
 - The Tools and tray menus offer history, restore all and a support summary. History is stored in `%ProgramData%\OpenMAC\history.jsonl`. Review files before sharing. Reports include device identifiers.
 - The connection check offers Keep or Undo after a direct change with automatic restart. When the timer expires, a previously working connection that still appears down triggers recovery. The check measures local connectivity. Internet service can still be unavailable.
-- Mobile Hotspot warnings use Wi-Fi Direct activity as a clue. Casting can trigger the same warning. The privacy command reads Windows IPv6 settings.
-- Presets support IPv4, IPv6 and Windows proxy settings. Sample Network contains static addresses that might conflict with an existing network. New installations include an Automatic IPv4 profile. Upgrades can retain the old presets.
+- Mobile Hotspot status uses Windows tethering information for the current profile. When that is unavailable, the Wi-Fi Direct warning can also indicate casting. The privacy command reads Windows IPv6 settings.
+- Use Tools → Save support info to file to export driver details and recent event IDs without the raw event messages. The console equivalent is `omac support-info --output support.txt`.
+- The console can add or remove individual addresses and gateways, reorder DNS servers and sample traffic. Use `omac help settings` for shared preferences. Restart the desktop app after changing them from the console.
+- Create and edit presets in new files with `omac preset create` and `omac preset edit`. Presets support IPv4, IPv6 and Windows proxy settings. Sample Network contains static addresses that might conflict with an existing network. New installations include an Automatic IPv4 profile. Upgrades can retain the old presets.
 - The offline vendor list comes from the [IEEE MA-L CSV](https://standards-oui.ieee.org/oui/oui.csv). Rebuild it with `python tools/Build-Oui.py path/to/oui.csv`. The app refreshes vendor data over HTTPS.
 
 Read the [offline guide](installer/help.html), [command reference](installer/CLIHelp.txt) and [release checklist](docs/plan-1.3.md). File bugs in the [issue tracker](https://github.com/goat4r/openMac/issues).

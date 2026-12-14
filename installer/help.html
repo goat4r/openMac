@@ -16,13 +16,17 @@ aside{border-left:4px solid #d69425;background:#fff6df;padding:1em}
 <h2 id="start">Choose a connection</h2>
 <p>Check the connection name and device description. Use Options → Show All Adapters to include virtual interfaces. Press F5 to refresh. File → Export Text Report saves the current network configuration.</p>
 <p>The factory address comes from the driver when available. Some drivers only expose a saved or live address. A configured override is what Windows has stored. The live address is what the device reports now. These can differ until the next restart.</p>
+<p>Tools → Mobile Hotspot and IPv6 privacy shows the current Windows tethering state. If Windows cannot report a state, an active Wi-Fi Direct interface can indicate either casting or tethering.</p>
 <h2 id="restore">Recover a connection</h2>
 <p>Use Restore Original to remove an override. If automatic restart is off, restart the connection to apply the change. Check the live address again. For an adapter that uses DHCP, choose Action → DHCPv4 → Renew IP. Check your gateway, DNS and proxy if connectivity has not returned.</p>
-<p>Use Change History to review recent results. Restore All affects multiple connections. It leaves IP, DNS and proxy preferences in place. The support summary omits network addresses by design. Review it before sharing.</p>
+<p>With Tools → Check connection after change selected, choose Keep or Undo after a direct change and restart. When the timer expires, OpenMAC tries to restore the previous setting if the selected connection was working and is now down. Check the live address and lease after recovery. A working local link does not guarantee internet access.</p>
+<p>Use Change History to review recent results. Restore All affects multiple connections. It leaves IP, DNS and proxy preferences in place. Tools → Save support info to file includes driver details and recent event IDs. The summary omits raw event messages. Review it before sharing.</p>
 <h2 id="profiles">Work with presets</h2>
 <p>Open a .tpf file from File. Inspect the selected settings before applying them. Save As preserves the original. Automatic IPv4 enables DHCP. Sample Network contains example static addresses that may conflict with your network. Legacy .cpf imports carry network settings only.</p>
+<p>To build a new file, run <code>omac preset create Office --ip4 dhcp --output office.tpf</code>. Inspect it with <code>omac preset show Office --file office.tpf</code>. Use <code>omac help preset</code> to edit a copy or add IPv6, DNS, gateways and proxy settings.</p>
 <h2 id="cli">Run from a console</h2>
 <p>Open a new terminal after setup. For portable use, run <code>.\omac.exe</code> from the extracted directory. Try <code>omac list --json</code>, <code>omac show 1</code> and <code>omac help report</code>. Changes to adapters require administrator rights. See the <a href="CLIHelp.txt">command reference</a>.</p>
+<p>Use <code>omac help ip</code> to add and remove entries or <code>omac traffic 1 --count 3</code> to read rates. The console and desktop share the adapter filter and connection check. Close the desktop app before editing these switches with <code>omac settings set</code>.</p>
 <h2>Update and get help</h2>
 <p>The vendor list uses <a href="https://standards-oui.ieee.org/">IEEE assignments</a>. Update it from Help. OpenMAC checks <a href="https://github.com/goat4r/openMac/releases">GitHub releases</a> for new versions. A checksum verifies file integrity. It does not authenticate the publisher.</p>
 <p><a href="https://github.com/goat4r/openMac/issues">Report a problem</a> with your version, driver, steps and result. Remove personal information from reports and screenshots.</p>

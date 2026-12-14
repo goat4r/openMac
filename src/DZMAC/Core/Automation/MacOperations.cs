@@ -91,7 +91,7 @@ namespace Dzmac.Core.Automation
                 throw new ArgumentNullException(nameof(adapter));
             }
 
-            options.Action = "restore";
+            if (options.Action != "rollback") options.Action = "restore";
             var previous = adapter.GetLiveLinkAddress();
             var record = NewRecord(adapter, options, previous, adapter.OriginalMacAddress);
             MacOperationResult result;

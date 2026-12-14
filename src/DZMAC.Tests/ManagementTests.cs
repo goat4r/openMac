@@ -138,6 +138,105 @@ public class ManagementTests
     }
 
     [TestMethod]
+    public void DelayedLossTriggersRecoveryOnlyAfterFullWindow()
+    {
+        var ready = true;
+        var waited = 0;
+        Assert.IsTrue(ConnectionRecovery.AwaitDecision(true, 12, () => ready, null, duration =>
+        {
+            waited += duration;
+            ready = false;
+        }));
+        Assert.AreEqual(12000, waited);
+        Assert.IsFalse(ConnectionRecovery.AwaitDecision(true, 10, () => false, _ => true, _ => Assert.Fail()));
+        Assert.IsTrue(ConnectionRecovery.AwaitDecision(false, 10, () => true, _ => false, _ => Assert.Fail()));
+        Assert.IsFalse(ConnectionRecovery.AwaitDecision(true, 10, () => true, _ => null, _ => Assert.Fail()));
+        Assert.IsFalse(ConnectionRecovery.AwaitDecision(false, 10, () => false, null, _ => Assert.Fail()));
+    }
+
+    [TestMethod]
+    public void CreateEditAndInspectPresetsPreservesOtherFamilies()
+    {
+        var dir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"))).FullName;
+        try
+        {
+            var source = Path.Combine(dir, "input.tpf");
+            var edited = Path.Combine(dir, "edited.tpf");
+            var combined = Path.Combine(dir, "combined.tpf");
+            Run(0, "preset", "create", "Dual", "--ip4", "192.0.2.9/24,192.0.2.10/255.255.255.0",
+                "--gw4", "192.0.2.1/7", "--dns4", "192.0.2.1,192.0.2.2", "--ip6", "2001:db8::1/64",
+                "--gw6", "2001:db8::2/30", "--dns6", "2001:db8::3", "--proxy", "[2001:db8::5]:8080", "--output", source);
+            Run(0, "preset", "edit", "Dual", "--file", source, "--output", edited, "--ip4", "dhcp", "--dns4", "clear");
+            var dual = NetworkPresetSettings.Read(source, "Dual");
+            Assert.AreEqual(2, dual.Ipv4!.Addresses!.Length);
+            Assert.AreEqual("255.255.255.0", dual.Ipv4.Addresses[0].Mask);
+            Assert.AreEqual(7, dual.Ipv4.Gateways![0].Metric);
+            var changed = NetworkPresetSettings.Read(edited, "Dual");
+            Assert.IsTrue(changed.Ipv4!.UseDhcp);
+            Assert.IsNull(changed.Ipv4.Gateways);
+            Assert.AreEqual(0, changed.Ipv4.Dns!.Length);
+            Assert.AreEqual(64, changed.Ipv6!.Addresses![0].Value);
+            Assert.AreEqual(30, changed.Ipv6.Gateways![0].Value);
+            Assert.AreEqual("2001:db8::3", changed.Ipv6.Dns![0]);
+            Assert.AreEqual(8080, changed.Proxy!.Port);
+            StringAssert.Contains(Run(0, "preset", "show", "Dual", "--file", edited), "2001:db8::3");
+            Run(0, "preset", "create", "Auto", "--file", edited, "--ip6", "dhcp", "--output", combined);
+            Assert.AreEqual(2, TpfSerializer.Load(combined).Presets.Count);
+            Assert.AreEqual(1, TpfSerializer.Load(source).Presets.Count);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [TestMethod]
+    public void InvalidNetworkEditsCannotChangeFiles()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        foreach (var pair in new[] { "--ip4 192.0.2.1/33", "--ip6 2001:db8::1/129", "--gw4 192.0.2.1/-1",
+            "--gw6 2001:db8::1/65536", "--dns4 192.0.2.1,192.0.2.1", "--proxy invalid", "--ip6 127.0.0.1/64" })
+            Run(2, "preset", "create", "Bad", pair.Split(' ')[0], pair.Split(' ')[1], "--output", path);
+        Run(2, "preset", "create", "Bad", "--ip4", "dhcp", "--gw4", "192.0.2.1/3", "--output", path);
+        Run(2, "preset", "apply", "Automatic IPv4", "1", "--dns4", "clear", "--dry-run");
+        Run(0, "preset", "create", "Auto", "--ip4", "dhcp", "--dry-run", "--output", path);
+        Assert.IsFalse(File.Exists(path));
+    }
+
+    [TestMethod]
+    public void ValidateIndividualEntriesAndAdapterActionsBeforeResolving()
+    {
+        Run(2, "ip", "test", "add", "192.0.2.1/33", "--dry-run");
+        Run(2, "dns", "test", "remove", "2001:db8::1", "--dry-run");
+        Run(2, "gateway", "test", "up", "192.0.2.1", "--dry-run");
+        Run(2, "traffic", "test", "--count", "0");
+        Run(2, "cleanup", "Wi-Fi", "--dry-run");
+        Run(2, "cleanup", Guid.NewGuid().ToString());
+        Assert.AreEqual(24, PresetEditor.Entries("192.0.2.1/255.255.255.0", false, true).Single().Value);
+    }
+
+    [TestMethod]
+    public void DesktopPreferencesRoundTripIndependentlyOfLegacySettings()
+    {
+        var dir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"))).FullName;
+        try
+        {
+            var path = Path.Combine(dir, "settings");
+            Assert.IsFalse(DesktopPreferences.Read(path, false).AllAdapters);
+            var prefs = new DesktopPreferences { AllAdapters = true, CheckConnection = false };
+            prefs.Save(path);
+            Assert.IsTrue(DesktopPreferences.Read(path).AllAdapters);
+            Assert.IsFalse(DesktopPreferences.Read(path).CheckConnection);
+            prefs.CheckConnection = true;
+            prefs.Save(path);
+            Assert.IsTrue(DesktopPreferences.Read(path).CheckConnection);
+            File.WriteAllText(path + ".options", "malformed");
+            Assert.IsTrue(DesktopPreferences.Read(path).CheckConnection);
+            Assert.IsFalse(File.Exists(path));
+            Run(0, "settings", "set", "check-connection", "true", "--dry-run");
+            Run(0, "settings", "set", "all-adapters", "false", "--dry-run");
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [TestMethod]
     public void PreviewDoesNotWriteReportsOrSettings()
     {
         var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
@@ -146,5 +245,73 @@ public class ManagementTests
         Run(0, "report", "--output", path, "--dry-run");
         Run(0, "update", "install", "--dry-run");
         Assert.IsFalse(File.Exists(path));
+    }
+
+    [TestMethod]
+    public void HotspotUsesDirectInterfacesOnlyWhenNativeStateIsUnknown()
+    {
+        bool Never() => throw new InvalidOperationException("Unexpected fallback");
+        Assert.IsFalse(SupportInfo.DescribeHotspot("Off", Never).Warn);
+        Assert.IsTrue(SupportInfo.DescribeHotspot("On", Never).Warn);
+        Assert.AreEqual("transition", SupportInfo.DescribeHotspot("InTransition", Never).State);
+        Assert.IsTrue(SupportInfo.DescribeHotspot("Unknown", () => true).Warn);
+        Assert.IsFalse(SupportInfo.DescribeHotspot(null, () => false).Warn);
+        Assert.AreEqual("unavailable", SupportInfo.DescribeHotspot(null, () => true).State);
+    }
+
+    [TestMethod]
+    public void HelpListsPresetFieldsAndKeepsUsageReadable()
+    {
+        var help = CommandRouter.HelpText();
+        foreach (var line in help.Split('\n')) Assert.IsTrue(line.TrimEnd().Length <= 105, line);
+        StringAssert.Contains(Run(0, "help", "preset"), "--dns6");
+        StringAssert.Contains(Run(0, "preset", "--help"), "--address-mode");
+        StringAssert.Contains(Run(0, "help", "settings"), "check-connection");
+    }
+
+    [TestMethod]
+    public void SupportSummaryDoesNotCopyRawDiagnostics()
+    {
+        var previous = ChangeHistory.Folder;
+        var folder = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        try
+        {
+            ChangeHistory.Folder = folder;
+            ChangeHistory.Append(new ChangeRecord { Connection = "private-connection", Action = "rollback",
+                Message = "private-message", Previous = "private-address", Code = "private-code" });
+            var report = SupportInfo.Create(Array.Empty<NetworkAdapter>());
+            StringAssert.Contains(report, "rollback unknown");
+            StringAssert.Contains(report, "Recent OpenMAC application events");
+            Assert.IsFalse(report.Contains("private-"));
+        }
+        finally
+        {
+            ChangeHistory.Folder = previous;
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+        }
+    }
+
+    [TestMethod]
+    public void ClassicMenusHonorItemAvailabilityEvenWhenTheBackingMenuIsClosed()
+    {
+        using var parent = new System.Windows.Forms.ToolStripMenuItem("Options");
+        using var source = new System.Windows.Forms.ToolStripMenuItem("Show All Adapters") { CheckOnClick = true };
+        parent.DropDownItems.Add(source);
+        using var menu = new System.Windows.Forms.MenuItem("Options");
+        var command = new System.Windows.Forms.MenuItem("Show All Adapters") { Tag = source };
+        menu.MenuItems.Add(command);
+        Assert.IsFalse(source.Visible);
+        Dzmac.Forms.MainForm.SyncNativeMenu(menu);
+        Assert.IsTrue(command.Enabled);
+        source.PerformClick();
+        Dzmac.Forms.MainForm.SyncNativeMenu(menu);
+        Assert.IsTrue(command.Checked);
+        source.Enabled = false;
+        Dzmac.Forms.MainForm.SyncNativeMenu(menu);
+        Assert.IsFalse(command.Enabled);
+        source.Enabled = true;
+        source.Available = false;
+        Dzmac.Forms.MainForm.SyncNativeMenu(menu);
+        Assert.IsFalse(command.Enabled);
     }
 }

@@ -529,13 +529,15 @@ namespace Dzmac.Forms
             return null;
         }
 
-        private static void SyncNativeMenu(MenuItem menu)
+        internal static void SyncNativeMenu(MenuItem menu)
         {
             foreach (MenuItem item in menu.MenuItems)
             {
                 if (item.Tag is ToolStripMenuItem source)
                 {
-                    item.Enabled = source.Enabled && source.Visible;
+                    // The backing ToolStrip dropdown stays closed while the Win32 menu is open.
+                    // Visible includes the parent window's state. Available records the item's own setting.
+                    item.Enabled = source.Enabled && source.Available;
                     item.Checked = source.Checked;
                     if (source.Name == "ToggleAdapterEnabledItem")
                     {

@@ -14,7 +14,11 @@ namespace Dzmac.Forms
 
         private MenuItem ManagementMenu()
         {
-            _protectConnection.Click += (_, _) => _protectConnection.Checked = !_protectConnection.Checked;
+            _protectConnection.Click += (_, _) =>
+            {
+                _protectConnection.Checked = !_protectConnection.Checked;
+                SaveDesktopPreferences();
+            };
             return new MenuItem("&Tools", new[]
             {
                 new MenuItem("Adapter &details...", (_, _) => AdapterDetails()),
@@ -23,8 +27,25 @@ namespace Dzmac.Forms
                 new MenuItem("&Restore all...", async (_, _) => await RestoreAllAsync()),
                 new MenuItem("-"), _protectConnection,
                 new MenuItem("Mobile &Hotspot and IPv6 privacy...", (_, _) => ShowNetworkStatus()),
-                new MenuItem("Copy &support info", (_, _) => CopySupport())
+                new MenuItem("Copy &support info", (_, _) => CopySupport()),
+                new MenuItem("Save support info to &file...", (_, _) => CopySupport(save: true))
             });
+        }
+
+        private void SaveDesktopPreferences()
+        {
+            try
+            {
+                new DesktopPreferences
+                {
+                    AllAdapters = ShowAllAdaptersItem!.Checked,
+                    CheckConnection = _protectConnection.Checked
+                }.Save(_preferencesPath);
+            }
+            catch (Exception ex) when (ex is System.IO.IOException || ex is UnauthorizedAccessException || ex is System.Security.SecurityException)
+            {
+                AppError.Show(ex, this);
+            }
         }
 
         private void AdapterDetails()
@@ -80,21 +101,29 @@ namespace Dzmac.Forms
 
         private void CopyText(string text, string note)
         {
-            try { Clipboard.SetText(text); MainStatusBar!.Text = note; }
+            try { Clipboard.SetText(text); _notificationArea.Notify(note); }
             catch (System.Runtime.InteropServices.ExternalException ex) { AppError.Show(ex, this); }
         }
 
-        private async void CopySupport()
+        private async void CopySupport(bool save = false)
         {
             try
             {
+                var path = save ? TmacFileDialog.Save(this, "Save Support Information", "Text File (*.txt)|*.txt", "txt") : null;
+                if (save && path == null) return;
                 var text = await Task.Run(() =>
                 {
                     var adapters = NetworkAdapterFactory.GetNetworkAdapters(_vm).ToList();
                     try { return SupportInfo.Create(adapters); }
                     finally { foreach (var adapter in adapters) adapter.Dispose(); }
                 });
-                if (!IsDisposed) CopyText(text, "Support information copied. Review before sharing.");
+                if (IsDisposed) return;
+                if (path == null) CopyText(text, "Support information copied. Review before sharing.");
+                else
+                {
+                    Dzmac.Core.Reporting.TextNetworkReportBuilder.WriteFile(path, text);
+                    _notificationArea.Notify("Support information saved. Review before sharing.");
+                }
             }
             catch (Exception ex) { if (!IsDisposed) AppError.Show(ex, this); }
         }

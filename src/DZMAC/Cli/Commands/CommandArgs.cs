@@ -100,7 +100,7 @@ namespace Dzmac.Cli.Commands
         /// <summary>Options that take a value as the next argument (others are flags unless written --name=value).</summary>
         internal static readonly HashSet<string> ValueOptions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "mode", "count", "file", "rollback", "timeout", "output", "result-file",
+            "mode", "count", "ip4", "ip6", "gw4", "gw6", "dns4", "dns6", "proxy", "address-mode", "file", "rollback", "timeout", "output", "result-file",
         };
 
         public void Validate(string usage)
@@ -110,7 +110,7 @@ namespace Dzmac.Cli.Commands
             {
                 var key = option.Key.ToLowerInvariant();
                 if (key != "result-file" && !GlobalFlags.Contains(key) &&
-                    !usage.Split(' ', '[', ']', '|').Contains("--" + key))
+                    !usage.Split(' ', '[', ']', '|', '\n', '\r').Contains("--" + key))
                     throw new UsageException($"Unknown option --{key}.");
                 if (ValueOptions.Contains(key) && string.IsNullOrWhiteSpace(option.Value))
                     throw new UsageException($"--{key} needs a value.");
@@ -121,8 +121,8 @@ namespace Dzmac.Cli.Commands
             var max = Verb switch
             {
                 "version" or "list" or "restore-all" or "report" or "support-info" => 0,
-                "set" or "ip" or "dns" or "gateway" or "dhcp" or "proxy" or "vendor" => 2,
-                "settings" or "preset" => 3,
+                "set" or "dhcp" or "proxy" or "vendor" => 2,
+                "settings" or "preset" or "ip" or "dns" or "gateway" => 3,
                 _ => 1,
             };
             if (Positionals.Count > max) throw new UsageException("Too many arguments.");

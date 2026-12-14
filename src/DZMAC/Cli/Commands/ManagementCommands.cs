@@ -45,6 +45,8 @@ namespace Dzmac.Cli.Commands
             var name = c.Args.Positional(0, "connection");
             var ipv6 = c.Args.Has("ipv6");
             var value = c.Args.OptionalPositional(1);
+            if (c.Args.Positionals.Count == 3)
+                return EditEntry(c, name, ipv6, value!.ToLowerInvariant(), c.Args.Positional(2, "entry"));
             var flag = c.Args.Verb switch
             {
                 "ip" => "-i", "dns" => "-d", "gateway" => "-g",
@@ -86,6 +88,86 @@ namespace Dzmac.Cli.Commands
             return 0;
         }
 
+        private static int EditEntry(CliContext c, string name, bool ipv6, string action, string value)
+        {
+            var setting = c.Args.Verb switch
+            {
+                "ip" => IpSetting.Address, "gateway" => IpSetting.Gateway, "dns" => IpSetting.DnsServer,
+                _ => throw new UsageException("Choose ip, gateway or dns.")
+            };
+            var edit = action switch
+            {
+                "add" => IpEdit.Add, "remove" => IpEdit.Remove,
+                "up" when setting == IpSetting.DnsServer => IpEdit.MoveUp,
+                "down" when setting == IpSetting.DnsServer => IpEdit.MoveDown,
+                _ => throw new UsageException("Use add or remove. DNS also accepts up and down.")
+            };
+            System.Net.IPAddress address;
+            var amount = 0;
+            if (edit == IpEdit.Add && setting != IpSetting.DnsServer)
+            {
+                var items = PresetEditor.Entries(value, ipv6, setting == IpSetting.Address);
+                if (items.Length != 1) throw new UsageException("Edit one entry at a time.");
+                address = items[0].Address;
+                amount = items[0].Value;
+            }
+            else address = PresetEditor.ParseIp(value, ipv6);
+            using var adapter = AdapterSelector.Resolve(name, c.Vendors);
+            var plan = Ipv6PresetPlan.ReadAdapterAndPlanEdit(adapter.ConfigId, setting, edit, address, amount, ipv6);
+            var description = $"{edit} {setting} {value} on {adapter.Name}";
+            if (c.DryRun) return Preview(c, description);
+            c.RequireAdministrator("Editing network entries");
+            plan.ApplyAsync().GetAwaiter().GetResult();
+            return Done(c, "Applied " + description + ".");
+        }
+
+        public static int Traffic(CliContext c)
+        {
+            var count = c.Args.GetInt("count", 1, 1, TrafficHistory.Capacity);
+            using var adapter = AdapterSelector.Resolve(c.Args.Positional(0, "connection"), c.Vendors);
+            var nic = adapter.TrafficInterface;
+            var samples = new List<object>();
+            var lines = new List<string>();
+            var previous = nic.GetIPStatistics();
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            for (var i = 0; i < count; i++)
+            {
+                System.Threading.Thread.Sleep(1000);
+                var current = nic.GetIPStatistics();
+                var elapsed = clock.Elapsed.TotalSeconds;
+                clock.Restart();
+                var received = Math.Max(0, current.BytesReceived - previous.BytesReceived);
+                var sent = Math.Max(0, current.BytesSent - previous.BytesSent);
+                var rx = (long)Math.Round(received / elapsed);
+                var tx = (long)Math.Round(sent / elapsed);
+                samples.Add(new { receivedBytes = current.BytesReceived, sentBytes = current.BytesSent,
+                    receivedBytesPerSecond = rx, sentBytesPerSecond = tx, time = DateTimeOffset.UtcNow.ToString("o") });
+                lines.Add($"{adapter.Name}  Received {rx} B/s  Sent {tx} B/s");
+                previous = current;
+            }
+            var json = CliContext.Ok();
+            json["connection"] = adapter.Name;
+            json["samples"] = samples;
+            c.Result(json, lines.ToArray());
+            return 0;
+        }
+
+        public static int Cleanup(CliContext c)
+        {
+            if (!Guid.TryParse(c.Args.Positional(0, "configuration GUID"), out var id) || id == Guid.Empty)
+                throw new UsageException("Supply the exact configuration GUID from show.");
+            if (!c.DryRun && !c.Args.Yes) throw new UsageException("Confirm permanent cleanup with --yes.");
+            using var adapter = AdapterSelector.Resolve(id.ToString("B"), c.Vendors);
+            if (!Guid.TryParse(adapter.ConfigId, out var current) || current != id || adapter.Enabled ||
+                adapter.TrafficInterface.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.NotPresent)
+                throw new InvalidOperationException("Only a physically removed adapter can be cleaned up.");
+            if (c.DryRun) return Preview(c, "Remove registry information for " + adapter.Name);
+            c.RequireAdministrator("Removing adapter registry information");
+            var result = new AdapterAdminService().DeleteAdapterFromRegistry(adapter);
+            if (!result.IsSuccess) throw new InvalidOperationException(result.Message);
+            return Done(c, "Removed registry information for " + adapter.Name);
+        }
+
         public static int Proxy(CliContext c)
         {
             var action = Sub(c);
@@ -115,6 +197,12 @@ namespace Dzmac.Cli.Commands
         public static int Preset(CliContext c)
         {
             var action = Sub(c, "list");
+            if (action is not ("create" or "edit") && PresetEditor.HasFields(c.Args))
+                throw new UsageException("Preset fields require create or edit.");
+            if (action is "associate" or "defaults" && c.Args.Has("file"))
+                throw new UsageException("This action does not read --file.");
+            if (action == "associate" && c.Args.Has("output"))
+                throw new UsageException("This action does not write --output.");
             if (action == "associate")
             {
                 Arity(c, 1);
@@ -127,7 +215,17 @@ namespace Dzmac.Cli.Commands
                     : "Registered OpenMAC. Select the default in Windows Settings.");
             }
             var path = c.Args.Get("file") ?? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Default.tpf");
-            var file = action == "defaults" || (c.Args.Get("file") == null && !File.Exists(path)) ? TpfDefaults.CreateDefaultFile() : LegacyCpfImporter.LoadForImport(path, out _);
+            var file = action == "create" && !c.Args.Has("file") ? new TpfFile()
+                : action == "defaults" || (c.Args.Get("file") == null && !File.Exists(path)) ? TpfDefaults.CreateDefaultFile() : LegacyCpfImporter.LoadForImport(path, out _);
+            if (action is "create" or "edit")
+            {
+                Arity(c, 2);
+                var output = c.Args.Require("output", "a new .tpf file");
+                NewFile(output);
+                var rewritten = PresetEditor.Edit(file, c.Args.Positional(1, "name"), action == "create", c.Args);
+                if (c.DryRun) return Preview(c, "Write " + output);
+                return WritePreset(c, output, rewritten);
+            }
             if (action is "rename" or "remove" or "import")
             {
                 Arity(c, action == "rename" ? 3 : 2);
@@ -155,7 +253,7 @@ namespace Dzmac.Cli.Commands
                 if (c.DryRun) return Preview(c, "Write edited presets to " + destination);
                 return WritePreset(c, destination, rewritten);
             }
-            if (c.Args.Has("output")) throw new UsageException("--output is for import, remove and rename.");
+            if (c.Args.Has("output")) throw new UsageException("--output is for create, edit, import, remove and rename.");
             switch (action)
             {
                 case "list":
@@ -180,7 +278,17 @@ namespace Dzmac.Cli.Commands
                         details["ipv4"] = settings.Ipv4 != null;
                         details["ipv6"] = settings.Ipv6 != null;
                         details["proxy"] = settings.Proxy != null;
-                        c.Result(details, name, $"MAC {settings.MacMode}, IPv4 {details["ipv4"]}, IPv6 {details["ipv6"]}, proxy {details["proxy"]}");
+                        var fields = PresetEditor.Describe(settings);
+                        details["fields"] = fields;
+                        var lines = new List<string> { name, "Address mode " + settings.MacMode };
+                        foreach (var pair in fields)
+                        {
+                            var text = pair.Value is string[] entries
+                                ? entries.Length == 0 ? "clear" : string.Join(", ", entries)
+                                : pair.Value as string ?? "unchanged";
+                            lines.Add(pair.Key + "  " + text);
+                        }
+                        c.Result(details, lines.ToArray());
                         return 0;
                     }
                     if (file.ParseWarnings.Count != 0) throw new InvalidDataException("Review the preset file warnings before applying.");
@@ -188,7 +296,7 @@ namespace Dzmac.Cli.Commands
                     {
                         if (c.DryRun) return Preview(c, "Apply " + name + " to " + adapter.Name);
                         c.RequireAdministrator("Applying a preset");
-                        if (SupportInfo.PossibleHotspot()) c.Warn(SupportInfo.HotspotStatus());
+                        if (SupportInfo.HotspotWarning() is string warning) c.Warn(warning);
                         if (!settings.Apply(adapter)) c.Warn("Windows could not notify other applications about the saved proxy.");
                         return Done(c, "Applied " + name + ". Stored address changes take effect after restart.");
                     }
@@ -219,11 +327,13 @@ namespace Dzmac.Cli.Commands
             var local = TmacSettings.LocalPath;
             var path = action == "import" ? c.Args.Positional(1, "source") : local;
             var prefs = action == "import" || File.Exists(path) ? TmacSettings.Load(path) : new TmacSettings(true, true, true, true, true);
+            var desktop = DesktopPreferences.Read(local);
             var fields = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase)
             {
                 ["updates"] = prefs.AutomaticUpdatesEnabled, ["tray"] = prefs.ShowTrayIcon,
                 ["animation"] = prefs.AnimateTrayIcon, ["association"] = prefs.CheckFileAssociation,
-                ["kilobytes"] = prefs.ShowSpeedInKBytes
+                ["kilobytes"] = prefs.ShowSpeedInKBytes,
+                ["all-adapters"] = desktop.AllAdapters, ["check-connection"] = desktop.CheckConnection
             };
             switch (action)
             {
@@ -239,6 +349,15 @@ namespace Dzmac.Cli.Commands
                     if (!fields.ContainsKey(key) || !bool.TryParse(c.Args.Positional(2, "boolean"), out var enabled))
                         throw new UsageException("Choose " + string.Join(", ", fields.Keys) + " and true or false.");
                     fields[key] = enabled;
+                    if (key.Equals("all-adapters", StringComparison.OrdinalIgnoreCase) ||
+                        key.Equals("check-connection", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (c.DryRun) return Preview(c, "Set " + key + " to " + enabled);
+                        desktop.AllAdapters = fields["all-adapters"];
+                        desktop.CheckConnection = fields["check-connection"];
+                        desktop.Save(local);
+                        return Done(c, "Saved " + key + ". Reopen OpenMAC to load the change.");
+                    }
                     prefs = prefs.WithPreferences(fields["updates"], fields["tray"], fields["animation"], fields["association"], fields["kilobytes"]);
                     break;
                 case "export":
@@ -349,8 +468,16 @@ namespace Dzmac.Cli.Commands
         public static int Status(CliContext c)
         {
             if (Sub(c, "status") != "status") throw new UsageException("Use status.");
-            var text = c.Args.Verb == "hotspot" ? SupportInfo.HotspotStatus() : SupportInfo.PrivacyStatus();
             var json = CliContext.Ok();
+            string text;
+            if (c.Args.Verb == "hotspot")
+            {
+                var status = SupportInfo.ReadHotspot();
+                text = status.Message;
+                json["state"] = status.State;
+                json["warning"] = status.Warn;
+            }
+            else text = SupportInfo.PrivacyStatus();
             json["status"] = text;
             c.Result(json, text);
             return 0;
