@@ -1004,6 +1004,9 @@ namespace Dzmac.Core
         /// <summary>
         ///     Gets the registry key associated to this adapter.
         /// </summary>
+        /// <summary>The adapter's driver key under HKLM (Control\Class\{4D36E972...}\nnnn), or an empty string.</summary>
+        internal string DriverRegistryKey => GetRegistryKey();
+
         private string GetRegistryKey()
         {
             lock (_syncRoot)

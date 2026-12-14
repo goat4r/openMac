@@ -5,6 +5,7 @@ using System.Security.Principal;
 using System.Threading;
 using System.Windows.Forms;
 using Dzmac.Cli;
+using Dzmac.Cli.Commands;
 using Dzmac.Core;
 using Dzmac.Forms;
 using Dzmac.Properties;
@@ -29,7 +30,7 @@ namespace Dzmac
 
             Diagnostics.Info("application_start", ("host", "cli"));
             EnsureConsole();
-            return CliHandler.Run(args);
+            return CommandRouter.IsCommand(args[0]) || args[0] == "--version" ? CommandRouter.Run(args[0] == "--version" ? new[] { "version" } : args) : CliHandler.Run(args);
         }
 
         internal static bool TryGetGuiLaunch(string[] args, out string? path)
