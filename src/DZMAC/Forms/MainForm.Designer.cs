@@ -23,6 +23,11 @@ namespace Dzmac.Forms
                 components.Dispose();
             }
             base.Dispose(disposing);
+            if (disposing && _tmacListFont != System.IntPtr.Zero)
+            {
+                DeleteObject(_tmacListFont);
+                _tmacListFont = System.IntPtr.Zero;
+            }
         }
 
         #region Windows Form Designer generated code
@@ -631,7 +636,7 @@ namespace Dzmac.Forms
             this.ChangeMacButton.Name = "ChangeMacButton";
             this.ChangeMacButton.Size = new System.Drawing.Size(88, 23);
             this.ChangeMacButton.TabIndex = 6;
-            this.ChangeMacButton.Text = "&Change Now!";
+            this.ChangeMacButton.Text = "&Change Now !";
             this.ChangeMacButton.UseVisualStyleBackColor = true;
             this.ChangeMacButton.Click += new System.EventHandler(this.ChangeMacButton_Click);
             // 
@@ -679,7 +684,7 @@ namespace Dzmac.Forms
             this.RandomMacButton.Name = "RandomMacButton";
             this.RandomMacButton.Size = new System.Drawing.Size(132, 22);
             this.RandomMacButton.TabIndex = 1;
-            this.RandomMacButton.Text = "Random MAC Address";
+            this.RandomMacButton.Text = "&Random MAC Address";
             this.RandomMacButton.UseVisualStyleBackColor = true;
             this.RandomMacButton.Click += new System.EventHandler(this.RandomMacButton_Click);
             // 
@@ -744,7 +749,7 @@ namespace Dzmac.Forms
             this.Ipv4AddressGroupBox.Size = new System.Drawing.Size(459, 1);
             this.Ipv4AddressGroupBox.TabIndex = 0;
             this.Ipv4AddressGroupBox.TabStop = false;
-            this.Ipv4AddressGroupBox.Text = "Internet Protocol v4 (DHCPv4)";
+            this.Ipv4AddressGroupBox.Text = "Internet Protocol v4 [Not Selected]";
             // 
             // Ipv4AddressListView
             // 
@@ -863,7 +868,7 @@ namespace Dzmac.Forms
             this.Ipv6AddressGroupBox.Size = new System.Drawing.Size(459, 1);
             this.Ipv6AddressGroupBox.TabIndex = 0;
             this.Ipv6AddressGroupBox.TabStop = false;
-            this.Ipv6AddressGroupBox.Text = "Internet Protocol v6 (Stateless)";
+            this.Ipv6AddressGroupBox.Text = "Internet Protocol v6 [Not Selected]";
             // 
             // Ipv6AddressListView
             // 
@@ -884,7 +889,7 @@ namespace Dzmac.Forms
             // 
             // Ipv6AddressColumnHeader
             // 
-            this.Ipv6AddressColumnHeader.Text = "Unicast IPv6 Address";
+            this.Ipv6AddressColumnHeader.Text = "Unicast IP Address (0)";
             this.Ipv6AddressColumnHeader.Width = 300;
             // 
             // Ipv6PrefixColumnHeader
@@ -1219,8 +1224,6 @@ namespace Dzmac.Forms
             this.ActionMenu.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] {
             this.RefreshItem,
             this.toolStripSeparator4,
-            this.ToggleAdapterEnabledItem,
-            this.toolStripSeparator8,
             this.Dhcp4Item,
             this.toolStripSeparator7,
             this.DeleteItem});
@@ -1233,7 +1236,7 @@ namespace Dzmac.Forms
             this.RefreshItem.Name = "RefreshItem";
             this.RefreshItem.ShortcutKeys = System.Windows.Forms.Keys.F5;
             this.RefreshItem.Size = new System.Drawing.Size(274, 22);
-            this.RefreshItem.Text = "Refresh";
+            this.RefreshItem.Text = "&Refresh";
             this.RefreshItem.Click += new System.EventHandler(this.RefreshItem_Click);
             // 
             // toolStripSeparator4
@@ -1261,13 +1264,13 @@ namespace Dzmac.Forms
             this.DhcpRenewIpItem});
             this.Dhcp4Item.Name = "Dhcp4Item";
             this.Dhcp4Item.Size = new System.Drawing.Size(274, 22);
-            this.Dhcp4Item.Text = "DHCPv4";
+            this.Dhcp4Item.Text = "DHCPv&4";
             // 
             // DhcpEnabledItem
             // 
             this.DhcpEnabledItem.Name = "DhcpEnabledItem";
             this.DhcpEnabledItem.Size = new System.Drawing.Size(163, 22);
-            this.DhcpEnabledItem.Text = "DHCPv4 Enabled";
+            this.DhcpEnabledItem.Text = "DHCPv4 &Enabled";
             this.DhcpEnabledItem.Click += new System.EventHandler(this.Dhcp4EnabledItem_Click);
             // 
             // DhcpReleaseIpItem
@@ -1275,7 +1278,7 @@ namespace Dzmac.Forms
             this.DhcpReleaseIpItem.Enabled = false;
             this.DhcpReleaseIpItem.Name = "DhcpReleaseIpItem";
             this.DhcpReleaseIpItem.Size = new System.Drawing.Size(163, 22);
-            this.DhcpReleaseIpItem.Text = "Release IP";
+            this.DhcpReleaseIpItem.Text = "&Release IP";
             this.DhcpReleaseIpItem.Click += new System.EventHandler(this.DhcpReleaseIpItem_Click);
             // 
             // DhcpRenewIpItem
@@ -1283,7 +1286,7 @@ namespace Dzmac.Forms
             this.DhcpRenewIpItem.Enabled = false;
             this.DhcpRenewIpItem.Name = "DhcpRenewIpItem";
             this.DhcpRenewIpItem.Size = new System.Drawing.Size(163, 22);
-            this.DhcpRenewIpItem.Text = "Renew IP";
+            this.DhcpRenewIpItem.Text = "Re&new IP";
             this.DhcpRenewIpItem.Click += new System.EventHandler(this.DhcpRenewIpItem_Click);
             // 
             // toolStripSeparator7
@@ -1295,7 +1298,7 @@ namespace Dzmac.Forms
             // 
             this.DeleteItem.Name = "DeleteItem";
             this.DeleteItem.Size = new System.Drawing.Size(274, 22);
-            this.DeleteItem.Text = "Delete Network Adapter from Registry";
+            this.DeleteItem.Text = "Delete Network Adapter From Registry";
             this.DeleteItem.Click += new System.EventHandler(this.DeleteItem_Click);
             // 
             // OptionsMenu
@@ -1336,8 +1339,9 @@ namespace Dzmac.Forms
             this.CheckUpdateItem,
             this.UpdateOuiItem,
             this.toolStripSeparator5,
-            new ToolStripMenuItem("OpenMAC &Issues", null, ProjectIssuesItem_Click),
-            new ToolStripMenuItem("OpenMAC &Website", null, ProjectWebsiteItem_Click),
+            new ToolStripMenuItem("OpenMAC &Releases", null, BlogItem_Click),
+            new ToolStripMenuItem("OpenMAC &Website", null, WebsiteItem_Click),
+                new ToolStripMenuItem("Report An &Issue", null, (_, _) => VisitUrl(Dzmac.Core.AppIdentity.IssuesUrl)),
             new ToolStripSeparator(),
             this.AboutItem});
             this.HelpMenu.Name = "HelpMenu";

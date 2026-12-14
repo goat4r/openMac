@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel;
+using System.Drawing;
 using System.IO;
 using System.Management;
 using System.Net;
@@ -25,11 +26,6 @@ namespace Dzmac.Forms
             ConfigureIpContextMenu(Ipv6AddressListView!, IpSetting.Address, "IP", ipv6: true);
             ConfigureIpContextMenu(Ipv6GatewayListView!, IpSetting.Gateway, "Gateway", ipv6: true);
             ConfigureIpContextMenu(Ipv6DnsListView!, IpSetting.DnsServer, "DNS Server", ipv6: true);
-            _dhcpv6Menu.DropDownItems.Insert(0, new ToolStripMenuItem("Enable DHCPv6...", null,
-                async (_, _) => await ChangeDhcpv6ModeAsync(enabled: true)));
-            _dhcpv6Menu.DropDownItems.Insert(1, new ToolStripMenuItem("Disable DHCPv6...", null,
-                async (_, _) => await ChangeDhcpv6ModeAsync(enabled: false)));
-            _dhcpv6Menu.DropDownItems.Insert(2, new ToolStripSeparator());
         }
 
         private void ConfigureIpContextMenu(ListView list, IpSetting setting, string noun, bool ipv6)
@@ -37,52 +33,47 @@ namespace Dzmac.Forms
             list.SizeChanged += (_, _) => IpListViewLayout.FitColumns(list);
             IpListViewLayout.FitColumns(list);
 
-            var menu = new ContextMenuStrip(components);
-            var add = new ToolStripMenuItem($"&Add {noun}", null,
-                async (_, _) => await EditIpEntryAsync(list, setting, IpEdit.Add, ipv6));
-            var remove = new ToolStripMenuItem($"&Remove {noun}", null,
-                async (_, _) => await EditIpEntryAsync(list, setting, IpEdit.Remove, ipv6))
+            // TMAC pops up a native menu (VB6 PopupMenu) at the cursor when the right button is released: Add, Remove, a
+            // separator and Copy, without shortcut text (VM, December 7). A right click on an empty row keeps the selection.
+            var menu = new ContextMenu();
+            var add = new MenuItem($"&Add {noun}", async (_, _) => await EditIpEntryAsync(list, setting, IpEdit.Add, ipv6));
+            var remove = new MenuItem($"&Remove {noun}", async (_, _) => await EditIpEntryAsync(list, setting, IpEdit.Remove, ipv6));
+            var copy = new MenuItem($"&Copy {noun}", (_, _) => IpListViewLayout.CopySelection(list));
+            menu.MenuItems.AddRange(new[] { add, remove, new MenuItem("-"), copy });
+            menu.Popup += (_, _) =>
             {
-                ShortcutKeyDisplayString = "Del",
-            };
-            var copy = new ToolStripMenuItem($"&Copy {noun}", null, (_, _) => IpListViewLayout.CopySelection(list));
-            menu.Items.AddRange(new ToolStripItem[] { add, remove, new ToolStripSeparator(), copy });
-            menu.Opening += (_, args) =>
-            {
-                args.Cancel = !CanEditLiveIp;
+                // No menu while the connection cannot be edited: a popup without visible items does not open.
+                foreach (MenuItem item in menu.MenuItems)
+                {
+                    item.Visible = CanEditLiveIp;
+                }
+
                 remove.Enabled = SelectedIpEntry(list, ipv6) is not null;
                 copy.Enabled = list.SelectedItems.Count == 1;
             };
             if (setting == IpSetting.DnsServer)
             {
-                var up = new ToolStripMenuItem("Move &Up", null,
-                    async (_, _) => await EditIpEntryAsync(list, setting, IpEdit.MoveUp, ipv6));
-                var down = new ToolStripMenuItem("Move &Down", null,
-                    async (_, _) => await EditIpEntryAsync(list, setting, IpEdit.MoveDown, ipv6));
-                menu.Items.Add(new ToolStripSeparator());
-                menu.Items.AddRange(new ToolStripItem[] { up, down });
-                menu.Opening += (_, _) =>
+                var up = new MenuItem("Move &Up", async (_, _) => await EditIpEntryAsync(list, setting, IpEdit.MoveUp, ipv6));
+                var down = new MenuItem("Move &Down", async (_, _) => await EditIpEntryAsync(list, setting, IpEdit.MoveDown, ipv6));
+                menu.MenuItems.AddRange(new[] { new MenuItem("-"), up, down });
+                menu.Popup += (_, _) =>
                 {
                     var item = SelectedIpEntry(list, ipv6);
                     up.Enabled = item is not null && list.SelectedIndices[0] > 0;
                     down.Enabled = item is not null && list.SelectedIndices[0] < list.Items.Count - 1;
                 };
             }
-            list.ContextMenuStrip = menu;
+            list.Disposed += (_, _) => menu.Dispose();
             list.MouseDown += (_, args) =>
             {
-                if (args.Button == MouseButtons.Right)
+                if (args.Button == MouseButtons.Right && list.GetItemAt(args.X, args.Y) is { } item)
                 {
-                    var item = list.GetItemAt(args.X, args.Y);
                     list.SelectedIndices.Clear();
-                    if (item is not null)
-                    {
-                        item.Selected = true;
-                        item.Focused = true;
-                    }
+                    item.Selected = true;
+                    item.Focused = true;
                 }
             };
-            list.KeyDown += async (_, args) =>
+            list.ContextMenu = menu;            list.KeyDown += async (_, args) =>
             {
                 if (args.Control && args.KeyCode == Keys.C && list.SelectedItems.Count == 1)
                 {
@@ -107,6 +98,10 @@ namespace Dzmac.Forms
             };
         }
 
+        /// <summary>TMAC's IP frame user controls, which its IP dialogs are centred on (VM, December 7).</summary>
+        private Rectangle IpFrameOwner(bool ipv6)
+            => RectangleToScreen(ipv6 ? new Rectangle(244, 128, 349, 292) : new Rectangle(12, 128, 241, 292));
+
         private static IPAddress? SelectedIpEntry(ListView list, bool ipv6)
         {
             return list.SelectedItems.Count == 1 && IPAddress.TryParse(list.SelectedItems[0].Text, out var address)
@@ -125,7 +120,7 @@ namespace Dzmac.Forms
             var value = 0;
             if (edit == IpEdit.Add)
             {
-                using var dialog = new IpEntryDialog(setting, ipv6, initialText);
+                using var dialog = new IpEntryDialog(setting, ipv6, initialText).CenteredOn(IpFrameOwner(ipv6));
                 if (dialog.ShowDialog(this) != DialogResult.OK)
                 {
                     return;
@@ -138,51 +133,20 @@ namespace Dzmac.Forms
                 return;
             }
 
-            var noun = setting switch
+            if (edit == IpEdit.Remove)
             {
-                IpSetting.Address => "address",
-                IpSetting.Gateway => "gateway",
-                _ => "DNS server",
-            };
-            var title = $"IPv{(ipv6 ? "6" : "4")} {noun}";
-            var action = edit switch
-            {
-                IpEdit.Add => "Add",
-                IpEdit.Remove => "Remove",
-                _ => "Reorder",
-            };
-            var detail = $"{action} {title} {address} on '{connection.Name}'?";
-            if (setting == IpSetting.DnsServer)
-            {
-                detail += $"{Environment.NewLine}{Environment.NewLine}This saves the resulting DNS order as manual adapter settings.";
-            }
-            if (MessageBox.Show(this, detail, $"{action} {title}", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
-                    MessageBoxDefaultButton.Button2) != DialogResult.Yes)
-            {
-                return;
+                // TMAC asks through frmRemove; Add and Move Up/Down ask nothing further.
+                using var remove = new RemoveIpDialog(setting, ipv6).CenteredOn(IpFrameOwner(ipv6));
+                if (remove.ShowDialog(this) != DialogResult.OK)
+                {
+                    return;
+                }
             }
 
-            await ApplyDirectIpEditAsync($"{action} {title}", () =>
+            await ApplyDirectIpEditAsync(edit.ToString(), () =>
                 Ipv6PresetPlan.ReadAdapterAndPlanEdit(connection.ConfigId, setting, edit, address, value, ipv6));
         }
 
-        private async Task ChangeDhcpv6ModeAsync(bool enabled)
-        {
-            var connection = _selected;
-            if (!CanEditLiveIp || connection is null)
-            {
-                return;
-            }
-
-            var title = enabled ? "Enable DHCPv6" : "Disable DHCPv6";
-            if (MessageBox.Show(this, $"{title} on '{connection.Name}'?", title, MessageBoxButtons.YesNo, MessageBoxIcon.Question,
-                    MessageBoxDefaultButton.Button2) != DialogResult.Yes)
-            {
-                return;
-            }
-
-            await ApplyDirectIpEditAsync(title, () => Ipv6PresetPlan.ReadAdapterAndPlanDhcpMode(connection.ConfigId, enabled));
-        }
 
         private async Task ApplyDirectIpEditAsync(string title, Func<Ipv6PresetPlan> prepare)
         {
@@ -191,21 +155,18 @@ namespace Dzmac.Forms
             UpdatePresetNetworkActions();
             try
             {
-                MainStatusBar!.Text = $"{title}...";
-                var changed = await Task.Run(async () =>
+                _ = await Task.Run(async () =>
                 {
                     var plan = prepare();
                     await plan.ApplyAsync().ConfigureAwait(false);
                     return plan.Count != 0;
                 });
-                MainStatusBar.Text = changed ? $"{title} completed." : "No adapter settings changed.";
             }
-            catch (Exception ex) when (ex is InvalidOperationException || ex is NetworkInformationException
-                || ex is Win32Exception || ex is InvalidDataException || ex is ManagementException || ex is UnauthorizedAccessException)
+            catch (Exception ex)
             {
-                MainStatusBar!.Text = $"{title} failed.";
-                MessageBox.Show(this, ex.Message, title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                AppError.Show(ex, this);
             }
+
             finally
             {
                 _changingIpSettings = false;

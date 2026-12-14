@@ -32,6 +32,37 @@ namespace Dzmac.Forms
         private readonly CheckBox _enableProxy = Choice("Enable Proxy", "EnableProxy");
         private readonly TextBox _server = new TextBox { Name = "ProxyServer", MaxLength = 253 };
         private readonly TextBox _port = new TextBox { Name = "ProxyPort", MaxLength = 5 };
+        private readonly System.Collections.Generic.List<TmacIpPage> _pages = new();
+        private Label? _serverLabel;
+        private Label? _portLabel;
+
+        /// <summary>The controls of one IP page, for the TMAC layout pass.</summary>
+        internal sealed class TmacIpPage
+        {
+            public TmacIpPage(TabPage page, GroupBox parameters, GroupBox group, Control layout, CheckBox[] options, ListView[] lists, bool ipv6)
+            {
+                Page = page;
+                Parameters = parameters;
+                Group = group;
+                Layout = layout;
+                Options = options;
+                Lists = lists;
+                Ipv6 = ipv6;
+            }
+
+            public TabPage Page { get; }
+            public GroupBox Parameters { get; }
+            public GroupBox Group { get; }
+            public Control Layout { get; }
+            public CheckBox[] Options { get; }
+            public ListView[] Lists { get; }
+            public bool Ipv6 { get; }
+        }
+
+        internal System.Collections.Generic.IReadOnlyList<TmacIpPage> TmacPages => _pages;
+
+        internal (CheckBox Include, CheckBox Enable, Label ServerLabel, TextBox Server, Label PortLabel, TextBox Port) TmacProxy
+            => (_includeProxy, _enableProxy, _serverLabel!, _server, _portLabel!, _port);
 
         public PresetNetworkFields(TpfPreset preset, TabControl tabs, GroupBox proxyGroup, bool includeIpv4Tab)
         {
@@ -52,7 +83,7 @@ namespace Dzmac.Forms
                     value => new[] { value }, dialog => dialog.Address.ToString());
                 _includeIpv4.Checked = _initialIpv4.Included;
                 _dhcpIpv4.Checked = _initialIpv4.UseDhcp;
-                AddIpPage(tabs, false, _includeIpv4, _dhcpIpv4, _ipv4Addresses, _ipv4Gateways, _ipv4Dns);
+                _pages.Add(AddIpPage(tabs, false, _includeIpv4, _dhcpIpv4, _ipv4Addresses, _ipv4Gateways, _ipv4Dns));
             }
 
             Func<IpEntryDialog, TpfIpv6Entry> readIpv6 = dialog => new TpfIpv6Entry(dialog.Address, dialog.Value);
@@ -65,7 +96,7 @@ namespace Dzmac.Forms
                 value => new[] { value }, dialog => dialog.Address.ToString());
             _includeIpv6.Checked = _initialIpv6.Included;
             _dhcpIpv6.Checked = _initialIpv6.UseDhcp;
-            AddIpPage(tabs, true, _includeIpv6, _dhcpIpv6, _ipv6Addresses, _ipv6Gateways, _ipv6Dns);
+            _pages.Add(AddIpPage(tabs, true, _includeIpv6, _dhcpIpv6, _ipv6Addresses, _ipv6Gateways, _ipv6Dns));
 
             ConfigureProxy(proxyGroup);
         }
@@ -139,8 +170,8 @@ namespace Dzmac.Forms
             _includeProxy.Location = new Point(15, 21);
             _enableProxy.Location = new Point(248, 47);
             proxyGroup.Controls.AddRange(new Control[] { _includeProxy, _enableProxy });
-            AddField("Proxy Server:", _server, 70, 168);
-            AddField("Port:", _port, 94, 56);
+            _serverLabel = AddField("Proxy Server:", _server, 70, 168);
+            _portLabel = AddField("Port:", _port, 94, 56);
             ScaleNewControls(proxyGroup);
             _includeProxy.Checked = _initialProxy.Included;
             _enableProxy.Checked = _initialProxy.Enabled;
@@ -150,13 +181,14 @@ namespace Dzmac.Forms
             _enableProxy.CheckedChanged += (_, _) => UpdateEnabled();
             UpdateEnabled();
 
-            void AddField(string caption, Control input, int top, int width)
+            Label AddField(string caption, Control input, int top, int width)
             {
                 var label = new Label { Text = caption, TextAlign = ContentAlignment.MiddleRight,
                     Bounds = new Rectangle(88, top, 152, 20) };
                 input.AccessibleName = caption.TrimEnd(':');
                 input.SetBounds(248, top, width, input.PreferredSize.Height);
                 proxyGroup.Controls.AddRange(new[] { label, input });
+                return label;
             }
 
             void UpdateEnabled()
@@ -203,7 +235,7 @@ namespace Dzmac.Forms
             return new TpfProxySettings { Included = _includeProxy.Checked, Enabled = _enableProxy.Checked, Server = host, Port = port };
         }
 
-        private static void AddIpPage<TAddress, TGateway>(TabControl tabs, bool ipv6, CheckBox include, CheckBox dhcp,
+        private static TmacIpPage AddIpPage<TAddress, TGateway>(TabControl tabs, bool ipv6, CheckBox include, CheckBox dhcp,
             IpList<TAddress> addresses, IpList<TGateway> gateways, IpList<string> dns)
         {
             var version = ipv6 ? 6 : 4;
@@ -245,6 +277,7 @@ namespace Dzmac.Forms
                 option.CheckedChanged += (_, _) => RefreshEnabled();
             }
             RefreshEnabled();
+            return new TmacIpPage(page, parameters, group, layout, options, new[] { addresses.List, gateways.List, dns.List }, ipv6);
 
             void RefreshEnabled()
             {
@@ -253,7 +286,8 @@ namespace Dzmac.Forms
                 addresses.SetAvailable(manual);
                 gateways.SetAvailable(manual);
                 dns.SetAvailable(include.Checked);
-                var mode = dhcp.Checked ? $"DHCPv{version}" : ipv6 ? "Stateless" : "Static IP";
+                // TMAC (VM, December 7): "[Not Selected]" until the protocol is included.
+                var mode = !include.Checked ? "Not Selected" : dhcp.Checked ? $"DHCPv{version}" : ipv6 ? "Stateless" : "Static IP";
                 group.Text = $"Internet Protocol v{version} [{mode}]";
             }
         }
@@ -275,7 +309,8 @@ namespace Dzmac.Forms
         private static CheckBox Choice(string text, string name) =>
             new CheckBox { Text = text, Name = name, AutoSize = true, Margin = new Padding(3, 2, 3, 2) };
 
-        private static string FormatPort(int port) => port == 0 ? string.Empty : port.ToString(CultureInfo.InvariantCulture);
+        // TMAC shows "0" for a stored preset without a proxy port and an empty box for a new preset (VM, December 7).
+        private string FormatPort(int port) => port == 0 && _seed.NativeRecord is null ? string.Empty : port.ToString(CultureInfo.InvariantCulture);
 
         private sealed class IpList<T>
         {
@@ -362,6 +397,11 @@ namespace Dzmac.Forms
 
             private void UpdateListHeight()
             {
+                if (Equals(_list.Tag, MainForm.TmacFixedColumns))
+                {
+                    return; // placed at TMAC's fixed bounds
+                }
+
                 _list.Dock = _list.Enabled ? DockStyle.Fill : DockStyle.Top;
                 if (_list.Enabled || !_list.IsHandleCreated)
                     return;
@@ -376,23 +416,29 @@ namespace Dzmac.Forms
             private void ConfigureMenu()
             {
                 var noun = _setting == IpSetting.Address ? "IP" : _caption;
-                var menu = new ContextMenuStrip();
-                var add = new ToolStripMenuItem($"&Add {noun}", null, (_, _) => Add());
-                var remove = new ToolStripMenuItem($"&Remove {noun}", null, (_, _) => Remove()) { ShortcutKeyDisplayString = "Del" };
-                var copy = new ToolStripMenuItem($"&Copy {noun}", null, (_, _) => IpListViewLayout.CopySelection(_list));
-                menu.Items.AddRange(new ToolStripItem[] { add, remove, new ToolStripSeparator(), copy });
-                menu.Opening += (_, _) =>
+                // A native popup like TMAC's (see MainForm.IpContext): shown when the right button is released.
+                var menu = new ContextMenu();
+                var add = new MenuItem($"&Add {noun}", (_, _) => Add());
+                var remove = new MenuItem($"&Remove {noun}", (_, _) => Remove());
+                var copy = new MenuItem($"&Copy {noun}", (_, _) => IpListViewLayout.CopySelection(_list));
+                menu.MenuItems.AddRange(new[] { add, remove, new MenuItem("-"), copy });
+                menu.Popup += (_, _) =>
                 {
+                    foreach (MenuItem item in menu.MenuItems)
+                    {
+                        item.Visible = _list.Enabled;
+                    }
+
                     remove.Enabled = copy.Enabled = _list.SelectedItems.Count == 1;
                     add.Enabled = _list.Items.Count < short.MaxValue;
                 };
 
                 if (_setting == IpSetting.DnsServer)
                 {
-                    var up = new ToolStripMenuItem("Move &Up", null, (_, _) => Move(-1));
-                    var down = new ToolStripMenuItem("Move &Down", null, (_, _) => Move(1));
-                    menu.Items.AddRange(new ToolStripItem[] { new ToolStripSeparator(), up, down });
-                    menu.Opening += (_, _) =>
+                    var up = new MenuItem("Move &Up", (_, _) => Move(-1));
+                    var down = new MenuItem("Move &Down", (_, _) => Move(1));
+                    menu.MenuItems.AddRange(new[] { new MenuItem("-"), up, down });
+                    menu.Popup += (_, _) =>
                     {
                         var index = SelectedIndex;
                         up.Enabled = index > 0;
@@ -400,22 +446,16 @@ namespace Dzmac.Forms
                     };
                 }
 
-                _list.ContextMenuStrip = menu;
                 _list.Disposed += (_, _) => menu.Dispose();
                 _list.MouseDown += (_, e) =>
                 {
-                    if (e.Button != MouseButtons.Right)
+                    if (e.Button == MouseButtons.Right && _list.GetItemAt(e.X, e.Y) is { } item)
                     {
-                        return;
-                    }
-                    var item = _list.GetItemAt(e.X, e.Y);
-                    _list.SelectedIndices.Clear();
-                    if (item is not null)
-                    {
+                        _list.SelectedIndices.Clear();
                         item.Selected = true;
                     }
                 };
-                _list.KeyDown += (_, e) =>
+                _list.ContextMenu = menu;                _list.KeyDown += (_, e) =>
                 {
                     if (e.KeyCode == Keys.Delete)
                     {
@@ -450,6 +490,11 @@ namespace Dzmac.Forms
                 }
 
                 using var dialog = IpEntryDialog.ForPreset(_setting, _ipv6, initialText);
+                if (TmacDialog.CenterOwnerOf(_list) is { } owner)
+                {
+                    dialog.CenteredOn(owner);
+                }
+
                 if (dialog.ShowDialog(_list.FindForm()) == DialogResult.OK)
                 {
                     _list.Items.Add(CreateRow(_readDialog(dialog))).Selected = true;

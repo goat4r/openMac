@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.ComponentModel;
 using System.Drawing;
 using System.Windows.Forms;
@@ -19,13 +19,64 @@ namespace Dzmac.Controls
             // make the box a size of (171, 24) when loading initially
             Size = new Size(171, 24);
 
-            // initialize zeros for the boxes
-            Box1!.Text = "00";
-            Box2!.Text = "00";
-            Box3!.Text = "00";
-            Box4!.Text = "00";
-            Box5!.Text = "00";
-            Box6!.Text = "00";
+            // TMAC's six boxes start empty, separated by "-", and show typed letters in upper case (VM, December 6).
+            foreach (var box in Boxes)
+            {
+                box.Text = string.Empty;
+                box.CharacterCasing = CharacterCasing.Upper;
+                box.TextChanged += (_, e) => OnTextChanged(e);
+            }
+
+            foreach (var label in new[] { Label1!, Label2!, Label3!, Label4!, Label5! })
+            {
+                label.Text = "-";
+            }
+        }
+
+        private TextBox[] Boxes => new[] { Box1!, Box2!, Box3!, Box4!, Box5!, Box6! };
+
+        /// <summary>
+        ///     TMAC's ChangeMACAddress control (VM, December 7): a 184 x 20 sunken field holding six borderless 25 x 19
+        ///     boxes at x = 0, 31, 61, 92, 123, 153 and "-" between them.
+        /// </summary>
+        public void UseTmacLayout()
+        {
+            var lefts = new[] { 0, 31, 61, 92, 123, 153 };
+            var boxes = Boxes;
+            for (var i = 0; i < boxes.Length; i++)
+            {
+                boxes[i].BorderStyle = BorderStyle.None;
+                boxes[i].TextAlign = HorizontalAlignment.Center;
+                boxes[i].Bounds = new Rectangle(lefts[i], 1, 25, 19);
+            }
+
+            // TMAC's separators are 1 px lines, not characters (VM pixels, December 7).
+            foreach (var label in new[] { Label1!, Label2!, Label3!, Label4!, Label5! })
+            {
+                label.Visible = false;
+            }
+
+            _tmacSeparators = true;
+            Invalidate();
+        }
+
+        private static readonly (int X, int Width)[] TmacSeparators = { (25, 6), (56, 5), (86, 6), (117, 6), (148, 5) };
+        private bool _tmacSeparators;
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            if (!_tmacSeparators)
+            {
+                return;
+            }
+
+            // TMAC's separators stay black when the field is disabled (preset editor, VM December 7).
+            using var pen = new Pen(SystemColors.WindowText);
+            foreach (var (x, width) in TmacSeparators)
+            {
+                e.Graphics.DrawLine(pen, x, 8, x + width - 1, 8);
+            }
         }
 
         [Browsable(true)]
@@ -71,12 +122,10 @@ namespace Dzmac.Controls
                 }
                 else
                 {
-                    Box1!.Text = "00";
-                    Box2!.Text = "00";
-                    Box3!.Text = "00";
-                    Box4!.Text = "00";
-                    Box5!.Text = "00";
-                    Box6!.Text = "00";
+                    foreach (var box in Boxes)
+                    {
+                        box.Text = string.Empty;
+                    }
                 }
             }
         }
@@ -335,7 +384,8 @@ namespace Dzmac.Controls
         private void Box_Exit(object sender, EventArgs e)
         {
             var tb = (TextBox)sender;
-            if (tb.Text.Length <= 2)
+            // TMAC pads a single digit on leaving the box ("B" becomes "0B") and leaves an empty box empty.
+            if (tb.Text.Length == 1)
             {
                 // do not pad if KeyPressBuffer has valid hex value waiting to be written to the text
                 if (!IsValidChar(KeyPressBuffer.KeyChar) && !(KeyPressBuffer.KeyChar >= '0' && KeyPressBuffer.KeyChar <= '9'))

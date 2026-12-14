@@ -65,6 +65,45 @@ namespace Dzmac.Core
 
         public bool IsEmpty => Records.Count == 0;
 
+        /// <summary>The vendor database OpenMAC reads first: the downloaded cache, else the oui.db beside OpenMAC.exe.</summary>
+        public static bool AnyDatabaseExists()
+            => File.Exists(ResolveDatabasePath()) || File.Exists(Path.ChangeExtension(ResolveDatabasePath(), ".csv"))
+               || File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, DatabaseFileName));
+
+        /// <summary>
+        ///     The vendor box entries in TMAC's style: read from the oui.db that supplied <see cref="Records"/> in file
+        ///     order. A CSV cache has no raw form, so its normalized records are used.
+        /// </summary>
+        public List<Vendor> GetDisplayList()
+        {
+            var records = Records;
+            string? source = null;
+            if (UsesNativeCache && File.Exists(_cachePath))
+            {
+                source = _cachePath;
+            }
+            else if (!File.Exists(UsesNativeCache ? Path.ChangeExtension(_cachePath, ".csv") : _cachePath))
+            {
+                source = _tmacDatabasePath is not null && File.Exists(_tmacDatabasePath) && LoadNativeRecords(_tmacDatabasePath, out _).Count > 0
+                    ? _tmacDatabasePath
+                    : _bundledDatabasePath;
+            }
+
+            if (source is not null && File.Exists(source))
+            {
+                try
+                {
+                    return TmacOuiDatabase.ReadDisplayList(source);
+                }
+                catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException || ex is DecoderFallbackException)
+                {
+                    Diagnostics.Warning("vendor_display_list_unreadable", ex.Message, ("path", source));
+                }
+            }
+
+            return records.ToList();
+        }
+
         public Vendor? this[int index] => GetByIndex(index);
 
         public Vendor? this[string oui] => Get(oui);

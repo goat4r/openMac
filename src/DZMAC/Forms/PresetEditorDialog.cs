@@ -66,12 +66,7 @@ namespace Dzmac.Forms
             }
 
             _networkFields = new PresetNetworkFields(_workingCopy, EditorTabControl!, ProxyGroupBox!, includeIpv4Tab: !_editBasicIpv4);
-            if (!SystemInformation.HighContrast)
-            {
-                ApplyEditorColors(this);
-                EditorTabControl!.DrawMode = TabDrawMode.OwnerDrawFixed;
-                EditorTabControl.DrawItem += PaintEditorTab;
-            }
+            ApplyTmacLayout();
         }
 
         private static readonly Color EditorPanelColor = Color.FromArgb(240, 240, 240);
@@ -342,7 +337,7 @@ namespace Dzmac.Forms
         {
             _presetNameTextBox!.Text = string.Empty;
             _includeMacCheckBox!.Checked = false;
-            _useRandomMacRadio!.Checked = false;
+            _useRandomMacRadio!.Checked = true;
             _useRandom02MacRadio!.Checked = false;
             _useOriginalMacRadio!.Checked = false;
             _useCustomMacRadio!.Checked = false;
@@ -444,7 +439,8 @@ namespace Dzmac.Forms
             var name = (_presetNameTextBox!.Text ?? string.Empty).Trim();
             if (name.Length == 0)
             {
-                MessageBox.Show("Preset name is required.", "Preset", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                // VA 0x4A094B-0x4A097B: 0x40 Information.
+                MessageBox.Show(this, "Please enter a name for the preset.", "Specify Preset Name", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 _presetNameTextBox!.Focus();
                 return;
             }
@@ -454,7 +450,8 @@ namespace Dzmac.Forms
                 var normalizedMac = (_customMacTextBox!.Text ?? string.Empty).Replace("-", string.Empty).Replace(":", string.Empty).Trim();
                 if (!MacAddress.IsValidMac(normalizedMac))
                 {
-                    MessageBox.Show("Custom MAC address is invalid.", "Preset", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    // TMAC has no dedicated message; Preset raises "Invalid MAC address format: <v>" (U16:2418).
+                    AppError.Show(new AppException("The MAC address is not in a valid format: " + _customMacTextBox.Text), this);
                     _customMacTextBox!.Focus();
                     return;
                 }
@@ -471,7 +468,7 @@ namespace Dzmac.Forms
             var ipv4Settings = _editBasicIpv4 ? BuildIpv4Settings() : _workingCopy.Ipv4;
             if (_editBasicIpv4 && !TryValidateIpv4Settings(ipv4Settings!, out var ipv4Error))
             {
-                MessageBox.Show(ipv4Error, "Preset", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                AppError.Show(new AppException(ipv4Error), this);
                 return;
             }
 
@@ -488,7 +485,7 @@ namespace Dzmac.Forms
             }
             catch (Exception error) when (error is FormatException || error is InvalidDataException)
             {
-                MessageBox.Show(this, error.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                AppError.Show(error, this);
                 return;
             }
 

@@ -59,8 +59,15 @@ namespace Dzmac
                     try
                     {
                         Diagnostics.Info("application_start", ("host", "gui"), ("source", path is null ? "launch" : "file_association"));
-                        Application.EnableVisualStyles();
+                        // No visual styles: the window uses the classic, unthemed controls of TMAC 6.0.7.
                         Application.SetCompatibleTextRenderingDefault(false);
+
+                        // The splash is on screen at once; building the main window can take seconds on a cold start,
+                        // so show the splash first and let the main window adopt it.
+                        var splash = new SplashForm();
+                        splash.Show();
+                        splash.Update();
+                        MainForm.StartupSplash = splash;
                         using var form = new MainForm(path);
                         using var receiver = new PresetOpenWindow(channel, form.QueuePresetOpen);
                         Application.Run(form);

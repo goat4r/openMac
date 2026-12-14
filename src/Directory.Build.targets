@@ -1,0 +1,17 @@
+<Project>
+  <!-- Patch the dependency before its own build, including when the solution schedules it independently. -->
+  <Target Name="ApplyObjectListViewTmacPatch" BeforeTargets="PrepareForBuild"
+          Condition="'$(MSBuildProjectName)' == 'ObjectListView2022'">
+    <PropertyGroup>
+      <OlvRoot>$(MSBuildThisFileDirectory)ObjectListView</OlvRoot>
+      <OlvPatch>$(MSBuildThisFileDirectory)..\patches\ObjectListView-tmac.patch</OlvPatch>
+    </PropertyGroup>
+    <Exec Command="git -C &quot;$(OlvRoot)&quot; apply --reverse --check &quot;$(OlvPatch)&quot;" EnvironmentVariables="GIT_CONFIG_COUNT=0"
+          IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true"
+          StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ExitCode" PropertyName="OlvPatchApplied" />
+    </Exec>
+    <Exec Command="git -C &quot;$(OlvRoot)&quot; apply &quot;$(OlvPatch)&quot;" EnvironmentVariables="GIT_CONFIG_COUNT=0"
+          Condition="'$(OlvPatchApplied)' != '0'" />
+  </Target>
+</Project>

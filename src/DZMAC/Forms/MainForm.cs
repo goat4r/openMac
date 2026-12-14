@@ -43,10 +43,11 @@ namespace Dzmac.Forms
         private bool _isVendorComboLoading;
         private bool _isAppendingVendorBatch;
         private bool _isStartupInitialized;
-        private bool _locallyAdministered;
-        private bool _persistOriginalMacRecord = true;
         private bool _changingAdapterState;
-        private bool _reenableOnChange;
+        private bool _changingMac;
+        private bool _macBoxesEdited;
+        private bool _presetFileDirty;
+        private bool _clearingMacBoxes;
         private CancellationTokenSource? _refreshCancellation;
         private CancellationTokenSource? _vendorRefreshCancellation;
         private NetworkConnection? _selected;
@@ -55,11 +56,18 @@ namespace Dzmac.Forms
         private TpfFile _presetFile = new TpfFile();
         private List<TpfPreset> _presets => _presetFile.Presets;
         private string? _currentPresetFilePath;
-        private readonly Button _applyPresetIpv6Button;
-        private readonly Button _applyPresetProxyButton;
         private readonly ToolStripMenuItem _dhcpv6Menu;
+        private readonly ToolStripMenuItem _dhcpv6EnabledItem;
+        private readonly ToolStripMenuItem _dhcpv6ReleaseItem;
+        private readonly ToolStripMenuItem _dhcpv6RenewItem;
         private bool _changingIpSettings;
         private bool _applyingPreset;
+        private SplashForm? _splash;
+
+        /// <summary>The splash shown by Program before the main window was built, if any.</summary>
+        internal static SplashForm? StartupSplash { get; set; }
+        private bool _revealed;
+        private Exception? _pendingStartupError;
         public MainForm(string? startupPresetPath = null) : this(startupPresetPath, TmacSettings.LocalPath)
         {
         }
@@ -67,31 +75,36 @@ namespace Dzmac.Forms
         internal MainForm(string? startupPresetPath, string preferencesPath)
         {
             _preferencesPath = preferencesPath;
-            _releaseCheck = new OpenMacReleaseCheck(preferencesPath + ".release-cache.json");
             _preferences = LoadPreferences(preferencesPath);
+            _releaseCheck = new OpenMacReleaseCheck(preferencesPath + ".release-cache.json");
             _vm = new VendorList();
             _adminService = new AdapterAdminService();
             _networkReportBuilder = new TextNetworkReportBuilder();
             _connectionDetailsTooltip = new ToolTip();
             InitializeComponent();
+            Text = AppIdentity.MainWindowTitle;
             Icon = AppIconProvider.GetIcon();
+            HandleCreated += (_, _) => BeginInvoke(new Action(() => AppIconProvider.ApplyLargeIcon(this)));
+            Shown += (_, _) => AppIconProvider.ApplyLargeIcon(this);
             ConfigureNotificationArea();
             _presetOpenTimer = new System.Windows.Forms.Timer(components) { Interval = 100 };
             _presetOpenTimer.Tick += PresetOpenTimer_Tick;
             ConfigureV1Surface();
-            ConfigureCompactStatus();
-            _dhcpv6Menu = new ToolStripMenuItem("DHCPv6") { Enabled = false };
-            _dhcpv6Menu.DropDownItems.Add("Release lease...", null, async (_, _) => await ChangeDhcpv6LeaseAsync(renew: false));
-            _dhcpv6Menu.DropDownItems.Add("Renew lease...", null, async (_, _) => await ChangeDhcpv6LeaseAsync(renew: true));
-            ActionMenu!.DropDownItems.Add(_dhcpv6Menu);
+            ConfigureTmacMenus();
+            ConfigurePresetsFrame();
+            // TMAC's Action menu: DHCPv&6 > DHCPv6 &Enabled, &Release IP, Re&new IP (A8:78129-78150).
+            _dhcpv6EnabledItem = new ToolStripMenuItem("DHCPv6 &Enabled", null, async (_, _) => await ToggleDhcpv6Async());
+            _dhcpv6ReleaseItem = new ToolStripMenuItem("&Release IP", null, (_, _) => ChangeDhcpv6Lease(renew: false));
+            _dhcpv6RenewItem = new ToolStripMenuItem("Re&new IP", null, (_, _) => ChangeDhcpv6Lease(renew: true));
+            _dhcpv6Menu = new ToolStripMenuItem("DHCPv&6", null, _dhcpv6EnabledItem, _dhcpv6ReleaseItem, _dhcpv6RenewItem) { Enabled = false };
+            ActionMenu!.DropDownItems.Insert(ActionMenu.DropDownItems.IndexOf(Dhcp4Item!) + 1, _dhcpv6Menu);
             ConfigureIpContextMenus();
             ConfigureUpdatePreference();
             ConfigureOptionsMenu();
-            _loadingPanel!.BringToFront();
-            _loadingPanel.Visible = true;
+            // TMAC shows frmSplash while the first adapter list loads; the main window has no loading panel.
+            _loadingPanel!.Visible = false;
             _loadingProgressTimer = new System.Windows.Forms.Timer { Interval = 60 };
             _loadingProgressTimer.Tick += LoadingProgressTimer_Tick;
-            _loadingProgressTimer.Start();
             _performanceTimer = new System.Windows.Forms.Timer { Interval = performanceRefreshMs };
             _performanceTimer.Tick += PerformanceTimer_Tick;
 
@@ -103,15 +116,29 @@ namespace Dzmac.Forms
             ConnectionsGrid.GridLines = true;
             ConnectionsGrid.UseAlternatingBackColors = !SystemInformation.HighContrast;
             ConnectionsGrid.AlternateRowBackColor = SystemColors.Window.GetBrightness() < 0.5f ? Color.FromArgb(28, 28, 28) : Color.FromArgb(240, 240, 240);
-            ConnectionsGrid.EmptyListMsg = Resources.StatusNoAdaptersLoaded;
+            ConnectionsGrid.EmptyListMsg = string.Empty;
             VendorComboBox!.Enabled = false;
+            VendorComboBox.DisplayMember = nameof(Vendor.ComboText);
             VendorComboBox.DropDown += VendorComboBox_DropDown;
             VendorComboBox.SelectionChangeCommitted += VendorComboBox_SelectionChangeCommitted;
             VendorComboBox.SelectedIndexChanged += VendorComboBox_SelectedIndexChanged;
             VendorComboBox.MouseWheel += VendorComboBox_MouseWheel;
             VendorComboBox.KeyDown += VendorComboBox_KeyDown;
+            // TMAC's defaults: persistent and auto-restart checked, "Use '02'" clear (VM: tmac-v1-startup-state.png).
             PersistentAddressCheckBox!.Checked = true;
-            _currentPresetFilePath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "default.tpf");
+            AutoStartCheckBox!.Checked = true;
+            ZeroTwoCheckBox!.Checked = false;
+            // TMAC enables Change Now! on any edit of the boxes (even one digit) and clears them after a change.
+            macTextBox!.TextChanged += (_, _) =>
+            {
+                if (!_clearingMacBoxes)
+                {
+                    _macBoxesEdited = true;
+                }
+
+                UpdateSelectionState();
+            };
+            _currentPresetFilePath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Default.tpf");
             _presetListBox!.SelectionMode = SelectionMode.MultiExtended;
             _presetListBox.SelectedIndexChanged += (_, __) => BindSelectedPresetDetails();
             _presetListBox.DoubleClick += PresetEditButton_Click;
@@ -120,26 +147,20 @@ namespace Dzmac.Forms
             _presetEditButton!.Click += PresetEditButton_Click;
             _presetDeleteButton!.Click += PresetDeleteButton_Click;
             _presetApplyButton!.Click += PresetApplyButton_Click;
-            _applyPresetIpv6Button = new Button { Text = "Apply IPv6...", AutoSize = true, Height = _presetApplyButton.Height, Enabled = false };
-            _applyPresetIpv6Button.Click += ApplyPresetIpv6Button_Click;
-            PresetButtonFlowPanel!.Controls.Add(_applyPresetIpv6Button);
-            _applyPresetProxyButton = new Button { Text = "Apply proxy...", AutoSize = true, Height = _presetApplyButton.Height, Enabled = false };
-            _applyPresetProxyButton.Click += (_, _) =>
-            {
-                if (GetPresetProxy(GetSelectedPreset()) is { Included: true } proxy)
-                {
-                    EditWindowsProxy(proxy);
-                }
-            };
-            PresetButtonFlowPanel.Controls.Add(_applyPresetProxyButton);
             ConfigureReferencePalette();
-            if (!string.IsNullOrWhiteSpace(startupPresetPath) && LoadPresetFileIfExists(startupPresetPath, mustExist: true))
+            if (!string.IsNullOrWhiteSpace(startupPresetPath) && System.IO.File.Exists(startupPresetPath)
+                && LoadPresetFileIfExists(startupPresetPath, mustExist: true))
             {
                 InfoTabs.SelectedTab = PresetsPage;
             }
             else
             {
                 LoadPresetFileIfExists(_currentPresetFilePath);
+                if (!string.IsNullOrWhiteSpace(startupPresetPath))
+                {
+                    // TMAC's -o with a path its tokenizer cut at a hyphen: E(9) over the main window (5.5).
+                    _pendingStartupError = new AppException($"The preset file was not found: {startupPresetPath}");
+                }
             }
             BindPreferences();
             UpdateSelectionState();
@@ -149,41 +170,43 @@ namespace Dzmac.Forms
 
         #region EventHandlers
 
-        private void AboutItem_Click(object sender, EventArgs e) => new AboutBox().Show(this);
+        private void AboutItem_Click(object sender, EventArgs e)
+        {
+            using var about = new AboutBox();
+            about.ShowDialog(this);
+        }
 
-        private void AssociateItem_Click(object sender, EventArgs e) => OfferPresetAssociation();
+        // File > Associate With Preset Files (mnuFileAssociationForced) associates without asking first.
+        private void AssociateItem_Click(object sender, EventArgs e) => AssociatePresetFiles();
 
         private void OfferPresetAssociation()
         {
-            var executablePath = Application.ExecutablePath;
-            var approvalResult = MessageBox.Show(
-                this,
-                Resources.TpfAssociationApprovalMessage,
-                Resources.TpfAssociationApproval_Title,
-                MessageBoxButtons.YesNo,
-                MessageBoxIcon.Question);
-            if (approvalResult != DialogResult.Yes)
+            if (MessageBox.Show(this, $"Preset files (.tpf) are not associated with {AppIdentity.AppTitle}. Associate them now so a double-click opens them here?", AppIdentity.AppTitle,
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
             {
-                return;
-            }
-
-            try
-            {
-                TpfFileAssociationService.AssociateWithCurrentUser(executablePath);
-                var message = TpfFileAssociationService.IsAssociatedWith(executablePath)
-                    ? "Successfully associated .tpf files with OpenMAC."
-                    : "OpenMAC is registered for .tpf files. Select OpenMAC in Windows Default apps to change the current handler.";
-                MainStatusBar!.Text = message;
-                _ = MessageBox.Show(this, message, Resources.Success_Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
-            }
-            catch (Exception ex)
-            {
-                MainStatusBar!.Text = "Failed to associate .tpf files.";
-                _ = MessageBox.Show(ex.Message, Resources.Failure_Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                AssociatePresetFiles();
             }
         }
 
-        private void AutoStartCheckBox_CheckedChanged(object sender, EventArgs e) => _reenableOnChange = AutoStartCheckBox!.Checked;
+        private void AssociatePresetFiles()
+        {
+            try
+            {
+                TpfFileAssociationService.AssociateWithCurrentUser(Application.ExecutablePath);
+                var message = TpfFileAssociationService.IsAssociatedWith(Application.ExecutablePath)
+                    ? $"Preset files (.tpf) were associated with {AppIdentity.AppTitle}."
+                    : $"{AppIdentity.AppTitle} is registered for .tpf files. Select {AppIdentity.AppTitle} in Windows Default apps to make it the handler.";
+                _ = MessageBox.Show(this, message, AppIdentity.AppTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            catch (Exception ex)
+            {
+                AppError.Show(ex, this);
+            }
+        }
+
+        private void AutoStartCheckBox_CheckedChanged(object sender, EventArgs e)
+        {
+        }
 
         private async void ChangeMacButton_Click(object sender, EventArgs e)
         {
@@ -192,81 +215,191 @@ namespace Dzmac.Forms
                 return;
             }
 
-            var targetMac = macTextBox!.Text.Replace("-", string.Empty).Replace(":", string.Empty);
-
-            // Ignore default value to prevend accidents
-            if (targetMac.Equals(zeroMacValue))
+            var selected = _selected;
+            var composed = TmacMacChange.ComposeAddress(macTextBox!.Text).Replace("-", string.Empty);
+            if (!MacAddress.IsValidMac(composed))
             {
+                _ = MessageBox.Show(this, Resources.MacAddressInvalid, TmacMacChange.ChangeFailedTitle, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
                 return;
             }
 
-            if (!MacAddress.IsValidMac(targetMac))
+            var target = new MacAddress(composed);
+            var autoRestart = AutoStartCheckBox!.Checked;
+            var persistent = PersistentAddressCheckBox!.Checked;
+            var allowPrefixRetry = ZeroTwoCheckBox!.Checked;
+            await RunMacOperationAsync(selected, TmacMacChange.ChangingCell, () =>
             {
-                _ = MessageBox.Show(Resources.MacAddressInvalid, Resources.MacAddressChange_Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
+                if (!autoRestart)
+                {
+                    // Without a restart only the stored override changes; Windows applies it when the connection restarts.
+                    selected.Adapter.TryUpdateRegistryMacValue(target, persistOriginalRecord: true);
+                    return MacOperationOutcome.Succeeded(TmacMacChange.ChangeSuccessText + Environment.NewLine + Environment.NewLine
+                        + "The new address takes effect when the network connection restarts.");
+                }
+
+                var result = MacRotationService.TryRotateMac(selected.Adapter, target, persistent, new Progress<string>(), allowPrefixRetry);
+                return result.Success
+                    ? MacOperationOutcome.Succeeded(result.Message == "OK"
+                        ? TmacMacChange.ChangeSuccessText
+                        : TmacMacChange.ChangeSuccessText + Environment.NewLine + Environment.NewLine + result.Message)
+                    : MacOperationOutcome.Failed(result.Message);
+            }, TmacMacChange.ChangedCell, TmacMacChange.ChangeFailedCell, TmacMacChange.ChangeSuccessTitle, TmacMacChange.ChangeFailedTitle);
+        }
+
+        /// <summary>The result of Change Now! or Restore Original as the user sees it.</summary>
+        private readonly struct MacOperationOutcome
+        {
+            private MacOperationOutcome(bool success, string message, MessageBoxIcon icon)
+            {
+                Success = success;
+                Message = message;
+                Icon = icon;
             }
 
-            var target = new MacAddress(targetMac);
-            var progress = new Progress<string>(status => MainStatusBar!.Text = status);
-            ChangeMacButton!.Enabled = false;
-            RestoreMacButton!.Enabled = false;
-            MainStatusBar!.Text = $"Applying MAC address for {_selected.Name}...";
-            await Task.Yield();
+            public bool Success { get; }
+            public string Message { get; }
+            public MessageBoxIcon Icon { get; }
 
+            public static MacOperationOutcome Succeeded(string message) => new MacOperationOutcome(true, message, MessageBoxIcon.Information);
+            public static MacOperationOutcome Warning(string message) => new MacOperationOutcome(false, message, MessageBoxIcon.Warning);
+            public static MacOperationOutcome Failed(string message) => new MacOperationOutcome(false, message, MessageBoxIcon.Exclamation);
+        }
+
+        /// <summary>
+        ///     Change Now! and Restore Original: the row's Link Status shows the progress text, the MAC field and vendor are
+        ///     cleared, the list is refreshed, and the result box appears after the connection is back.
+        /// </summary>
+        private async Task RunMacOperationAsync(NetworkConnection selected, string startCell, Func<MacOperationOutcome> operation,
+            string successCell, string failureCell, string successTitle, string failureTitle)
+        {
+            _changingMac = true;
+            UseWaitCursor = true;
+            SetLinkStatusCell(selected, startCell);
+            UpdateSelectionState();
+            var refreshed = false;
+            var wasUp = IsLinkUp(selected.ConfigId);
             try
             {
-                var updateResult = await Task.Run(() => MacRotationService.TryRotateMac(_selected.Adapter, target, _persistOriginalMacRecord, progress, allowCompatiblePrefixRetry: ZeroTwoCheckBox!.Checked));
-                if (updateResult.Success)
+                var outcome = await Task.Run(operation);
+                _clearingMacBoxes = true;
+                try
                 {
-                    var successMessage = updateResult.Message == "OK"
-                        ? Resources.MacAddressUpdateSuccess
-                        : $"{Resources.MacAddressUpdateSuccess}{Environment.NewLine}{Environment.NewLine}{updateResult.Message}";
-                    _ = MessageBox.Show(successMessage, Resources.MacAddressChange_Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    _ = RefreshConnectionsBackground();
+                    macTextBox!.Text = string.Empty;
                 }
-                else
+                finally
                 {
-                    _ = MessageBox.Show(updateResult.Message, Resources.MacAddressChange_Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    _clearingMacBoxes = false;
                 }
+
+                _macBoxesEdited = false;
+                VendorComboBox!.SelectedItem = null;
+                VendorComboBox.Text = string.Empty;
+                SetLinkStatusCell(selected, outcome.Success ? successCell : failureCell);
+                _changingMac = false;
+                refreshed = true;
+                await WaitForLinkAsync(selected.ConfigId, wasUp);
+                await RefreshConnectionsBackground();
+                UseWaitCursor = false;
+                _ = MessageBox.Show(this, outcome.Message, outcome.Success ? successTitle : failureTitle, MessageBoxButtons.OK, outcome.Icon);
             }
             catch (Exception ex)
             {
-                MainStatusBar!.Text = Resources.Failure_Title;
-                _ = MessageBox.Show(ex.Message, Resources.MacAddressChange_Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                UseWaitCursor = false;
+                AppError.Show(ex, this);
             }
             finally
             {
+                UseWaitCursor = false;
+                _changingMac = false;
                 UpdateSelectionState();
+                if (!refreshed)
+                {
+                    _ = RefreshConnectionsBackground();
+                }
             }
         }
 
-        private async void CheckUpdateItem_Click(object sender, EventArgs e) => await CheckForReleaseAsync(manual: true);
-
-        private async Task CheckForReleaseAsync(bool manual)
+        private static bool IsLinkUp(string interfaceId)
         {
-            const string title = "OpenMAC updates";
+            try
+            {
+                return System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
+                    .Any(n => n.Id == interfaceId && n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up);
+            }
+            catch (System.Net.NetworkInformation.NetworkInformationException)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>Waits, at most 15 s, for a connection that was up to report Up with a non-zero speed again.</summary>
+        private static async Task WaitForLinkAsync(string interfaceId, bool wasUp)
+        {
+            if (!wasUp)
+            {
+                return;
+            }
+
+            var wait = Stopwatch.StartNew();
+            while (wait.Elapsed < TimeSpan.FromSeconds(15))
+            {
+                try
+                {
+                    if (System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().Any(n => n.Id == interfaceId
+                            && n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up && n.Speed > 0))
+                    {
+                        return;
+                    }
+                }
+                catch (System.Net.NetworkInformation.NetworkInformationException)
+                {
+                    return;
+                }
+
+                await Task.Delay(250);
+            }
+        }
+
+        private void SetLinkStatusCell(NetworkConnection connection, string text)
+        {
+            connection.LinkStatusOverride = text;
+            ConnectionsGrid?.RefreshObject(connection);
+        }
+
+        private async void CheckUpdateItem_Click(object sender, EventArgs e) => await CheckForUpdateAsync(manual: true);
+
+        private async Task CheckForUpdateAsync(bool manual)
+        {
             if (!CheckUpdateItem!.Enabled || IsDisposed)
             {
                 return;
             }
 
-            var feed = OpenMacProject.LatestReleaseApi(OpenMacProject.Repository);
             CheckUpdateItem.Enabled = false;
+            UseWaitCursor = manual;
+            var caption = Text;
+            if (manual)
+            {
+                Text = "Checking for software updates, please wait...";
+            }
+
             var installed = OpenMacReleaseCheck.InstalledVersion;
             try
             {
+                var feed = OpenMacProject.LatestReleaseApi(OpenMacProject.Repository);
                 var result = await _releaseCheck.CheckAsync(feed, installed, revalidate: !manual);
                 if (IsDisposed || (!manual && !_preferences.AutomaticUpdatesEnabled))
                 {
                     return;
                 }
 
-                SaveNextUpdateCheck(DateTime.Now);
+                SaveUpdateCheck(DateTime.Now);
+                UseWaitCursor = false;
                 if (result.Update is { } update)
                 {
                     var action = update.Setup is null ? "Open the release page?" : "Open the setup download in your browser?";
-                    if (MessageBox.Show(this, $"OpenMAC {update.Version} is available. {action}", title,
-                        MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
+                    if (MessageBox.Show(this, $"{AppIdentity.AppTitle} {update.Version} is available. {action}", "New Update Available - Automatic Updates",
+                            MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
                     {
                         VisitUrl((update.Setup ?? update.Page).AbsoluteUri);
                     }
@@ -274,9 +407,9 @@ namespace Dzmac.Forms
                 else if (manual)
                 {
                     var message = result.ReleaseAvailable
-                        ? $"OpenMAC {installed} is up to date."
-                        : "No public OpenMAC release is available from the configured update feed. Check the project's release page or try again later.";
-                    MessageBox.Show(this, message, title, MessageBoxButtons.OK,
+                        ? $"No new update is currently available for {AppIdentity.AppTitle}. Version {installed} is the latest."
+                        : $"No {AppIdentity.AppTitle} release is available from the update feed. Check the releases page or try again later.";
+                    MessageBox.Show(this, message, "No Update Available - Automatic Updates", MessageBoxButtons.OK,
                         result.ReleaseAvailable ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
                 }
             }
@@ -285,17 +418,20 @@ namespace Dzmac.Forms
             {
                 if (manual && !IsDisposed)
                 {
+                    UseWaitCursor = false;
                     var message = ex is System.IO.InvalidDataException
                         ? ex.Message
-                        : "OpenMAC couldn't check for updates. Check your internet connection and try again.";
-                    MessageBox.Show(this, message, title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        : $"{AppIdentity.AppTitle} couldn't check for updates. Check your internet connection and try again.";
+                    MessageBox.Show(this, message, "Error - Automatic Updates", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
                 }
             }
             finally
             {
                 if (!IsDisposed)
                 {
+                    UseWaitCursor = false;
                     CheckUpdateItem.Enabled = true;
+                    Text = caption;
                 }
             }
         }
@@ -335,40 +471,41 @@ namespace Dzmac.Forms
                 return;
             }
 
-            var selectedAdapterName = _selected.Name;
-            Diagnostics.Info("adapter_registry_delete_requested", ("adapter", selectedAdapterName));
-            var confirmResult = MessageBox.Show(
-                $"Are you sure you want to delete '{selectedAdapterName}' from the registry?\n\nThis can make Windows reinstall the adapter after a reboot or hardware re-scan.",
-                Resources.ConfirmRegistryDelete_Title,
-                MessageBoxButtons.YesNo,
-                MessageBoxIcon.Warning);
-
-            if (confirmResult != DialogResult.Yes)
+            var selected = _selected;
+            // TMAC 6.0.7 in the VM refuses an active adapter straight away, before the warning and confirmation.
+            if (selected.Enabled)
             {
-                MainStatusBar!.Text = $"Registry delete canceled for {selectedAdapterName}.";
-                Diagnostics.Info("adapter_registry_delete_cancelled", ("adapter", selectedAdapterName));
+                MessageBox.Show(this, "You cannot delete active network adapter. The network adapter must be disabled before proceeding.",
+                    "Cannot Delete Network Adapter", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
 
-            MainStatusBar!.Text = $"Deleting {selectedAdapterName} from registry...";
-            var result = _adminService.DeleteAdapterFromRegistry(_selected.Adapter);
-            if (result.IsSuccess)
+            if (MessageBox.Show(this, DeleteAdapterWarning, "WARNING! " + AppIdentity.AppTitle, MessageBoxButtons.OKCancel,
+                    MessageBoxIcon.Exclamation, MessageBoxDefaultButton.Button2) != DialogResult.OK)
             {
-                MainStatusBar!.Text = $"Deleted {selectedAdapterName} from registry.";
-                Diagnostics.Info("adapter_registry_delete_succeeded", ("adapter", selectedAdapterName));
-                _ = MessageBox.Show(Resources.AdapterRegistryDeleteSuccess, Resources.DeleteAdapter_Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
-                _ = RefreshConnectionsBackground();
                 return;
             }
 
-            MainStatusBar.Text = $"Failed to delete {selectedAdapterName} from registry.";
-            Diagnostics.Warning("adapter_registry_delete_failed", result.Message, ("adapter", selectedAdapterName), ("operationCode", result.Code.ToString()));
-            _ = MessageBox.Show(
-                $"Failed to delete network adapter from registry.\n\n{result.Message}",
-                Resources.DeleteAdapterFailed_Title,
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Error);
+            if (MessageBox.Show(this, $"Are you sure to delete registry information associated with '{selected.Device}' network adapter?",
+                    "Delete Network Adapter?", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question,
+                    MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            {
+                return;
+            }
+
+            var result = _adminService.DeleteAdapterFromRegistry(selected.Adapter);
+            if (!result.IsSuccess)
+            {
+                AppError.Show(new AppException(result.Message), this);
+            }
+
+            _ = RefreshConnectionsBackground();
         }
+
+        private const string DeleteAdapterWarning = "WARNING: This option would remove all information regarding the selected network adapter. "
+            + "This must be used only in case you have removed the Network Interface Card or Wireless Card from the computer physically "
+            + "and want to delete all the registry associated with it. Deleting registry information of an existing NIC would make it "
+            + "non functional and would require you to reinstall its drivers manually for it to work again.\r\n\r\nAre you damn sure you want to proceed?";
 
         private void Dhcp4EnabledItem_Click(object sender, EventArgs e)
         {
@@ -377,56 +514,75 @@ namespace Dzmac.Forms
                 return;
             }
 
-            if (DhcpEnabledItem!.Checked)
+            var enable = !DhcpEnabledItem!.Checked;
+            var result = _adminService.SetDhcpEnabled(_selected.Adapter, enable);
+            if (result.IsSuccess)
             {
-                if (_adminService.SetDhcpEnabled(_selected.Adapter, false).IsSuccess)
-                {
-                    DhcpEnabledItem!.Checked = false;
-                }
+                DhcpEnabledItem.Checked = enable;
             }
             else
             {
-                if (_adminService.SetDhcpEnabled(_selected.Adapter, true).IsSuccess)
-                {
-                    DhcpEnabledItem.Checked = true;
-                }
+                AppError.Show(new AppException(result.Message), this);
             }
 
             _ = RefreshConnectionsBackground();
         }
 
-        private async void DhcpReleaseIpItem_Click(object sender, EventArgs e)
-        {
-            if (_selected is null)
-            {
-                return;
-            }
+        private void DhcpReleaseIpItem_Click(object sender, EventArgs e) => RunDhcpAction(ipv6: false, renew: false);
 
-            var selectedDetail = _selected;
-            await RunDhcpActionAsync(
-                selectedDetail,
-                actionName: "release IP",
-                inProgressText: "Releasing the IP for",
-                successText: "Released the IP for",
-                failureText: "Failed to release the IP for",
-                action: () => _adminService.ReleaseDhcpLease(selectedDetail.Adapter));
+        private void DhcpRenewIpItem_Click(object sender, EventArgs e) => RunDhcpAction(ipv6: false, renew: true);
+
+        private void ChangeDhcpv6Lease(bool renew) => RunDhcpAction(ipv6: true, renew);
+
+        internal static (string Text, string Title) DhcpQuestion(bool ipv6, bool renew)
+        {
+            var family = ipv6 ? "DHCPv6" : "DHCPv4";
+            var verb = renew ? "renew" : "release";
+            return ($"Are you sure to {verb} {family} allocated IP address?\r\n\r\nWARNING: The software will freeze until the {family} {verb} IP operation succeeds or timeouts.",
+                $"{family} {(renew ? "Renew" : "Release")} IP?");
         }
 
-        private async void DhcpRenewIpItem_Click(object sender, EventArgs e)
+        /// <summary>TMAC asks first, then runs the lease operation on the UI thread (the window freezes) and shows no result.</summary>
+        private void RunDhcpAction(bool ipv6, bool renew)
         {
-            if (_selected is null)
+            var selected = _selected;
+            if (selected is null)
             {
                 return;
             }
 
-            var selectedDetail = _selected;
-            await RunDhcpActionAsync(
-                selectedDetail,
-                actionName: "renew IP",
-                inProgressText: "Renewing the IP for",
-                successText: "Renewed the IP for",
-                failureText: "Failed to renew the IP for",
-                action: () => _adminService.RenewDhcpLease(selectedDetail.Adapter));
+            var (text, title) = DhcpQuestion(ipv6, renew);
+            if (MessageBox.Show(this, text, title, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            {
+                return;
+            }
+
+            Cursor = Cursors.WaitCursor;
+            try
+            {
+                if (ipv6)
+                {
+                    // Blocks the UI thread like TMAC's "ipconfig /release6" / "/renew6" call.
+                    Task.Run(() => Ipv6PresetPlan.ChangeDhcpLeaseAsync(selected.ConfigId, renew)).GetAwaiter().GetResult();
+                }
+                else
+                {
+                    var result = renew ? _adminService.RenewDhcpLease(selected.Adapter) : _adminService.ReleaseDhcpLease(selected.Adapter);
+                    if (!result.IsSuccess)
+                    {
+                        throw new AppException(result.Message);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                AppError.Show(ex, this);
+            }
+            finally
+            {
+                Cursor = Cursors.Default;
+                _ = RefreshConnectionsBackground();
+            }
         }
 
         private void ExitItem_Click(object sender, EventArgs e) => Close();
@@ -439,8 +595,9 @@ namespace Dzmac.Forms
                 new ToolStripSeparator(),
                 new ToolStripMenuItem("Check For Software &Updates", null, CheckUpdateItem_Click),
                 new ToolStripSeparator(),
-                new ToolStripMenuItem("OpenMAC &Issues", null, ProjectIssuesItem_Click),
-                new ToolStripMenuItem("OpenMAC &Website", null, ProjectWebsiteItem_Click),
+                new ToolStripMenuItem("OpenMAC &Releases", null, BlogItem_Click),
+                new ToolStripMenuItem("OpenMAC &Website", null, WebsiteItem_Click),
+                new ToolStripMenuItem("Report An &Issue", null, (_, _) => VisitUrl(AppIdentity.IssuesUrl)),
                 new ToolStripSeparator(),
                 new ToolStripMenuItem("&Help Topics", null, HelpTopicsItem_Click),
                 new ToolStripMenuItem("&About OpenMAC", null, AboutItem_Click),
@@ -495,36 +652,22 @@ namespace Dzmac.Forms
                 using var dialog = new WindowsProxyDialog(WindowsProxySettings.Read(), WindowsProxySettings.IsManaged(), preset);
                 dialog.ShowDialog(this);
             }
-            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception || ex is UnauthorizedAccessException
-                || ex is System.Security.SecurityException)
+            catch (Exception ex)
             {
-                MessageBox.Show(this, ex.Message, "Windows proxy", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                AppError.Show(ex, this);
             }
         }
 
         private void ExportPresetItem_Click(object sender, EventArgs e)
         {
-            if (_presets.Count == 0)
-            {
-                MessageBox.Show("There are no presets to export.", Resources.Information_Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-
             using var picker = new PresetSelectionDialog("Export Presets", _presets);
-            if (picker.ShowDialog(this) != DialogResult.OK || picker.SelectedIndices.Count == 0)
+            if (picker.ShowDialog(this) != DialogResult.OK)
             {
                 return;
             }
 
-            using var saveDialog = new SaveFileDialog
-            {
-                Filter = "TPF Preset Files (*.tpf)|*.tpf|All Files (*.*)|*.*",
-                DefaultExt = "tpf",
-                AddExtension = true,
-                FileName = System.IO.Path.GetFileName(_currentPresetFilePath)
-            };
-
-            if (saveDialog.ShowDialog(this) != DialogResult.OK)
+            var exportPath = TmacFileDialog.Save(this, "Export Selected Presets As", "Preset File (*.tpf)|*.tpf", "tpf");
+            if (exportPath is null)
             {
                 return;
             }
@@ -537,34 +680,19 @@ namespace Dzmac.Forms
 
             try
             {
-                if (!ConfirmPresetSave(exportFile, "Export Presets"))
-                {
-                    return;
-                }
-
-                TpfSerializer.Save(saveDialog.FileName, exportFile);
-                MainStatusBar!.Text = $"Exported {exportFile.Presets.Count} preset(s) to {saveDialog.FileName}.";
+                TmacPresetRules.ThrowIfTmacCannotSave(exportFile);
+                TpfSerializer.Save(exportPath, exportFile);
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, ex.Message, "Export Presets", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                AppError.Show(ex, this);
             }
         }
 
         private void ExportReportItem_Click(object sender, EventArgs e)
         {
-            if (NetworkConnections is null || NetworkConnections.Count == 0)
-            {
-                _ = MessageBox.Show(Resources.NoAdaptersToExport, Resources.ExportTextReport_Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-
-            using var dialog = new SaveFileDialog();
-            dialog.Title = "Save Text Report As";
-            dialog.Filter = "Text File (*.txt)|*.txt";
-            dialog.DefaultExt = "txt";
-
-            if (dialog.ShowDialog(this) != DialogResult.OK)
+            var reportPath = TmacFileDialog.Save(this, "Save Text Report As", "Text File (*.txt)|*.txt", "txt");
+            if (reportPath is null)
             {
                 return;
             }
@@ -572,114 +700,71 @@ namespace Dzmac.Forms
             try
             {
                 var report = BuildTextReport();
-                TextNetworkReportBuilder.WriteFile(dialog.FileName, report);
-                MainStatusBar!.Text = $"Report exported: {dialog.FileName}";
+                TextNetworkReportBuilder.WriteFile(reportPath, report);
             }
             catch (Exception ex)
             {
-                MainStatusBar!.Text = Resources.ExportFailed;
-                _ = MessageBox.Show(ex.Message, Resources.ExportTextReport_Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                AppError.Show(ex, this);
                 return;
             }
 
-            if (string.Equals(System.IO.Path.GetExtension(dialog.FileName), ".txt", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(System.IO.Path.GetExtension(reportPath), ".txt", StringComparison.OrdinalIgnoreCase))
             {
                 try
                 {
-                    using var viewer = Process.Start(new ProcessStartInfo(dialog.FileName) { UseShellExecute = true, Verb = "open" });
+                    using var viewer = Process.Start(new ProcessStartInfo(reportPath) { UseShellExecute = true, Verb = "open" });
                 }
-                catch (System.ComponentModel.Win32Exception ex)
+                catch (System.ComponentModel.Win32Exception)
                 {
-                    MainStatusBar!.Text = $"Report saved. The text viewer could not open it. {ex.Message}";
                 }
             }
         }
 
-        // TMAC's Blog and Website slots now open the project's GitHub issues and repository pages.
-        private void ProjectIssuesItem_Click(object sender, EventArgs e) => VisitUrl(OpenMacProject.IssuesPage(OpenMacProject.Repository).AbsoluteUri);
+        private void BlogItem_Click(object sender, EventArgs e) => VisitUrl(AppIdentity.ReleasesUrl);
 
-        private void ProjectWebsiteItem_Click(object sender, EventArgs e) => VisitUrl(OpenMacProject.HomePage(OpenMacProject.Repository).AbsoluteUri);
+        private void WebsiteItem_Click(object sender, EventArgs e) => VisitUrl(AppIdentity.RepositoryUrl);
 
+        // TMAC opens help.html from App.Path; there is no online fallback.
         private void HelpTopicsItem_Click(object sender, EventArgs e)
-        {
-            var help = System.IO.Path.Combine(AppContext.BaseDirectory, "help.html");
-            VisitUrl(System.IO.File.Exists(help) ? help : OpenMacProject.HomePage(OpenMacProject.Repository).AbsoluteUri);
-        }
+            => VisitUrl(System.IO.Path.Combine(AppContext.BaseDirectory, "help.html"));
 
         private void ImportPresetItem_Click(object sender, EventArgs e)
         {
-            using var openDialog = new OpenFileDialog
-            {
-                Filter = "Preset files (*.tpf;*.cpf)|*.tpf;*.cpf|TPF preset files (*.tpf)|*.tpf|Legacy CPF presets (*.cpf)|*.cpf|All files (*.*)|*.*",
-                DefaultExt = "tpf",
-                CheckFileExists = true
-            };
-
-            if (openDialog.ShowDialog(this) != DialogResult.OK)
+            var importPath = TmacFileDialog.Open(this, "Import Presets From File",
+                "Preset Files (*.tpf;*.cpf)|*.tpf;*.cpf|Preset File (*.tpf)|*.tpf|Configuration Preset File (*.cpf)|*.cpf", "tpf");
+            if (importPath is null)
             {
                 return;
             }
 
-            bool legacyFile;
             TpfFile imported;
             try
             {
-                imported = LegacyCpfImporter.LoadForImport(openDialog.FileName, out legacyFile);
+                imported = TmacPresetRules.LoadForImport(importPath);
             }
             catch (Exception ex)
             {
-                MessageBox.Show(ex.Message, "Import Preset", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                AppError.Show(ex, this);
                 return;
             }
 
-            if (imported.Presets.Count == 0)
-            {
-                MessageBox.Show("The selected file does not contain importable presets.", "Import Preset", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-
-            var importTitle = legacyFile ? "Import Legacy Network Settings" : "Import Presets";
-            using var picker = new PresetSelectionDialog(importTitle, imported.Presets);
+            using var picker = new PresetSelectionDialog("Import Presets", imported.Presets);
             if (picker.ShowDialog(this) != DialogResult.OK || picker.SelectedIndices.Count == 0)
             {
                 return;
             }
 
+            // TMAC has no duplicate-name check: every selected preset is added.
             var firstImportedIndex = _presets.Count;
-            var importedCount = 0;
-            var duplicatePresetNames = new List<string>();
             foreach (var selectedIndex in picker.SelectedIndices)
             {
-                var importedPreset = imported.Presets[selectedIndex];
-                if (IsDuplicatePresetName(importedPreset.Name))
-                {
-                    duplicatePresetNames.Add(importedPreset.Name);
-                    continue;
-                }
-
-                _presets.Add(ClonePreset(importedPreset));
-                importedCount++;
+                _presets.Add(ClonePreset(imported.Presets[selectedIndex]));
             }
 
-            if (duplicatePresetNames.Count > 0)
-            {
-                var duplicateList = string.Join(Environment.NewLine, duplicatePresetNames.Distinct(StringComparer.OrdinalIgnoreCase).Select(name => $"- {name}"));
-                MessageBox.Show(
-                    $"Cannot import presets with duplicate names:{Environment.NewLine}{duplicateList}",
-                    "Import Preset",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Warning);
-            }
-
-            if (importedCount == 0)
-            {
-                MainStatusBar!.Text = "No presets were imported due to duplicate names.";
-                return;
-            }
+            _presetFileDirty = true;
 
             BindPresetList();
             _presetListBox!.SelectedIndex = firstImportedIndex;
-            MainStatusBar!.Text = $"Imported {importedCount} preset(s) from {openDialog.FileName}.";
         }
 
         private void MainForm_FormClosing(object sender, FormClosingEventArgs e)
@@ -706,24 +791,57 @@ namespace Dzmac.Forms
 
         private void MainForm_LoadAsync(object sender, EventArgs e)
         {
-            ShowAllAdaptersItem!.Checked = Settings.Default.ShowAllAdapters;
         }
 
         private void MainForm_ShownAsync(object sender, EventArgs e)
         {
-            if (_isStartupInitialized)
+        }
+
+        /// <summary>
+        ///     TMAC shows frmSplash until the first adapter list is loaded and only then shows the main window. The first
+        ///     request to show this form starts loading behind the splash instead.
+        /// </summary>
+        protected override void SetVisibleCore(bool value)
+        {
+            if (value && !_revealed)
+            {
+                if (!IsHandleCreated)
+                {
+                    CreateHandle();
+                }
+
+                if (_splash is null && !_isStartupInitialized)
+                {
+                    _splash = StartupSplash ?? new SplashForm();
+                    StartupSplash = null;
+                    if (!_splash.Visible)
+                    {
+                        _splash.Show();
+                    }
+                    _isStartupInitialized = true;
+                    BeginInvoke(new Action(async () => await InitializeStartupAsync()));
+                }
+
+                base.SetVisibleCore(false);
+                return;
+            }
+
+            base.SetVisibleCore(value);
+        }
+
+        private void RevealMainWindow()
+        {
+            if (_revealed || IsDisposed)
             {
                 return;
             }
 
-            _isStartupInitialized = true;
-            Application.Idle += MainForm_InitializeStartupOnIdleAsync;
-        }
-
-        private async void MainForm_InitializeStartupOnIdleAsync(object sender, EventArgs e)
-        {
-            Application.Idle -= MainForm_InitializeStartupOnIdleAsync;
-            await InitializeStartupAsync();
+            _revealed = true;
+            Show();
+            _splash?.Close();
+            _splash?.Dispose();
+            _splash = null;
+            Activate();
         }
 
         private async Task InitializeStartupAsync()
@@ -732,44 +850,74 @@ namespace Dzmac.Forms
             {
                 // Like TMAC's main window, record missing original addresses before the connections are shown.
                 _ = await Task.Run(() => NetworkAdapterFactory.RecordMissingOriginalAddresses());
-                var refreshTask = RefreshConnectionsBackground(clearListWhileLoading: true);
-                _ = LoadVendorsInBackground();
-                ResetAutomaticUpdateTimer();
-                if (_preferences.CheckFileAssociation && !TpfFileAssociationService.IsAssociatedWith(Application.ExecutablePath))
-                {
-                    OfferPresetAssociation();
-                }
-                await refreshTask;
+                var vendorLoad = LoadVendorsInBackground();
+                await RefreshConnectionsBackground(clearListWhileLoading: true);
+                await vendorLoad;
+                await FillVendorListBeforeRevealAsync();
             }
             catch (Exception ex)
             {
-                if (!IsDisposed)
+                RevealMainWindow();
+                AppError.Show(ex, this);
+            }
+
+            // TMAC asks for the missing vendor list while its splash is still up, before the main window appears (VM,
+            // December 7).
+            if (!_revealed && !VendorList.AnyDatabaseExists())
+            {
+                await OfferVendorListDownloadAsync();
+            }
+
+            RevealMainWindow();
+            ResetAutomaticUpdateTimer();
+            if (_pendingStartupError is { } startupError)
+            {
+                _pendingStartupError = null;
+                AppError.Show(startupError, this);
+            }
+
+            if (_preferences.CheckFileAssociation && !TpfFileAssociationService.IsAssociatedWith(Application.ExecutablePath))
+            {
+                OfferPresetAssociation();
+            }
+        }
+
+        /// <summary>
+        ///     TMAC fills its vendor list while the splash is still up, so its main window appears only after about 30 s in
+        ///     the VM and responds at once. Fill it here, before the window is revealed, instead of in a visible, busy window.
+        /// </summary>
+        private async Task FillVendorListBeforeRevealAsync()
+        {
+            var wait = Stopwatch.StartNew();
+            while (!IsDisposed && wait.Elapsed < TimeSpan.FromSeconds(120)
+                   && (!_isVendorListReady || _isVendorComboLoading || _vendorComboItems is null))
+            {
+                if (_isVendorListReady && !_isVendorComboLoading && _vendorComboItems is null)
                 {
-                    MainStatusBar!.Text = Resources.StartupFailed;
-                    _ = MessageBox.Show(ex.Message, Resources.InitializationError_Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    _ = VendorComboBox!.Handle;
+                    await EnsureVendorComboDataSourceAsync();
+                    if (_vendorComboItems is null)
+                    {
+                        return;
+                    }
+                }
+                else
+                {
+                    await Task.Delay(50);
                 }
             }
         }
 
-        private async Task RunDhcpActionAsync(NetworkConnection selectedDetail, string actionName, string inProgressText, string successText, string failureText, Func<AdapterAdminResult> action)
+        // TMAC's startup prompt when oui.db is missing; note that it still names IEEE's old URL (VA 0x4443E5).
+        private async Task OfferVendorListDownloadAsync()
         {
-            var selectedAdapterName = selectedDetail.Name;
-            MainStatusBar!.Text = $"{inProgressText} {selectedAdapterName}...";
-
-            var operationResult = await Task.Run(() => action());
-            var operationMessage = operationResult.Message;
-
-            if (operationResult.IsSuccess)
+            const string text = "Vendors List file (oui.db) is missing. Do you want to download the file from IEEE.ORG now?\r\n\r\n"
+                + "This will download OUI.TXT file (approx. 2-4 MB) from IEEE.ORG (http://standards.ieee.org/develop/regauth/oui/oui.txt).";
+            if (MessageBox.Show(this, text, "Vendors List (OUI) File Missing. Download It?", MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Question) == DialogResult.Yes)
             {
-                MainStatusBar.Text = $"{successText} {selectedAdapterName}.";
-                MessageBox.Show(operationMessage, Resources.Success_Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
+                await DownloadVendorListAsync();
             }
-
-            MainStatusBar.Text = $"{failureText} {selectedAdapterName}.";
-            var failureDetail = $"{operationMessage} (Code: {operationResult.Code})";
-            MessageBox.Show(failureDetail, Resources.Failure_Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            Diagnostics.Warning("dhcp_action_failed", $"Could not {actionName} for '{selectedAdapterName}'. {operationMessage}", ("operationCode", operationResult.Code.ToString()));
         }
 
         private void MainForm_Resize(object sender, EventArgs e) => SizeConnectionColumns();
@@ -784,17 +932,19 @@ namespace Dzmac.Forms
             var scale = DeviceDpi / 96.0;
             foreach (OLVColumn column in ConnectionsGrid.Columns)
             {
-                var width = column.AspectName switch
+                // TMAC's list (VM, December 7): 200, 63, 117, 133, 63 px; Changed centred, Link Status and Speed right-aligned.
+                var (width, align) = column.AspectName switch
                 {
-                    nameof(NetworkConnection.ConnectionName) => 197,
-                    nameof(NetworkConnection.Changed) => 63,
-                    nameof(NetworkConnection.MacAddress) => 116,
-                    nameof(NetworkConnection.LinkStatus) => 130,
-                    nameof(NetworkConnection.Speed) => 62,
-                    _ => column.Width,
+                    nameof(NetworkConnection.ConnectionName) => (200, HorizontalAlignment.Left),
+                    nameof(NetworkConnection.Changed) => (63, HorizontalAlignment.Center),
+                    nameof(NetworkConnection.MacAddress) => (117, HorizontalAlignment.Left),
+                    nameof(NetworkConnection.LinkStatus) => (133, HorizontalAlignment.Right),
+                    nameof(NetworkConnection.Speed) => (63, HorizontalAlignment.Right),
+                    _ => (column.Width, column.TextAlign),
                 };
                 column.Width = (int)Math.Round(width * scale);
-                column.TextAlign = column.AspectName == nameof(NetworkConnection.ConnectionName) ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+                column.TextAlign = align;
+                column.HeaderTextAlign = align;
             }
         }
 
@@ -817,33 +967,29 @@ namespace Dzmac.Forms
             {
                 return;
             }
-            var displayValue = string.IsNullOrWhiteSpace(value) ? "..." : value;
+            // TMAC's detail boxes show an empty value as empty (the disabled connection's vendor line, VM December 6).
+            var displayValue = value ?? string.Empty;
             field.Text = displayValue;
-            _connectionDetailsTooltip.SetToolTip(field, displayValue == "..." ? string.Empty : displayValue);
+            _connectionDetailsTooltip.SetToolTip(field, displayValue);
         }
 
         private void InfoTabs_SelectedIndexChanged(object sender, EventArgs e) => ShowSelectedTraffic();
 
         private void OpenPresetItem_Click(object sender, EventArgs e)
         {
-            using var openDialog = new OpenFileDialog
-            {
-                Filter = "Preset files (*.tpf;*.cpf)|*.tpf;*.cpf|TPF preset files (*.tpf)|*.tpf|Legacy CPF presets (*.cpf)|*.cpf|All files (*.*)|*.*",
-                DefaultExt = "tpf",
-                CheckFileExists = true
-            };
-
-            if (openDialog.ShowDialog(this) != DialogResult.OK)
+            // Native .tpf files open in the Presets tab; a legacy .cpf opens a read-only preview.
+            var openPath = TmacFileDialog.Open(this, "Open Preset File",
+                "Preset Files (*.tpf;*.cpf)|*.tpf;*.cpf|Preset File (*.tpf)|*.tpf|Configuration Preset File (*.cpf)|*.cpf", "tpf");
+            if (openPath is null)
             {
                 return;
             }
 
-            var path = openDialog.FileName;
-            if (string.Equals(System.IO.Path.GetExtension(path), ".cpf", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(System.IO.Path.GetExtension(openPath), ".cpf", StringComparison.OrdinalIgnoreCase))
             {
                 try
                 {
-                    using var preview = new LegacyCpfPreview(path, LegacyCpfReader.Load(path));
+                    using var preview = new LegacyCpfPreview(openPath, LegacyCpfReader.Load(openPath));
                     preview.ShowDialog(this);
                 }
                 catch (Exception ex) when (ex is System.IO.IOException || ex is System.IO.InvalidDataException || ex is UnauthorizedAccessException)
@@ -854,11 +1000,25 @@ namespace Dzmac.Forms
                 return;
             }
 
-            LoadPresetFileIfExists(path, mustExist: true);
+            LoadPresetFileIfExists(openPath, mustExist: true);
         }
 
-        private void PersistentAddressCheckBox_CheckedChanged(object sender, EventArgs e) => _persistOriginalMacRecord = PersistentAddressCheckBox?.Checked ?? false;
+        // TMAC: a non-persistent change only takes effect through a restart, so clearing "persistent" forces auto-restart on.
+        private void PersistentAddressCheckBox_CheckedChanged(object sender, EventArgs e)
+        {
+            var persistent = PersistentAddressCheckBox!.Checked;
+            if (!persistent)
+            {
+                AutoStartCheckBox!.Checked = true;
+            }
 
+            AutoStartCheckBox!.Enabled = persistent;
+        }
+
+        /// <summary>
+        ///     cmdRandomMAC (VA 0x475D39-0x475EB4): a random address under a random vendor OUI. With "Use '02'" the first octet
+        ///     becomes a literal 02. The vendor shown is the one drawn, and Change Now! is enabled.
+        /// </summary>
         private void RandomMacButton_Click(object sender, EventArgs e)
         {
             if (_selected is null)
@@ -866,58 +1026,50 @@ namespace Dzmac.Forms
                 return;
             }
 
-            if (!_isVendorListReady)
-            {
-                _ = MessageBox.Show(Resources.VendorListStillLoading, Resources.VendorListLoading_Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-
-            Vendor randomVendor;
             try
             {
-                randomVendor = _vm.GetRandom();
+                var randomVendor = _vm.GetRandom();
+                var random = _selected.GetRandom(randomVendor.Oui).ToString();
+                var address = new MacAddress(TmacMacChange.ApplyFirstOctet02(random, ZeroTwoCheckBox!.Checked));
+                VendorComboBox!.SelectedItem = null;
+                VendorComboBox.Text = randomVendor.ComboText;
+                macTextBox!.Text = address.ToString(MacAddress.MacDelimiter.Colon);
+                ChangeMacButton!.Enabled = true;
             }
-            catch (DzmacException ex)
+            catch (Exception ex)
             {
-                _ = MessageBox.Show(ex.Message, Resources.VendorListUnavailable_Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
+                AppError.Show(ex, this);
             }
-
-            var randomMac = _selected.GetRandom(randomVendor.Oui);
-
-            var matchedVendor = _vm.FindByMac(randomMac, _locallyAdministered);
-            var vendorDisplayName = matchedVendor?.VendorName ?? randomVendor.VendorName;
-            VendorComboBox!.SelectedItem = null;
-            VendorComboBox.Text = vendorDisplayName;
-
-            if (_locallyAdministered)
-            {
-                randomMac = randomMac.AsLocallyAdministered();
-            }
-
-            macTextBox!.Text = randomMac.ToString(MacAddress.MacDelimiter.Colon);
         }
 
         private async void RefreshItem_Click(object sender, EventArgs e) => await RefreshConnectionsBackground();
 
         private async void VendorComboBox_DropDown(object sender, EventArgs e) => await EnsureVendorComboDataSourceAsync();
 
+        private void VendorComboBox_HandleCreated(object sender, EventArgs e)
+        {
+            VendorComboBox!.HandleCreated -= VendorComboBox_HandleCreated;
+            BeginInvoke(new Action(() => _ = EnsureVendorComboDataSourceAsync()));
+        }
+
         private void VendorComboBox_SelectionChangeCommitted(object sender, EventArgs e)
         {
-            if (VendorComboBox!.SelectedItem is not Vendor selectedVendor)
+            // TMAC: picking a vendor keeps the list and its selection and fills the boxes with that OUI and three random
+            // octets, enabling Change Now! (VM, December 6: "[2C-30-33] NETGEAR" gave 2C-30-33-B7-D1-B2).
+            if (VendorComboBox!.SelectedItem is not Vendor selectedVendor || _selected is null)
             {
                 return;
             }
 
-            var selectedVendorName = selectedVendor.VendorName;
-            BeginInvoke(new Action(() => {
-                if (IsDisposed)
-                {
-                    return;
-                }
-
-                ResetVendorComboData(selectedVendorName);
-            }));
+            try
+            {
+                var address = new MacAddress(_selected.GetRandom(selectedVendor.Oui).ToString());
+                macTextBox!.Text = address.ToString(MacAddress.MacDelimiter.Colon);
+            }
+            catch (Exception ex)
+            {
+                AppError.Show(ex, this);
+            }
         }
 
         private async void VendorComboBox_KeyDown(object sender, KeyEventArgs e)
@@ -940,91 +1092,62 @@ namespace Dzmac.Forms
             }
 
             var selected = _selected;
-            if (!selected.Adapter.Changed)
-            {
-                return;
-            }
-
-            ChangeMacButton!.Enabled = false;
-            RestoreMacButton!.Enabled = false;
-            MainStatusBar!.Text = $"Restoring original MAC address for {selected.Name}...";
-            await Task.Yield();
-
-            try
+            var autoRestart = AutoStartCheckBox!.Checked;
+            await RunMacOperationAsync(selected, TmacMacChange.ChangingCell, () =>
             {
                 var removedOverride = selected.Adapter.ActiveMacAddress;
-                var resetResult = await Task.Run(() => _adminService.ResetRegistryMac(selected.Adapter));
-                if (resetResult.IsSuccess)
+                var reset = _adminService.ResetRegistryMac(selected.Adapter);
+                if (!reset.IsSuccess)
                 {
-                    if (_reenableOnChange)
-                    {
-                        _ = await Task.Run(() => _adminService.SetAdapterEnabled(selected.Adapter, false));
-                        _ = await Task.Run(() => _adminService.SetAdapterEnabled(selected.Adapter, true));
-                    }
-
-                    // Report what the connection actually uses, not what the registry write or restart call returned.
-                    MainStatusBar.Text = $"Checking the MAC address of {selected.Name}...";
-                    var (outcome, liveAddress) = await Task.Run(() =>
-                        LinkAddressVerification.WaitForRestore(removedOverride, selected.Adapter.GetLiveLinkAddress));
-                    switch (outcome)
-                    {
-                        case RestoreOutcome.Restored:
-                            MainStatusBar.Text = $"Restored original MAC address for {selected.Name}.";
-                            _ = MessageBox.Show(Resources.MacAddressRestoreSuccess, Resources.MacAddressRestore_Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
-                            break;
-                        case RestoreOutcome.StillChanged:
-                            MainStatusBar.Text = $"{selected.Name} is still using {liveAddress!.ToString(MacAddress.MacDelimiter.Dash)}.";
-                            _ = MessageBox.Show(string.Format(Resources.MacAddressRestoreNotApplied, selected.Name, liveAddress.ToString(MacAddress.MacDelimiter.Dash)),
-                                Resources.MacAddressRestore_Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                            break;
-                        default:
-                            MainStatusBar.Text = $"Removed the MAC address override for {selected.Name}.";
-                            _ = MessageBox.Show(string.Format(Resources.MacAddressRestoreUnconfirmed, selected.Name),
-                                Resources.MacAddressRestore_Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
-                            break;
-                    }
-
-                    _ = RefreshConnectionsBackground();
+                    return MacOperationOutcome.Failed(TmacMacChange.RestoreFailedText);
                 }
-                else
+
+                if (!autoRestart)
                 {
-                    MainStatusBar.Text = $"Failed to restore original MAC address for {selected.Name}.";
-                    _ = MessageBox.Show(Resources.MacAddressRestoreFailed, Resources.MacAddressRestore_Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return MacOperationOutcome.Succeeded(TmacMacChange.RestoreSuccessText + Environment.NewLine + Environment.NewLine
+                        + "The original address takes effect when the network connection restarts.");
                 }
-            }
-            catch (Exception ex)
-            {
-                MainStatusBar!.Text = Resources.Failure_Title;
-                _ = MessageBox.Show(ex.Message, Resources.MacAddressRestore_Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-            finally
-            {
-                UpdateSelectionState();
-            }
+
+                _ = _adminService.SetAdapterEnabled(selected.Adapter, false);
+                _ = _adminService.SetAdapterEnabled(selected.Adapter, true);
+
+                // Report what the connection actually uses, not what the registry write or restart call returned.
+                var (outcome, liveAddress) = LinkAddressVerification.WaitForRestore(removedOverride, selected.Adapter.GetLiveLinkAddress);
+                return outcome switch
+                {
+                    RestoreOutcome.Restored => MacOperationOutcome.Succeeded(TmacMacChange.RestoreSuccessText),
+                    RestoreOutcome.StillChanged => MacOperationOutcome.Warning(string.Format(Resources.MacAddressRestoreNotApplied,
+                        selected.Name, liveAddress!.ToString(MacAddress.MacDelimiter.Dash))),
+                    _ => MacOperationOutcome.Succeeded(string.Format(Resources.MacAddressRestoreUnconfirmed, selected.Name)),
+                };
+            }, TmacMacChange.RestoredCell, TmacMacChange.RestoreFailedCell, TmacMacChange.RestoreSuccessTitle, TmacMacChange.RestoreFailedTitle);
         }
 
         private void SavePresetAsItem_Click(object sender, EventArgs e)
         {
-            using var saveDialog = new SaveFileDialog
-            {
-                Filter = "TPF Preset Files (*.tpf)|*.tpf|All Files (*.*)|*.*",
-                DefaultExt = "tpf",
-                AddExtension = true,
-                FileName = System.IO.Path.GetFileName(_currentPresetFilePath)
-            };
-
-            if (saveDialog.ShowDialog(this) != DialogResult.OK)
+            // TMAC's Save Preset As opens with an empty file name (VM, December 6).
+            var savePath = TmacFileDialog.Save(this, "Save Preset As", "Preset File (*.tpf)|*.tpf", "tpf");
+            if (savePath is null)
             {
                 return;
             }
 
-            SavePresetsToCurrentPath(saveDialog.FileName);
+            SavePresetsToCurrentPath(savePath);
         }
 
-        private void SavePresetItem_Click(object sender, EventArgs e) => SavePresetsToCurrentPath();
+        // TMAC's Save Preset writes nothing while the list is unchanged: in the VM, opening a preset file holding an IPv6
+        // gateway and pressing Save left the file untouched without E(13), which Save Preset As then raised.
+        private void SavePresetItem_Click(object sender, EventArgs e)
+        {
+            if (_presetFileDirty)
+            {
+                SavePresetsToCurrentPath();
+            }
+        }
 
         private void ShowSpeedInKBytesPerSecItem_CheckedChanged(object sender, EventArgs e) => SavePreferencesFromMenu();
 
+        // TMAC has no "Show All Adapters" option; the item is never placed on a menu.
         private async void ShowAllAdaptersItem_CheckedChanged(object sender, EventArgs e)
         {
             if (!_isStartupInitialized)
@@ -1049,48 +1172,65 @@ namespace Dzmac.Forms
 
         private async void UpdateOuiItem_ClickAsync(object sender, EventArgs e)
         {
-            var result = MessageBox.Show(Resources.OuiDownloadConfirmMessage, Resources.UpdateOui_Title, MessageBoxButtons.YesNo);
-
-            if (result != DialogResult.Yes)
+            const string text = "This will download OUI.TXT file (approx. 2-4 MB) from IEEE.ORG (http://standards-oui.ieee.org/oui/oui.txt).\r\n\r\n"
+                + "Do you want to proceed with download & update?";
+            if (MessageBox.Show(this, text, "Download OUI.TXT From IEEE.ORG?", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
             {
-                return;
+                await DownloadVendorListAsync();
             }
+        }
 
-            MainStatusBar!.Text = Resources.StatusDownloadingOui;
+        /// <summary>NICVendor.OnlineUpdateDB with TMAC's result dialogs (VA 0x44C935-0x44CCDC).</summary>
+        private async Task DownloadVendorListAsync()
+        {
+            // "Downloading OUI.TXT from IEEE.ORG, please wait..." (where TMAC shows it is undetermined, 13.3).
+            UseWaitCursor = true;
             _vendorRefreshCancellation?.Cancel();
             _vendorRefreshCancellation?.Dispose();
             _vendorRefreshCancellation = new CancellationTokenSource();
-
             try
             {
                 var changed = await _vm.RefreshAsync(_vendorRefreshCancellation.Token);
-                _ = MessageBox.Show(changed ? Resources.VendorListUpdated : Resources.VendorListAlreadyCurrent,
-                    Resources.UpdateOui_Title, MessageBoxButtons.OK);
+                UseWaitCursor = false;
                 if (changed)
                 {
+                    MessageBox.Show(this, "Vendor List (OUI) data was downloaded and updated successfully from IEEE.ORG.",
+                        "Vendor List (OUI) Data Updated Successfully", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     ResetVendorComboData();
+                    _isVendorListReady = false;
+                    await LoadVendorsInBackground();
                     await RefreshConnectionsBackground();
                 }
-                MainStatusBar.Text = Resources.StatusReady;
+                else
+                {
+                    MessageBox.Show(this, "You already have latest Vendor List (OUI) data. No update was necessary.",
+                        "No Vendor List (OUI) Update Necessary", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
             }
             catch (OperationCanceledException)
             {
-                MainStatusBar.Text = Resources.StatusVendorListUpdateCancelled;
             }
             catch (Exception ex)
             {
-                MainStatusBar.Text = Resources.StatusVendorListUpdateFailed;
-                _ = MessageBox.Show(ex.Message, Resources.UpdateOui_Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                UseWaitCursor = false;
+                MessageBox.Show(this, $"An error occurred while downloading the vendor list (OUI) data.\r\n\r\n{AppError.Describe(ex)}",
+                    "Error - Downloading Vendor List (OUI)", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+            }
+            finally
+            {
+                UseWaitCursor = false;
             }
         }
 
         private void WikiLink_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e)
         {
             WikiLink!.LinkVisited = true;
-            VisitUrl("https://github.com/DeltaZulu-OU/dzmac/wiki/Help#why-does-setting-the-first-octet-to-02-help-with-some-wi-fi-mac-changes");
+            VisitUrl(AppIdentity.WhyUrl);
         }
 
-        private void ZeroTwoCheckBox_CheckedChanged(object sender, EventArgs e) => _locallyAdministered = ZeroTwoCheckBox!.Checked;
+        private void ZeroTwoCheckBox_CheckedChanged(object sender, EventArgs e)
+        {
+        }
         #endregion EventHandlers
 
         #region Private Methods
@@ -1162,7 +1302,7 @@ namespace Dzmac.Forms
                 listView.Items.Add(new ListViewItem(value));
             }
 
-            if (listView.Items.Count == 0)
+            if (listView.Items.Count == 0 && fallback.Length != 0)
             {
                 listView.Items.Add(new ListViewItem(fallback));
             }
@@ -1190,13 +1330,52 @@ namespace Dzmac.Forms
                 return;
             }
 
+            // TMAC leaves empty lists empty and puts the entry count in the first column header (U16:2362-2397).
             PopulateIpv4AddressRows(_selected?.Ipv4Addresses ?? Array.Empty<AdapterIpv4Address>());
-            PopulateSingleValueRows(Ipv4GatewayListView, _selected?.Ipv4Gateways ?? Array.Empty<string>(), Resources.FallbackNoIpv4Gateway);
-            PopulateSingleValueRows(Ipv4DnsListView, _selected?.Ipv4DnsServers ?? Array.Empty<string>(), Resources.FallbackNoIpv4DnsServer);
+            PopulateGatewayRows(Ipv4GatewayListView, _selected, ipv6: false);
+            PopulateSingleValueRows(Ipv4DnsListView, _selected?.Ipv4DnsServers ?? Array.Empty<string>(), string.Empty);
 
-            PopulateIpv6AddressRows(_selected?.Ipv6Addresses ?? Array.Empty<AdapterIpv6Address>());
-            PopulateSingleValueRows(Ipv6GatewayListView, _selected?.Ipv6Gateways ?? Array.Empty<string>(), Resources.FallbackNoIpv6Gateway);
-            PopulateSingleValueRows(Ipv6DnsListView, _selected?.Ipv6DnsServers ?? Array.Empty<string>(), Resources.FallbackNoIpv6DnsServer);
+            // TMAC's IPv6 lists (VM, December 6): addresses from the unicast table in full upper-case form with the zone
+            // ("FE80:0000:0000:0000:B8C9:E431:2DE3:AB21%5" before the fec0 address), gateways upper-case ("FE80::2") and
+            // DNS servers from the registry only, so Windows' default fec0:0:0:ffff::1-3 are not listed.
+            PopulateIpv6AddressRows(_selected is null ? Array.Empty<AdapterIpv6Address>()
+                : ReportNetworkSettings.ReadIpv6Addresses(_selected.ConfigId, _selected.Ipv6Addresses)
+                    .Select(entry => new AdapterIpv6Address(TextNetworkReportBuilder.FormatIpv6Address(entry.Address), entry.PrefixLength)));
+            PopulateGatewayRows(Ipv6GatewayListView, _selected, ipv6: true);
+            PopulateSingleValueRows(Ipv6DnsListView, _selected is null ? Array.Empty<string>()
+                : ReportNetworkSettings.ReadIpv6Dns(_selected.ConfigId,
+                    _selected.Adapter.IsIPv6Enabled && ReportNetworkSettings.ReadDhcpv6(_selected.ConfigId)), string.Empty);
+
+            Ipv4AddressColumnHeader!.Text = $"IP Address ({Ipv4AddressListView.Items.Count})";
+            Ipv4GatewayColumnHeader!.Text = $"Gateway ({Ipv4GatewayListView!.Items.Count})";
+            Ipv4DnsColumnHeader!.Text = $"DNS Server ({Ipv4DnsListView!.Items.Count})";
+            Ipv6AddressColumnHeader!.Text = $"Unicast IP Address ({Ipv6AddressListView!.Items.Count})";
+            Ipv6GatewayColumnHeader!.Text = $"Gateway/Next Hop ({Ipv6GatewayListView!.Items.Count})";
+            Ipv6DnsColumnHeader!.Text = $"DNS Server ({Ipv6DnsListView!.Items.Count})";
+            Ipv4AddressGroupBox!.Text = Ipv4Caption(_selected);
+            Ipv6AddressGroupBox!.Text = Ipv6Caption(_selected);
+        }
+
+        internal static string Ipv4Caption(NetworkConnection? connection) => "Internet Protocol v4 " + (connection is null
+            ? "[Not Selected]"
+            : !connection.Adapter.IsIPv4Enabled ? "[Not Installed]"
+            : connection.IsDhcpEnabled ? "[DHCPv4]" : "[Static IP]");
+
+        internal static string Ipv6Caption(NetworkConnection? connection)
+        {
+            if (connection is null)
+            {
+                return "Internet Protocol v6 [Not Selected]";
+            }
+
+            if (!connection.Adapter.IsIPv6Enabled)
+            {
+                return "Internet Protocol v6 [Not Installed]";
+            }
+
+            return ReportNetworkSettings.ReadDhcpv6(connection.ConfigId)
+                ? "Internet Protocol v6 [Stateless | DHCPv6]"
+                : "Internet Protocol v6 [Stateless]";
         }
 
         private void BindSelection()
@@ -1215,6 +1394,7 @@ namespace Dzmac.Forms
                 SetConnectionDetailValue(ActiveMacValueTextbox, null);
                 SetConnectionDetailValue(ActiveMacVendorTextbox, null);
                 DhcpEnabledItem!.Checked = false;
+                _dhcpv6EnabledItem.Checked = false;
                 BindIpAddressDetails();
                 ShowSelectedTraffic();
                 UpdateSelectionState();
@@ -1234,32 +1414,22 @@ namespace Dzmac.Forms
             SetConnectionDetailValue(ActiveMacValueTextbox, selected.DisplayMac);
             SetConnectionDetailValue(ActiveMacVendorTextbox, selected.ActiveVendorDetails ?? "Unknown Vendor");
             DhcpEnabledItem!.Checked = selected.IsDhcpEnabled;
+            _dhcpv6EnabledItem.Checked = selected.Adapter.IsIPv6Enabled && ReportNetworkSettings.ReadDhcpv6(selected.ConfigId);
             BindIpAddressDetails();
             ShowSelectedTraffic();
             UpdateSelectionState();
         }
 
-        private void ConfigureCompactStatus()
+        // TMAC's main window has no status bar or status text (spec 1.10). The hidden MainStatusBar control is never shown.
+        private void ConfigureTmacMenus()
         {
             MainStatusBar!.Visible = false;
-            var status = new ToolStripLabel
-            {
-                Alignment = ToolStripItemAlignment.Right,
-                AccessibleName = "OpenMAC status",
-                AutoSize = false,
-                Size = new Size(365, 19),
-                TextAlign = ContentAlignment.MiddleRight,
-            };
-            Toolbar!.ShowItemToolTips = true;
-            Toolbar.AutoSize = false;
-            Toolbar.Height = Math.Max(Toolbar.Font.Height + 6, status.Height + 2);
-            Toolbar.Items.Add(status);
-            MainStatusBar.TextChanged += (_, _) =>
-            {
-                var text = MainStatusBar.Text;
-                status.Text = text == "Ready" ? string.Empty : text;
-                status.ToolTipText = text;
-            };
+            // TMAC's IP Address tab: the gateway lists carry a Metric column and only the protocol frames have captions.
+            Ipv4GatewayListView!.Columns.Add("Metric", 25);
+            Ipv6GatewayListView!.Columns.Add("Metric", 25);
+            Ipv4GatewayGroupBox!.Text = Ipv4DnsGroupBox!.Text = Ipv6GatewayGroupBox!.Text = Ipv6DnsGroupBox!.Text = string.Empty;
+            // Like TMAC, every Windows connection is listed in device order unless Show All Adapters is cleared.
+            ShowAllAdaptersItem!.Checked = Settings.Default.ShowAllAdapters;
         }
 
         private void ConfigureV1Surface()
@@ -1297,17 +1467,9 @@ namespace Dzmac.Forms
                 return;
             }
 
-            if (IsDuplicatePresetName(dialog.Preset.Name))
-            {
-                MessageBox.Show(
-                    $"A preset named '{dialog.Preset.Name}' already exists. Please choose a different name.",
-                    "Create New Preset",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Warning);
-                return;
-            }
-
+            // TMAC has no duplicate-name check.
             _presets.Add(dialog.Preset);
+            _presetFileDirty = true;
             BindPresetList();
             _presetListBox!.SelectedIndex = _presets.Count - 1;
         }
@@ -1327,17 +1489,8 @@ namespace Dzmac.Forms
                 return;
             }
 
-            if (IsDuplicatePresetName(dialog.Preset.Name, selectedIndex))
-            {
-                MessageBox.Show(
-                    $"A preset named '{dialog.Preset.Name}' already exists. Please choose a different name.",
-                    "Edit Preset",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Warning);
-                return;
-            }
-
             _presets[selectedIndex] = dialog.Preset;
+            _presetFileDirty = true;
             BindPresetList();
             _presetListBox.SelectedIndex = selectedIndex;
         }
@@ -1359,12 +1512,9 @@ namespace Dzmac.Forms
                 return;
             }
 
-            var message = indices.Length == 1
-                ? $"Delete preset '{_presets[indices[0]].Name}'?"
-                : $"Delete the {indices.Length} selected presets?";
-            var confirmDelete = MessageBox.Show(this, message, "Delete Preset",
-                MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
-            if (confirmDelete != DialogResult.Yes)
+            // VA 0x49BBBD-0x49BBF8: 0x24 Yes/No + Question.
+            if (MessageBox.Show(this, "Are you sure to delete selected presets?", "Delete Selected Presets",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
             {
                 return;
             }
@@ -1374,30 +1524,54 @@ namespace Dzmac.Forms
                 _presets.RemoveAt(index);
             }
 
+            _presetFileDirty = true;
+
             BindPresetList();
-        }
-
-        private static TpfIpv6Settings? GetPresetIpv6(TpfPreset? preset)
-        {
-            return preset?.NativeRecord is TmacTpfSourceRecord record ? preset.EditedIpv6 ?? TmacTpfLayout.ReadIpv6(record) : null;
-        }
-
-        private static TpfProxySettings? GetPresetProxy(TpfPreset? preset)
-        {
-            return preset?.NativeRecord is TmacTpfSourceRecord record ? preset.EditedProxy ?? TmacTpfLayout.ReadProxy(record) : null;
         }
 
         private void UpdatePresetNetworkActions()
         {
             var preset = GetSelectedPreset();
-            var canChangeIpv6 = CanEditLiveIp;
-            _presetApplyButton!.Enabled = canChangeIpv6 && preset is not null;
-            _applyPresetIpv6Button.Enabled = canChangeIpv6 && GetPresetIpv6(preset) is { Included: true };
-            _dhcpv6Menu.Enabled = canChangeIpv6;
-            _applyPresetProxyButton.Enabled = GetPresetProxy(preset) is { Included: true };
+            var canChange = CanEditLiveIp;
+            // TMAC keeps Apply enabled whichever connection is selected, the kernel debug adapter included (VM, December 6).
+            _presetApplyButton!.Enabled = preset is not null;
+            _dhcpv6Menu.Enabled = canChange;
+            PresetsFrameCaption = TmacPresetMatcher.Caption(_currentPresetFilePath, _presets, _selected is null ? null
+                : new TmacPresetMatcher.ConnectionState
+                {
+                    MacChanged = _selected.Changed == "Yes",
+                    ActiveMac = _selected.ActiveMac,
+                    DhcpEnabled = _selected.IsDhcpEnabled,
+                    Ipv4Addresses = _selected.Ipv4Addresses.Select(address => address.Address).ToList(),
+                    Ipv4Gateways = _selected.Ipv4Gateways,
+                    Ipv4Dns = _selected.Ipv4DnsServers,
+                });
         }
 
-        private async Task ChangeDhcpv6LeaseAsync(bool renew)
+        private GroupBox? _presetsFrame;
+
+        /// <summary>The Presets frame caption, "Network Connection Presets (file) [match]" (U16:2423-2424).</summary>
+        private string PresetsFrameCaption
+        {
+            set
+            {
+                if (_presetsFrame is not null)
+                {
+                    _presetsFrame.Text = value;
+                }
+            }
+        }
+
+        // TMAC's PresetPanel puts the list, details and buttons in Frame1 "Network Connection Presets (n)".
+        private void ConfigurePresetsFrame()
+        {
+            _presetsFrame = new GroupBox { Dock = DockStyle.Fill, Text = "Network Connection Presets (0)", Padding = new Padding(3) };
+            PresetsPage!.Controls.Remove(PresetRootLayout!);
+            _presetsFrame.Controls.Add(PresetRootLayout);
+            PresetsPage.Controls.Add(_presetsFrame);
+        }
+
+        private async Task ToggleDhcpv6Async()
         {
             var connection = _selected;
             if (connection is null || !CanEditLiveIp)
@@ -1405,304 +1579,165 @@ namespace Dzmac.Forms
                 return;
             }
 
-            var action = renew ? "Renew" : "Release";
-            var title = $"{action} DHCPv6 lease";
-            if (MessageBox.Show(this, $"{action} the DHCPv6 lease on '{connection.Name}'?", title,
-                MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
-            {
-                return;
-            }
-
+            var enable = !_dhcpv6EnabledItem.Checked;
             _changingIpSettings = true;
-            _presetApplyButton!.Enabled = false;
-            UpdatePresetNetworkActions();
             try
             {
-                MainStatusBar!.Text = $"{title} on '{connection.Name}'...";
-                await Task.Run(() => Ipv6PresetPlan.ChangeDhcpLeaseAsync(connection.ConfigId, renew));
-                MainStatusBar.Text = $"DHCPv6 lease {(renew ? "renewed" : "released")} on '{connection.Name}'.";
-            }
-            catch (Exception ex) when (ex is InvalidOperationException || ex is NetworkInformationException
-                || ex is System.ComponentModel.Win32Exception || ex is TimeoutException)
-            {
-                MainStatusBar!.Text = $"DHCPv6 lease action failed on '{connection.Name}'.";
-                MessageBox.Show(this, ex.Message, title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
-            finally
-            {
-                _changingIpSettings = false;
-                _ = RefreshConnectionsBackground();
-                UpdatePresetNetworkActions();
-            }
-        }
-
-        private async void ApplyPresetIpv6Button_Click(object sender, EventArgs e)
-        {
-            var preset = GetSelectedPreset();
-            var connection = _selected;
-            var settings = GetPresetIpv6(preset);
-            if (preset is null || connection is null || settings is not { Included: true } || !CanEditLiveIp)
-            {
-                return;
-            }
-
-            _changingIpSettings = true;
-            _presetApplyButton!.Enabled = false;
-            UpdatePresetNetworkActions();
-            try
-            {
-                var plan = await Task.Run(() => Ipv6PresetPlan.ReadAdapterAndPlan(connection.ConfigId, settings));
-                if (plan.Count == 0)
+                await Task.Run(async () =>
                 {
-                    MainStatusBar!.Text = "The preset has no pending IPv6 changes for this adapter.";
-                    return;
-                }
-
-                var message = $"Apply {plan.Count} IPv6 setting change(s) from '{preset.Name}' to '{connection.Name}'?"
-                    + $"{Environment.NewLine}{Environment.NewLine}This adds missing static addresses and default routes or enables automatic addressing. If the preset specifies DNS, it updates the adapter's IPv6 DNS settings.";
-                if (MessageBox.Show(this, message, "Apply IPv6 Settings", MessageBoxButtons.YesNo,
-                    MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
-                {
-                    return;
-                }
-
-                MainStatusBar!.Text = $"Applying IPv6 settings to '{connection.Name}'...";
-                try
-                {
-                    await Task.Run(plan.ApplyAsync);
-                    MainStatusBar.Text = $"Applied IPv6 settings to '{connection.Name}'.";
-                }
-                finally
-                {
-                    _ = RefreshConnectionsBackground();
-                }
-            }
-            catch (Exception ex) when (ex is InvalidOperationException || ex is System.IO.InvalidDataException
-                || ex is ManagementException || ex is NetworkInformationException
-                || ex is System.ComponentModel.Win32Exception || ex is UnauthorizedAccessException)
-            {
-                MainStatusBar!.Text = $"IPv6 settings could not be applied to '{connection.Name}'.";
-                MessageBox.Show(this, ex.Message, "Apply IPv6 Settings", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
-            finally
-            {
-                _changingIpSettings = false;
-                UpdatePresetNetworkActions();
-            }
-        }
-
-        private async void PresetApplyButton_Click(object sender, EventArgs e)
-        {
-            var selectedPreset = GetSelectedPreset();
-            var selectedConnection = _selected;
-            if (selectedPreset is null || selectedConnection is null || !CanEditLiveIp)
-            {
-                return;
-            }
-
-            if (selectedPreset.MacMode == TpfMacMode.Excluded)
-            {
-                await ApplyNetworkOnlyPresetAsync(selectedPreset, selectedConnection);
-                return;
-            }
-
-            if (selectedPreset.EditedNativeIpv4 is not null)
-            {
-                MessageBox.Show(this, "Save and reopen this preset file to load the edited IPv4 settings before applying the preset.",
-                    "Apply Preset", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-
-            var applyPrompt = $"Apply preset '{selectedPreset.Name}' to '{selectedConnection.Name}'?";
-            if (selectedPreset.NativeRecord is TmacTpfSourceRecord record
-                && ((selectedPreset.EditedIpv6 ?? TmacTpfLayout.ReadIpv6(record)).Included
-                    || (selectedPreset.EditedProxy ?? TmacTpfLayout.ReadProxy(record)).Included
-                    || (!record.Layout.CanReadIpv4 && TmacTpfLayout.ReadIpv4(record).Included)))
-            {
-                applyPrompt += $"{Environment.NewLine}{Environment.NewLine}This applies the preset's MAC and supported IPv4 settings.";
-            }
-
-            var confirmApply = MessageBox.Show(
-                applyPrompt,
-                "Apply Preset",
-                MessageBoxButtons.YesNo,
-                MessageBoxIcon.Question);
-            if (confirmApply != DialogResult.Yes)
-            {
-                return;
-            }
-
-            _applyingPreset = true;
-            UpdatePresetNetworkActions();
-            try
-            {
-                var progress = new Progress<string>(status => MainStatusBar!.Text = status);
-                MainStatusBar!.Text = $"Applying preset '{selectedPreset.Name}' to '{selectedConnection.Name}'...";
-                await Task.Yield();
-
-                var (macApplied, macError) = await Task.Run(() => {
-                    var success = TryApplyPresetMac(selectedPreset, selectedConnection, progress, out var error);
-                    return (success, error);
+                    var plan = Ipv6PresetPlan.ReadAdapterAndPlanDhcpMode(connection.ConfigId, enable);
+                    await plan.ApplyAsync().ConfigureAwait(false);
                 });
-
-                if (!macApplied)
-                {
-                    MessageBox.Show(macError, "Apply Preset", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    MainStatusBar.Text = $"Failed to apply preset '{selectedPreset.Name}' to '{selectedConnection.Name}'.";
-                    return;
-                }
-
-                var (ipv4Applied, ipv4Error) = await Task.Run(() => {
-                    var success = TryApplyPresetIpv4(selectedPreset.Ipv4, selectedConnection, out var error);
-                    return (success, error);
-                });
-
-                if (!ipv4Applied)
-                {
-                    MessageBox.Show(ipv4Error, "Apply Preset", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    MainStatusBar.Text = $"Failed to apply preset '{selectedPreset.Name}' to '{selectedConnection.Name}'.";
-                    return;
-                }
-
-                MainStatusBar.Text = $"Applied preset '{selectedPreset.Name}' successfully.";
-            }
-            finally
-            {
-                _applyingPreset = false;
-                UpdatePresetNetworkActions();
-                _ = RefreshConnectionsBackground();
-            }
-        }
-
-        private async Task ApplyNetworkOnlyPresetAsync(TpfPreset preset, NetworkConnection connection)
-        {
-            const string title = "Apply Preset";
-            var refreshAdapter = false;
-            try
-            {
-                var settings = NetworkPresetSettings.FromPreset(preset);
-                var groups = new List<string>();
-                if (settings.Ipv4 is not null)
-                {
-                    groups.Add("IPv4");
-                }
-                if (settings.Ipv6 is not null)
-                {
-                    groups.Add("IPv6");
-                }
-                if (settings.Proxy is not null)
-                {
-                    groups.Add("Windows proxy");
-                }
-
-                var prompt = $"Apply {string.Join(", ", groups)} settings from '{preset.Name}' to '{connection.Name}'?";
-                if (settings.Proxy is not null)
-                {
-                    prompt += $"{Environment.NewLine}{Environment.NewLine}Proxy settings apply to your Windows account.";
-                }
-                if (MessageBox.Show(this, prompt, title, MessageBoxButtons.YesNo, MessageBoxIcon.Question,
-                        MessageBoxDefaultButton.Button2) != DialogResult.Yes)
-                {
-                    return;
-                }
-
-                refreshAdapter = true;
-                _applyingPreset = true;
-                UpdatePresetNetworkActions();
-                MainStatusBar!.Text = $"Applying preset '{preset.Name}' to '{connection.Name}'...";
-                var proxyNotified = await Task.Run(() => settings.Apply(connection.Adapter));
-                MainStatusBar.Text = $"Applied preset '{preset.Name}'.";
-                if (!proxyNotified)
-                {
-                    MessageBox.Show(this, "Windows saved the proxy, but other WinINet applications could not be notified.",
-                        title, MessageBoxButtons.OK, MessageBoxIcon.Information);
-                }
-            }
-            catch (Exception error)
-            {
-                MainStatusBar!.Text = $"Failed to apply preset '{preset.Name}'.";
-                MessageBox.Show(this, error.Message, title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
-            finally
-            {
-                _applyingPreset = false;
-                UpdatePresetNetworkActions();
-                if (refreshAdapter)
-                {
-                    _ = RefreshConnectionsBackground();
-                }
-            }
-        }
-
-        private bool TryApplyPresetMac(TpfPreset preset, NetworkConnection selectedConnection, IProgress<string> progress, out string? error)
-        {
-            error = string.Empty;
-
-            switch (preset.MacMode)
-            {
-                case TpfMacMode.Excluded:
-                    return true;
-                case TpfMacMode.Original:
-                    var resetResult = _adminService.ResetRegistryMac(selectedConnection.Adapter);
-                    if (!resetResult.IsSuccess)
-                    {
-                        error = $"Failed to restore original MAC address: {resetResult.Message}";
-                        return false;
-                    }
-
-                    return true;
-                case TpfMacMode.Custom:
-                    var normalized = (preset.CustomMac ?? string.Empty).Replace("-", string.Empty).Replace(":", string.Empty);
-                    if (!MacAddress.IsValidMac(normalized))
-                    {
-                        error = $"Invalid custom MAC in preset '{preset.Name}'.";
-                        return false;
-                    }
-
-                    return TryRotateMac(selectedConnection, new MacAddress(normalized), progress, out error, allowCompatiblePrefixRetry: false);
-                case TpfMacMode.Random:
-                    return TryApplyRandomMac(selectedConnection, useLocallyAdministeredFirstOctet: false, progress, out error);
-                case TpfMacMode.RandomWith02:
-                    return TryApplyRandomMac(selectedConnection, useLocallyAdministeredFirstOctet: true, progress, out error);
-                default:
-                    error = $"Unsupported MAC mode: 0x{(byte)preset.MacMode:X2}";
-                    return false;
-            }
-        }
-
-        private bool TryApplyRandomMac(NetworkConnection selectedConnection, bool useLocallyAdministeredFirstOctet, IProgress<string> progress, out string? error)
-        {
-            Vendor randomVendor;
-            try
-            {
-                randomVendor = _vm.GetRandom();
+                _dhcpv6EnabledItem.Checked = enable;
             }
             catch (Exception ex)
             {
-                error = $"Failed to generate random MAC: {ex.Message}";
-                return false;
+                AppError.Show(ex, this);
             }
-
-            var randomMac = selectedConnection.GetRandom(randomVendor.Oui);
-            if (useLocallyAdministeredFirstOctet)
+            finally
             {
-                randomMac = randomMac.AsLocallyAdministered();
+                _changingIpSettings = false;
+                _ = RefreshConnectionsBackground();
+                UpdatePresetNetworkActions();
             }
-
-            return TryRotateMac(selectedConnection, randomMac, progress, out error, allowCompatiblePrefixRetry: useLocallyAdministeredFirstOctet);
         }
 
-        private bool TryRotateMac(NetworkConnection selectedConnection, MacAddress targetMac, IProgress<string> progress, out string error, bool allowCompatiblePrefixRetry)
+        /// <summary>
+        ///     Presets tab Apply: no confirmation; the row shows "Applying Preset..."; success shows
+        ///     "Preset '&lt;name&gt;' was applied successfully." titled "Preset Applied" (VA 0x44DD58-0x44DDA4).
+        ///     Errors go to the generic error box.
+        /// </summary>
+        private async void PresetApplyButton_Click(object sender, EventArgs e)
         {
-            error = string.Empty;
-            var operation = MacRotationService.TryRotateMac(selectedConnection.Adapter, targetMac, _persistOriginalMacRecord, progress, allowCompatiblePrefixRetry);
-            if (operation.Success)
+            var preset = GetSelectedPreset();
+            var connection = _selected;
+            if (preset is null || connection is null || !CanEditLiveIp)
             {
-                return true;
+                return;
             }
 
-            error = operation.Message;
-            return false;
+            var autoRestart = AutoStartCheckBox!.Checked;
+            _applyingPreset = true;
+            UseWaitCursor = true;
+            SetLinkStatusCell(connection, TmacMacChange.ApplyingPresetCell);
+            UpdatePresetNetworkActions();
+            var refreshed = false;
+            var wasUp = IsLinkUp(connection.ConfigId);
+            try
+            {
+                var mac = preset.MacMode == TpfMacMode.Excluded ? null : CreatePresetMac(preset);
+                var allowPrefixRetry = ZeroTwoCheckBox!.Checked;
+                string? macNote = null;
+                await Task.Run(() =>
+                {
+                    if (mac is not null)
+                    {
+                        macNote = ApplyPresetMac(connection, mac, autoRestart, allowPrefixRetry);
+                    }
+
+                    var hasNetworkSettings = preset.NativeRecord is not null || preset.Ipv4 is { Enabled: true }
+                        || preset.EditedNativeIpv4 is not null || preset.EditedIpv6 is not null || preset.EditedProxy is not null;
+                    if (hasNetworkSettings)
+                    {
+                        try
+                        {
+                            NetworkPresetSettings.FromPreset(preset).Apply(connection.Adapter);
+                        }
+                        catch (System.IO.InvalidDataException) when (mac is not null)
+                        {
+                            // A MAC-only preset has no network settings to apply.
+                        }
+                    }
+                });
+                // TMAC refreshes the connection list before it reports success (VM, December 7): the row already shows
+                // the new address behind "Preset Applied".
+                _applyingPreset = false;
+                refreshed = true;
+                await WaitForLinkAsync(connection.ConfigId, wasUp);
+                await RefreshConnectionsBackground();
+                UseWaitCursor = false;
+                var applied = $"Preset '{preset.Name}' was applied successfully.";
+                MessageBox.Show(this, macNote is null ? applied : applied + Environment.NewLine + Environment.NewLine + macNote, "Preset Applied",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            catch (Exception ex)
+            {
+                UseWaitCursor = false;
+                AppError.Show(ex, this);
+            }
+            finally
+            {
+                UseWaitCursor = false;
+                _applyingPreset = false;
+                UpdatePresetNetworkActions();
+                if (!refreshed)
+                {
+                    _ = RefreshConnectionsBackground();
+                }
+            }
+        }
+
+        /// <summary>
+        ///     Applies a preset's MAC: "" restores the original address, anything else is changed and verified like
+        ///     Change Now!. Without "Automatically restart" only the stored override changes. Returns a note for the
+        ///     result box, or null; throws <see cref="AppException"/> when the adapter did not take the address.
+        /// </summary>
+        private string? ApplyPresetMac(NetworkConnection connection, string mac, bool autoRestart, bool allowPrefixRetry)
+        {
+            var adapter = connection.Adapter;
+            if (mac.Length == 0)
+            {
+                var removedOverride = adapter.ActiveMacAddress;
+                if (!_adminService.ResetRegistryMac(adapter).IsSuccess)
+                {
+                    throw new AppException(TmacMacChange.RestoreFailedText);
+                }
+
+                if (!autoRestart)
+                {
+                    return "The original MAC address takes effect when the network connection restarts.";
+                }
+
+                _ = _adminService.SetAdapterEnabled(adapter, false);
+                _ = _adminService.SetAdapterEnabled(adapter, true);
+                var (outcome, live) = LinkAddressVerification.WaitForRestore(removedOverride, adapter.GetLiveLinkAddress);
+                return outcome == RestoreOutcome.StillChanged
+                    ? string.Format(Resources.MacAddressRestoreNotApplied, connection.Name, live!.ToString(MacAddress.MacDelimiter.Dash))
+                    : null;
+            }
+
+            var target = new MacAddress(mac.Replace(":", string.Empty).Replace("-", string.Empty));
+            if (!autoRestart)
+            {
+                adapter.TryUpdateRegistryMacValue(target, persistOriginalRecord: true);
+                return "The new MAC address takes effect when the network connection restarts.";
+            }
+
+            var result = MacRotationService.TryRotateMac(adapter, target, persistOriginalRecord: true, new Progress<string>(), allowPrefixRetry);
+            if (!result.Success)
+            {
+                throw new AppException(result.Message);
+            }
+
+            return result.Message == "OK" ? null : result.Message;
+        }
+
+        /// <summary>The address a preset's MAC selection writes: "" for Use Original, else 12 hex digits.</summary>
+        private string CreatePresetMac(TpfPreset preset)
+        {
+            switch (preset.MacMode)
+            {
+                case TpfMacMode.Original:
+                    return string.Empty;
+                case TpfMacMode.Custom:
+                    return preset.CustomMac ?? string.Empty;
+                case TpfMacMode.Random:
+                    return MacAddress.GetNewMac(_vm.GetRandom().Oui).ToString();
+                case TpfMacMode.RandomWith02:
+                    return TmacMacChange.ApplyFirstOctet02(MacAddress.GetNewMac(_vm.GetRandom().Oui).ToString(), use02: true);
+                default:
+                    throw new AppException("The preset contains a setting OpenMAC cannot apply.");
+            }
         }
 
         private bool TryApplyPresetIpv4(TpfIpv4Settings? ipv4, NetworkConnection selectedConnection, out string error)
@@ -1786,6 +1821,7 @@ namespace Dzmac.Forms
             }
 
             _presetListBox.EndUpdate();
+            SyncPresetView();
             BindSelectedPresetDetails();
         }
 
@@ -1845,33 +1881,10 @@ namespace Dzmac.Forms
                     }
         };
 
-        private bool IsDuplicatePresetName(string presetName, int excludeIndex = -1)
-        {
-            var normalizedName = (presetName ?? string.Empty).Trim();
-            for (var i = 0; i < _presets.Count; i++)
-            {
-                if (i == excludeIndex)
-                {
-                    continue;
-                }
-
-                if (string.Equals((_presets[i].Name ?? string.Empty).Trim(), normalizedName, StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
         private bool LoadPresetFileIfExists(string? path, bool mustExist = false)
         {
             if (string.IsNullOrWhiteSpace(path))
             {
-                if (mustExist)
-                {
-                    MessageBox.Show(this, "Preset file path is empty.", "Open Preset", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                }
                 return false;
             }
 
@@ -1879,10 +1892,11 @@ namespace Dzmac.Forms
             {
                 if (mustExist)
                 {
-                    MessageBox.Show(this, $"Preset file not found: {path}", "Open Preset", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    AppError.Show(new System.IO.FileNotFoundException(path), this);
                     return false;
                 }
 
+                // TMAC's behaviour with a missing Default.tpf is undetermined (spec 13.14): the factory file is recreated.
                 _currentPresetFilePath = path;
                 _presetFile = TpfDefaults.CreateDefaultFile();
                 BindPresetList();
@@ -1893,26 +1907,25 @@ namespace Dzmac.Forms
                 }
 
                 SavePresetsToCurrentPath();
-                MainStatusBar!.Text = $"Created default preset file at {path}.";
                 return true;
             }
 
             try
             {
-                _presetFile = TpfSerializer.Load(path!);
+                _presetFile = TmacPresetRules.LoadNativeTpf(System.IO.File.ReadAllBytes(path));
                 _currentPresetFilePath = path;
+                _presetFileDirty = false;
                 BindPresetList();
                 if (_presets.Count > 0)
                 {
                     _presetListBox!.SelectedIndex = _presetFile.SelectedPresetIndex;
                 }
 
-                MainStatusBar!.Text = $"Loaded {_presets.Count} preset(s) from {path}.";
                 return true;
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, ex.Message, "Open Preset", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                AppError.Show(ex, this);
                 return false;
             }
         }
@@ -1926,33 +1939,23 @@ namespace Dzmac.Forms
                     _presetFile.SelectedPresetIndex = (byte)_presetListBox.SelectedIndex;
                 }
 
-                if (!ConfirmPresetSave(_presetFile, "Save Preset"))
-                {
-                    return;
-                }
-
+                TmacPresetRules.ThrowIfTmacCannotSave(_presetFile);
                 var path = saveAsPath ?? _currentPresetFilePath;
                 TpfSerializer.Save(path!, _presetFile);
                 BindSelectedPresetDetails();
                 _currentPresetFilePath = path;
-                MainStatusBar!.Text = $"Saved {_presets.Count} preset(s) to {_currentPresetFilePath}.";
+                _presetFileDirty = false;
             }
             catch (Exception ex)
             {
-                MessageBox.Show(ex.Message, "Save Preset", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                AppError.Show(ex, this);
             }
         }
 
-        private bool ConfirmPresetSave(TpfFile file, string title) =>
-            !TpfSerializer.WouldDiscardSourceData(file)
-            || MessageBox.Show(this,
-                "This operation will discard some TMAC preset data. Continue with the supported settings only?",
-                title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
-
         private string BuildTextReport()
         {
-            var entries = CreateReportEntries(NetworkConnections!);
-            return _networkReportBuilder.BuildReport(entries, DateTime.Now, OpenMacReleaseCheck.InstalledVersion.ToString());
+            var entries = CreateReportEntries(NetworkConnections ?? new List<NetworkConnection>());
+            return _networkReportBuilder.BuildReport(entries, DateTime.Now, AppIdentity.VersionText);
         }
 
         private static IReadOnlyList<NetworkReportEntry> CreateReportEntries(IEnumerable<NetworkConnection> connections)
@@ -2033,6 +2036,8 @@ namespace Dzmac.Forms
                     VendorComboBox!.Enabled = true;
                     _isVendorListReady = true;
                     UpdateSelectionState();
+                    // TMAC fills the vendor list when it starts, not when the list is first opened.
+                    _ = EnsureVendorComboDataSourceAsync();
 
                     if (MainStatusBar!.Text == Resources.StatusLoadingVendorList)
                     {
@@ -2050,8 +2055,7 @@ namespace Dzmac.Forms
                             return;
                         }
 
-                        MainStatusBar!.Text = Resources.StatusVendorListFailed;
-                        _ = MessageBox.Show(ex.Message, Resources.VendorListFailed_Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        AppError.Show(ex, this);
                     }));
                 }
             }
@@ -2068,16 +2072,23 @@ namespace Dzmac.Forms
                 return;
             }
 
+            // Items added before the combo has a window are re-added one by one when it is created, which took minutes
+            // for the 21362 vendors in the VM; fill it once the window exists so AddRange runs inside BeginUpdate.
+            if (!VendorComboBox!.IsHandleCreated)
+            {
+                VendorComboBox.HandleCreated -= VendorComboBox_HandleCreated;
+                VendorComboBox.HandleCreated += VendorComboBox_HandleCreated;
+                return;
+            }
+
             _isVendorComboLoading = true;
             var existingStatus = MainStatusBar!.Text;
             MainStatusBar.Text = Resources.StatusPreparingVendorList;
 
             try
             {
-                _vendorComboItems ??= await Task.Run(() => _vm
-                        .OrderBy(v => v.Oui, StringComparer.OrdinalIgnoreCase)
-                        .ThenBy(v => v.VendorName, StringComparer.Ordinal)
-                        .ToList());
+                // TMAC lists the vendors in oui.db order (VM, December 6: 21362 entries starting "[E0-43-DB] Shenzhen ViewAt").
+                _vendorComboItems ??= await Task.Run(() => _vm.GetDisplayList());
 
                 if (IsDisposed)
                 {
@@ -2102,7 +2113,7 @@ namespace Dzmac.Forms
             {
                 if (!IsDisposed)
                 {
-                    _ = MessageBox.Show(ex.Message, Resources.VendorListFailed_Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    AppError.Show(ex, this);
                 }
             }
             finally
@@ -2197,6 +2208,28 @@ namespace Dzmac.Forms
             }
         }
 
+        private static void PopulateGatewayRows(ListView? listView, NetworkConnection? connection, bool ipv6)
+        {
+            if (listView is null)
+            {
+                return;
+            }
+
+            var gateways = connection is null
+                ? Array.Empty<(string Address, int? Metric)>()
+                : ReportNetworkSettings.ReadGateways(connection.ConfigId, ipv6 ? connection.Ipv6Gateways : connection.Ipv4Gateways, ipv6, connection.Enabled);
+            listView.BeginUpdate();
+            listView.Items.Clear();
+            foreach (var (address, metric) in gateways)
+            {
+                listView.Items.Add(new ListViewItem(new[] { ipv6 ? address.ToUpperInvariant() : address,
+                    metric?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty }));
+            }
+
+            IpListViewLayout.FitColumns(listView);
+            listView.EndUpdate();
+        }
+
         private void PopulateIpv4AddressRows(IEnumerable<AdapterIpv4Address> addresses)
         {
             Ipv4AddressListView!.BeginUpdate();
@@ -2207,10 +2240,6 @@ namespace Dzmac.Forms
                 Ipv4AddressListView.Items.Add(new ListViewItem(new[] { entry.Address, entry.SubnetMask }));
             }
 
-            if (Ipv4AddressListView.Items.Count == 0)
-            {
-                Ipv4AddressListView.Items.Add(new ListViewItem(new[] { Resources.FallbackNoIpv4Address, string.Empty }));
-            }
 
             IpListViewLayout.FitColumns(Ipv4AddressListView);
             Ipv4AddressListView.EndUpdate();
@@ -2226,10 +2255,6 @@ namespace Dzmac.Forms
                 Ipv6AddressListView.Items.Add(new ListViewItem(new[] { entry.Address, entry.PrefixLength.ToString() }));
             }
 
-            if (Ipv6AddressListView.Items.Count == 0)
-            {
-                Ipv6AddressListView.Items.Add(new ListViewItem(new[] { Resources.FallbackNoIpv6Address, string.Empty }));
-            }
 
             IpListViewLayout.FitColumns(Ipv6AddressListView);
             Ipv6AddressListView.EndUpdate();
@@ -2314,8 +2339,7 @@ namespace Dzmac.Forms
             {
                 if (!IsDisposed)
                 {
-                    MainStatusBar!.Text = Resources.StatusFailedLoadAdapters;
-                    _ = MessageBox.Show(ex.Message, Resources.AdapterDiscoveryFailed_Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    AppError.Show(ex, this);
                 }
             }
             finally
@@ -2348,7 +2372,7 @@ namespace Dzmac.Forms
 
                 if (clearListWhileLoading)
                 {
-                    ConnectionsGrid.EmptyListMsg = Resources.StatusLoadingAdapters;
+                    ConnectionsGrid.EmptyListMsg = string.Empty;
                     ConnectionsGrid.DataSource = Array.Empty<NetworkConnection>();
                     _selected = null;
                     BindSelection();
@@ -2362,7 +2386,7 @@ namespace Dzmac.Forms
                     _loadingProgressTimer.Stop();
                 }
                 _loadingProgressBar!.Value = _loadingProgressBar.Minimum;
-                ConnectionsGrid.EmptyListMsg = Resources.StatusNoAdaptersLoaded;
+                ConnectionsGrid.EmptyListMsg = string.Empty;
             }
 
             UpdateSelectionState();
@@ -2418,15 +2442,19 @@ namespace Dzmac.Forms
             var enableActions = _selected?.CanConfigure == true && !_isRefreshing;
             UpdatePresetNetworkActions();
 
-            ChangeMacButton!.Enabled = enableActions;
-            RestoreMacButton!.Enabled = enableActions;
-            RandomMacButton!.Enabled = enableActions && _isVendorListReady;
+            // TMAC: Change Now! is disabled until the boxes are edited; Restore Original only while the address is changed.
+            // TMAC enables Random MAC Address, and Change Now! after an edit, for any selected connection, the kernel
+            // debug adapter included (VM, December 7).
+            ChangeMacButton!.Enabled = hasSelection && !_isRefreshing && !_changingMac && _macBoxesEdited;
+            RestoreMacButton!.Enabled = enableActions && !_changingMac && _selected!.Changed == "Yes";
+            RandomMacButton!.Enabled = hasSelection && !_isRefreshing && _isVendorListReady;
             DhcpEnabledItem!.Enabled = enableActions;
             DhcpRenewIpItem!.Enabled = enableActions && _selected is not null && _selected.IsDhcpEnabled;
             DhcpReleaseIpItem!.Enabled = enableActions && _selected is not null && _selected.IsDhcpEnabled;
             DeleteItem!.Enabled = enableActions;
             ToggleAdapterEnabledItem!.Enabled = enableActions;
-            ToggleAdapterEnabledItem.Text = !hasSelection || ConnectionsGrid?.SelectedObject is not NetworkConnection selectedConnection || selectedConnection.Enabled ? Resources.ToggleDisableAdapter : Resources.ToggleEnableAdapter;
+            ToggleAdapterEnabledItem.Text = _selected is null || _selected.Enabled ? "Disable &Adapter" : "Enable &Adapter";
+            _dhcpv6ReleaseItem.Enabled = _dhcpv6RenewItem.Enabled = _dhcpv6EnabledItem.Enabled = hasSelection && enableActions;
         }
 
         private List<NetworkConnection> GetRetainedDisabledConnections(IReadOnlyCollection<NetworkConnection> refreshedConnections, bool physicalOnly)
@@ -2488,18 +2516,15 @@ namespace Dzmac.Forms
                 var targetState = shouldEnable ? "enable" : "disable";
                 Diagnostics.Info("adapter_toggle_requested", ("adapter", selectedAdapterName), ("targetState", targetState));
 
-                var approvalResult = MessageBox.Show(
-                    $"Are you sure you want to {targetState} '{selectedAdapterName}'?",
-                    Resources.ConfirmAdapterStateChange_Title,
-                    MessageBoxButtons.YesNo,
-                    MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
-
-                if (approvalResult != DialogResult.Yes)
+                // TMAC asks only before disabling (VA 0x4475D2-0x447652); checking a row enables without asking.
+                if (!shouldEnable && MessageBox.Show(this,
+                        $"Are you sure you want to disable the selected network connection?\r\n\r\nNetwork: {selectedAdapterName}",
+                        "Disable Network Connection?", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                 {
-                    MainStatusBar!.Text = $"Adapter {targetState} canceled for {selectedAdapterName}.";
-                    Diagnostics.Info("adapter_toggle_cancelled", ("adapter", selectedAdapterName), ("targetState", targetState));
+                    ConnectionsGrid!.RefreshObject(connection);
                     return;
                 }
+
 
                 MainStatusBar!.Text = $"{(shouldEnable ? "Enabling" : "Disabling")} {selectedAdapterName}...";
 
@@ -2515,18 +2540,13 @@ namespace Dzmac.Forms
                     return;
                 }
 
-                MainStatusBar.Text = $"Failed to {targetState} {selectedAdapterName}.";
                 Diagnostics.Warning(
                     "adapter_toggle_failed",
                     operationResult.Message,
                     ("adapter", selectedAdapterName),
                     ("targetState", targetState),
                     ("operationCode", operationResult.Code.ToString()));
-                _ = MessageBox.Show(
-                    $"{operationResult.Message} (Code: {operationResult.Code})",
-                    Resources.AdapterStateChangeFailed_Title,
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Warning);
+                AppError.Show(new AppException("Windows could not change the state of the network adapter. Check Device Manager and try again."), this);
                 ConnectionsGrid!.RefreshObject(connection);
             }
             finally
@@ -2632,6 +2652,8 @@ namespace Dzmac.Forms
             _performanceReceivedSpeedLabel!.Text = $"   --Speed   {TrafficDisplay.FormatRate(receivedBitsPerSecond, receivedDelta, inBytes)}";
             _performanceSentLabel!.Text = $"Sent           {TrafficDisplay.FormatTotal(sentBytes)}";
             _performanceSentSpeedLabel!.Text = $"   --Speed   {TrafficDisplay.FormatRate(sentBitsPerSecond, sentDelta, inBytes)}";
+            SetTrafficRows(TrafficDisplay.FormatTotal(receivedBytes), TrafficDisplay.FormatRate(receivedBitsPerSecond, receivedDelta, inBytes),
+                TrafficDisplay.FormatTotal(sentBytes), TrafficDisplay.FormatRate(sentBitsPerSecond, sentDelta, inBytes));
             _performanceGraphPanel!.Invalidate();
         }
 
@@ -2675,10 +2697,8 @@ namespace Dzmac.Forms
                 return;
             }
 
-            _performanceReceivedLabel!.Text = Resources.PerfReceivedWaiting;
-            _performanceSentLabel!.Text = Resources.PerfSentWaiting;
-            _performanceReceivedSpeedLabel!.Text = _performanceSentSpeedLabel!.Text = Resources.PerfSpeedWaiting;
-            _performanceGraphPanel!.Invalidate();
+            // TMAC shows zeros until the first sample; it has no "waiting for sample" text.
+            UpdatePerformanceDisplay(0, 0, 0, 0, 0, 0);
         }
 
         #endregion Private Methods

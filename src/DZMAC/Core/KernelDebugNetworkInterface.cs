@@ -17,8 +17,9 @@ namespace Dzmac.Core
         private readonly PhysicalAddress _address;
 
         private KernelDebugNetworkInterface(Guid id, string name, string description, string manufacturer,
-            string instance, InterfaceRow row)
+            string instance, InterfaceRow row, bool isDisabledDevice)
         {
+            IsDisabledDevice = isDisabledDevice;
             Id = id.ToString("B");
             Name = name;
             Description = description;
@@ -27,7 +28,8 @@ namespace Dzmac.Core
             DeviceStarted = ReadDeviceStarted(instance);
             Index = row.Index;
             AdministrativeStatus = row.AdminStatus;
-            Speed = row.TransmitSpeed <= long.MaxValue ? (long)row.TransmitSpeed : 0;
+            // TMAC shows a disabled connection at 0 bps.
+            Speed = isDisabledDevice || row.TransmitSpeed > long.MaxValue ? 0 : (long)row.TransmitSpeed;
             _address = row.AddressLength == 6
                 ? new PhysicalAddress(new[] { (byte)row.AddressLow, (byte)(row.AddressLow >> 8),
                     (byte)(row.AddressLow >> 16), (byte)(row.AddressLow >> 24),
@@ -47,6 +49,18 @@ namespace Dzmac.Core
         internal uint AdministrativeStatus { get; }
         internal uint Index { get; }
 
+        /// <summary>A real adapter disabled in Windows (not the kernel debugger): configurable, shown unchecked.</summary>
+        internal bool IsDisabledDevice { get; }
+
+        private static bool IsDeviceDisabled(string instance)
+        {
+            const uint hasProblem = 0x00000400; // DN_HAS_PROBLEM
+            const uint disabled = 22; // CM_PROB_DISABLED
+            return CM_Locate_DevNodeW(out var node, instance, 0) == 0
+                && CM_Get_DevNode_Status(out var status, out var problem, node, 0) == 0
+                && (status & hasProblem) != 0 && problem == disabled;
+        }
+
         private static bool? ReadDeviceStarted(string instance)
         {
             if (CM_Locate_DevNodeW(out var node, instance, 0) != 0 ||
@@ -62,32 +76,38 @@ namespace Dzmac.Core
         [DllImport("cfgmgr32.dll", ExactSpelling = true)]
         private static extern uint CM_Get_DevNode_Status(out uint status, out uint problem, uint node, uint flags);
 
+        /// <summary>
+        ///     Network Connections entries .NET leaves out: the kernel debugger and, as TMAC lists them (VM, December 6),
+        ///     connections whose device is disabled ("Down, Non Operational", unchecked).
+        /// </summary>
         internal static IReadOnlyList<KernelDebugNetworkInterface> FindMissing(ISet<Guid> alreadyListed)
         {
             var result = new List<KernelDebugNetworkInterface>();
             try
             {
-                using var devices = Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Enum\{PnpRoot}");
-                foreach (var child in devices?.GetSubKeyNames() ?? Array.Empty<string>())
+                const string adapterClass = @"SYSTEM\CurrentControlSet\Control\Class\{4D36E972-E325-11CE-BFC1-08002BE10318}";
+                using var drivers = Registry.LocalMachine.OpenSubKey(adapterClass);
+                foreach (var child in drivers?.GetSubKeyNames() ?? Array.Empty<string>())
                 {
-                    using var device = devices!.OpenSubKey(child);
-                    if (device?.GetValue("Driver") is not string classKey)
-                        continue;
-                    using var driver = Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Control\Class\{classKey}");
+                    using var driver = drivers!.OpenSubKey(child);
                     if (!Guid.TryParse(driver?.GetValue("NetCfgInstanceId") as string, out var id) || alreadyListed.Contains(id))
                         continue;
                     using var connection = Registry.LocalMachine.OpenSubKey($@"{NetworkClass}\{id:B}\Connection");
-                    var instance = $@"{PnpRoot}\{child}";
-                    if (!string.Equals(instance, connection?.GetValue("PnpInstanceId") as string, StringComparison.OrdinalIgnoreCase)
-                        || connection?.GetValue("Name") is not string name || string.IsNullOrWhiteSpace(name))
+                    if (connection?.GetValue("PnpInstanceId") is not string instance
+                        || connection.GetValue("Name") is not string name || string.IsNullOrWhiteSpace(name)
+                        || !(instance.StartsWith(PnpRoot + @"\", StringComparison.OrdinalIgnoreCase) || IsDeviceDisabled(instance)))
                         continue;
                     var row = new InterfaceRow();
+                    var isDisabled = !instance.StartsWith(PnpRoot + @"\", StringComparison.OrdinalIgnoreCase);
                     if (ConvertInterfaceGuidToLuid(ref id, out row.Luid) != 0 || GetIfEntry2(ref row) != 0
-                        || row.OperStatus != OperationalStatus.NotPresent)
+                        || (!isDisabled && row.OperStatus != OperationalStatus.NotPresent))
                         continue;
 
-                    result.Add(new KernelDebugNetworkInterface(id, name, driver?.GetValue("DriverDesc") as string ?? string.Empty,
-                        driver?.GetValue("ProviderName") as string ?? string.Empty, instance, row));
+                    // The device's friendly name carries the "#2" instance suffix TMAC shows.
+                    using var device = Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Enum\{instance}");
+                    var description = device?.GetValue("FriendlyName") as string ?? driver?.GetValue("DriverDesc") as string ?? string.Empty;
+                    result.Add(new KernelDebugNetworkInterface(id, name, description,
+                        driver?.GetValue("ProviderName") as string ?? string.Empty, instance, row, isDisabled));
                     alreadyListed.Add(id);
                 }
             }

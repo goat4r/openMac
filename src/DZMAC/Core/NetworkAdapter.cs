@@ -938,6 +938,13 @@ namespace Dzmac.Core
             return TryGetPhysicalMacAddressOrUnknown();
         }
 
+        /// <summary>The address the adapter currently uses, or null when it reports none.</summary>
+        internal MacAddress? ReadObservedMacAddress()
+        {
+            var bytes = _networkInterface.GetPhysicalAddress().GetAddressBytes();
+            return bytes.Length == 6 ? new MacAddress(MacAddress.MacToString(bytes)) : null;
+        }
+
         private MacAddress TryGetPhysicalMacAddressOrUnknown()
         {
             var physicalAddressBytes = _networkInterface.GetPhysicalAddress().GetAddressBytes();

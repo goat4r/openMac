@@ -6,84 +6,80 @@ using Dzmac.Core.Presets;
 
 namespace Dzmac.Forms
 {
-    internal sealed class WindowsProxyDialog : Form
+    /// <summary>
+    ///     TMAC's frmIEProxy (A8:77772-77783; form data at file offset 0x20DE0): caption "Internet Explorer HTTP Proxy
+    ///     Settings", a white band with "Enable HTTP Proxy" and the right-aligned "HTTP Proxy Server" and "Port" labels,
+    ///     server and port boxes that are enabled only with the check box, then OK (default) and Cancel. No confirmation box.
+    /// </summary>
+    internal sealed class WindowsProxyDialog : TmacDialogForm
     {
         public WindowsProxyDialog(WindowsProxySettings.Snapshot current, bool managed) : this(current, managed, null)
         {
         }
 
         public WindowsProxyDialog(WindowsProxySettings.Snapshot current, bool managed, TpfProxySettings? preset)
+            : base("Internet Explorer HTTP Proxy Settings", 382, 139)
         {
-            Text = preset is null ? "Internet Explorer HTTP Proxy Settings" : "Apply preset proxy";
-            Icon = AppIconProvider.GetIcon();
-            StartPosition = FormStartPosition.CenterParent;
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            AutoScaleMode = AutoScaleMode.Font;
-            MinimizeBox = false;
-            MaximizeBox = false;
-            ShowInTaskbar = false;
-            ClientSize = new Size(500, 205);
-
-            var usePreset = !managed && preset is { Included: true };
-            var enabled = usePreset ? preset!.Enabled : current.Enabled;
-            var endpoint = usePreset && enabled
-                ? WindowsProxySettings.FormatPresetEndpoint(preset!.Server, preset.Port)
-                : current.Server;
-            var enable = new CheckBox { Text = "Use a manual proxy for this Windows account", Checked = enabled, AutoSize = true };
-            var server = new TextBox { Text = endpoint, Dock = DockStyle.Fill, AccessibleName = "Proxy address and port" };
-            var save = new Button { Text = "Save", AutoSize = true };
-            var cancel = new Button { Text = managed ? "Close" : "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };
-            var status = new Label { AutoSize = true, MaximumSize = new Size(455, 0) };
-            if (managed)
+            var (host, port) = Split(current.Server);
+            var band = TmacDialog.WhiteBand(382, 97);
+            band.TabIndex = 5;
+            var enable = new CheckBox
             {
-                status.Text = "Windows policy manages these proxy settings.";
-            }
-            else
+                Text = "Enable HTTP Proxy", Checked = current.Enabled, Bounds = new Rectangle(144, 16, 129, 13),
+                BackColor = band.BackColor, Enabled = !managed, TabIndex = 0,
+            };
+            var server = new TextBox
             {
-                status.Text = $"Automatic detection {(current.UsesAutoDetection ? "on" : "off")}   ·   Setup script {(current.HasAutomaticScript ? "on" : "off")}";
-            }
-
-            var buttons = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft };
-            buttons.Controls.Add(cancel);
-            buttons.Controls.Add(save);
-            var layout = new TableLayoutPanel { Padding = new Padding(12), Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6 };
-            for (var row = 0; row < 4; row++)
+                Text = host, AutoSize = false, BackColor = band.BackColor, Bounds = new Rectangle(144, 39, 201, 19),
+                AccessibleName = "HTTP Proxy Server", TabIndex = 1,
+            };
+            var portBox = new TextBox
             {
-                layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            }
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            layout.Controls.Add(enable, 0, 0);
-            layout.Controls.Add(new Label { Text = "Proxy address and port", AutoSize = true, Margin = new Padding(3, 14, 3, 3) }, 0, 1);
-            layout.Controls.Add(server, 0, 2);
-            layout.Controls.Add(status, 0, 3);
-            layout.Controls.Add(buttons, 0, 5);
-            Controls.Add(layout);
+                Text = port.Length == 0 && host.Length == 0 ? "8080" : port, AutoSize = false, BackColor = band.BackColor,
+                Bounds = new Rectangle(144, 64, 49, 19),
+                AccessibleName = "HTTP Proxy Port", TabIndex = 2,
+            };
+            band.Controls.AddRange(new Control[]
+            {
+                enable, server, portBox,
+                TmacDialog.Label("HTTP Proxy Server", 8, 41, 123, 13, right: true, back: band.BackColor),
+                TmacDialog.Label("Port", 8, 67, 123, 13, right: true, back: band.BackColor),
+            });
+            var save = TmacDialog.Button("OK", 208, 107);
+            save.Enabled = !managed;
+            save.TabIndex = 3;
+            var cancel = TmacDialog.Button("Cancel", 296, 107);
+            cancel.TabIndex = 4;
+            cancel.DialogResult = DialogResult.Cancel;
+            Controls.AddRange(new Control[] { band, save, cancel });
             CancelButton = cancel;
             AcceptButton = save;
+            ActiveControl = managed ? cancel : enable;
 
-            enable.Enabled = !managed;
-            save.Visible = !managed;
-            server.ReadOnly = managed || !enable.Checked;
-            enable.CheckedChanged += (_, _) => server.ReadOnly = !enable.Checked;
+            void SyncEnabled() => server.Enabled = portBox.Enabled = enable.Enabled && enable.Checked;
+            enable.CheckedChanged += (_, _) => SyncEnabled();
+            SyncEnabled();
+
             save.Click += (_, _) =>
             {
                 try
                 {
-                    if (!WindowsProxySettings.Save(current, enable.Checked, server.Text))
-                    {
-                        MessageBox.Show(this, "Windows saved the proxy settings. Restart any affected applications to pick up the change.",
-                            Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    }
-
+                    var endpoint = portBox.Text.Trim().Length == 0 ? server.Text.Trim() : $"{server.Text.Trim()}:{portBox.Text.Trim()}";
+                    _ = WindowsProxySettings.Save(current, enable.Checked, endpoint);
                     DialogResult = DialogResult.OK;
                 }
-                catch (Exception ex) when (ex is InvalidOperationException || ex is System.IO.InvalidDataException
-                    || ex is System.ComponentModel.Win32Exception || ex is UnauthorizedAccessException || ex is System.Security.SecurityException)
+                catch (Exception ex)
                 {
-                    MessageBox.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    AppError.Show(ex, this);
                 }
             };
+        }
+
+        private static (string Host, string Port) Split(string endpoint)
+        {
+            var value = endpoint ?? string.Empty;
+            var colon = value.LastIndexOf(':');
+            return colon > 0 && value.IndexOf(':') == colon ? (value.Substring(0, colon), value.Substring(colon + 1)) : (value, string.Empty);
         }
     }
 }

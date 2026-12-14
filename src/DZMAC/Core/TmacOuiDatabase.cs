@@ -17,6 +17,41 @@ namespace Dzmac.Core
             Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
             "Technitium", "TMACv6.0", "oui.db");
 
+        /// <summary>
+        ///     Every record as TMAC lists it in the vendor box: file order, names and addresses untrimmed, duplicates and
+        ///     empty names kept (VM, December 6: 21362 entries from the factory oui.db, "Co.,Ltd.   (Address:").
+        /// </summary>
+        public static List<Vendor> ReadDisplayList(string path)
+        {
+            using var stream = File.OpenRead(path);
+            using var reader = new BinaryReader(stream);
+            if (stream.Length < HeaderLength || stream.Length > MaximumFileLength || reader.ReadByte() != 1)
+            {
+                throw new InvalidDataException("Unsupported TMAC vendor database.");
+            }
+
+            _ = reader.ReadDouble();
+            var count = reader.ReadInt32();
+            if (count < 0 || count > (stream.Length - HeaderLength) / MinimumRecordLength)
+            {
+                throw new InvalidDataException("Invalid TMAC vendor record count.");
+            }
+
+            var records = new List<Vendor>(count);
+            for (var index = 0; index < count; index++)
+            {
+                _ = reader.ReadUInt32();
+                var display = ReadField(reader);
+                var vendorName = ReadField(reader);
+                var postalAddress = ReadField(reader);
+                records.Add(new Vendor(display.Replace("-", string.Empty).ToUpperInvariant(), vendorName,
+                    string.IsNullOrEmpty(postalAddress) ? null : postalAddress));
+            }
+
+            return records;
+        }
+
+
         public static List<Vendor> Read(string path, out DateTimeOffset? lastModified)
         {
             using var stream = File.OpenRead(path);

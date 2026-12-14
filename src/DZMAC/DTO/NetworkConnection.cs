@@ -24,13 +24,19 @@ namespace Dzmac.DTO
         public string ConnectionName => Name;
 
         [OLVColumn("Changed", DisplayIndex = 1)]
-        public string Changed => _adapter.Changed ? "Yes" : "No";
+        public string Changed => _hasMacChanged ? "Yes" : "No";
 
         [OLVColumn("MAC Address", DisplayIndex = 2)]
         public string MacAddress => ActiveMac;
 
         [OLVColumn("Link Status", DisplayIndex = 3)]
-        public string LinkStatus { get; }
+        public string LinkStatus => LinkStatusOverride ?? _linkStatus;
+
+        /// <summary>TMAC writes operation texts into the row's Link Status cell (SubItems(3)) until the next refresh.</summary>
+        [OLVIgnore]
+        public string? LinkStatusOverride { get; set; }
+
+        private readonly string _linkStatus;
 
         [OLVColumn("Speed", DisplayIndex = 4)]
         public string Speed => TrafficDisplay.FormatBitRate(_adapter.Speed);
@@ -55,7 +61,7 @@ namespace Dzmac.DTO
         internal IReadOnlyList<string> Ipv4DnsServers { get; }
         internal IReadOnlyList<string> Ipv6DnsServers { get; }
 
-        internal string DisplayMac => ActiveMac.Length == 0 ? string.Empty : $"{ActiveMac} ({(_adapter.Changed ? "Changed" : "Original")})";
+        internal string DisplayMac { get; }
         internal bool CanConfigure => _adapter.CanConfigure;
         internal bool DisplayChecked => _adapter.InventoryInterface?.DeviceStarted ?? Enabled;
 
@@ -63,6 +69,7 @@ namespace Dzmac.DTO
 
         private readonly NetworkAdapter _adapter;
         private readonly AdapterAdminService _adminService;
+        private readonly bool _hasMacChanged;
         private bool _enabled;
         private bool _disposedValue;
 
@@ -79,20 +86,51 @@ namespace Dzmac.DTO
             IsDhcpEnabled = adapter.IsDhcpEnabled;
             IPv4Status = adapter.IsIPv4Enabled ? "Enabled" : "Disabled";
             IPv6Status = adapter.IsIPv6Enabled ? "Enabled" : "Disabled";
-            LinkStatus = adapter.LinkStatus;
+            _linkStatus = adapter.LinkStatus;
             OriginalMac = adapter.OriginalMacAddress.ToString(Core.MacAddress.MacDelimiter.Dash);
             var displayVendor = adapter.HasPhysicalAddress ? adapter.OriginalVendorRecord : adapter.LookupVendor(adapter.OriginalMacAddress);
             OriginalVendorDetails = displayVendor?.Details;
-            var activeVendor = adapter.HasPhysicalAddress ? adapter.ActiveVendorRecord : displayVendor;
+            // TMAC reads the address the adapter is using; an override the driver has not applied shows as "Inactive".
+            var observed = adapter.ReadObservedMacAddress();
+            var active = observed ?? adapter.ActiveMacAddress ?? adapter.OriginalMacAddress;
+            _hasMacChanged = observed is null ? adapter.Changed : !observed.Equals(adapter.OriginalMacAddress);
+            var activeVendor = _hasMacChanged ? adapter.LookupVendor(active, allowWildcard: true) : displayVendor;
             ActiveVendor = activeVendor?.VendorName;
             ActiveVendorDetails = activeVendor?.Details;
-            ActiveMac = adapter.Changed ? adapter.ActiveMacAddress!.ToString(Core.MacAddress.MacDelimiter.Dash) : OriginalMac;
+            ActiveMac = active.ToString(Core.MacAddress.MacDelimiter.Dash);
+            DisplayMac = FormatObservedMac(observed, adapter.OriginalMacAddress, adapter.ActiveMacAddress);
+            if (adapter.InventoryInterface?.IsDisabledDevice == true)
+            {
+                // TMAC for a disabled connection: Active MAC Address "<Network Connection Disabled>" with no vendor line,
+                // and the list shows the original address (VM, December 6).
+                DisplayMac = "<Network Connection Disabled>";
+                ActiveVendorDetails = string.Empty;
+                ActiveMac = adapter.OriginalMacAddress.ToString(Core.MacAddress.MacDelimiter.Dash);
+                _hasMacChanged = false;
+            }
             Ipv4Addresses = adapter.GetIpv4Addresses();
             Ipv6Addresses = adapter.GetIpv6Addresses();
             Ipv4Gateways = adapter.GetIpv4Gateways();
             Ipv6Gateways = adapter.GetIpv6Gateways();
             Ipv4DnsServers = adapter.GetIpv4DnsServers();
             Ipv6DnsServers = adapter.GetIpv6DnsServers();
+        }
+
+        private static string FormatObservedMac(MacAddress? observed, MacAddress original, MacAddress? configured)
+        {
+            if (observed is null)
+            {
+                var fallback = configured ?? original;
+                return $"{fallback.ToString(Core.MacAddress.MacDelimiter.Dash)} ({(configured is null ? "Original" : "Changed")})";
+            }
+
+            var activeText = observed.ToString(Core.MacAddress.MacDelimiter.Dash);
+            if (configured is not null && !configured.Equals(observed))
+            {
+                return $"{activeText} (Inactive: {configured.ToString(Core.MacAddress.MacDelimiter.Dash)})";
+            }
+
+            return $"{activeText} ({(observed.Equals(original) ? "Original" : "Changed")})";
         }
 
         internal MacAddress GetRandom(string oui) => Core.MacAddress.GetNewMac(oui);

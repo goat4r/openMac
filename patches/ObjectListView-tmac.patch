@@ -1,0 +1,82 @@
+diff --git a/src/ObjectListView2022/ObjectListView.cs b/src/ObjectListView2022/ObjectListView.cs
+index 915eb5d..114da6c 100644
+--- a/src/ObjectListView2022/ObjectListView.cs
++++ b/src/ObjectListView2022/ObjectListView.cs
+@@ -1803,6 +1803,20 @@ namespace BrightIdeasSoftware
+          DefaultValue(-1)]
+         public int HeaderMinimumHeight { get; set; } = -1;
+ 
++        /// <summary>
++        /// Gets or sets a native font (HFONT) used for the header and rows instead of <see cref="Control.Font"/>.
++        /// GDI+ fonts cannot be raster fonts such as MS Sans Serif; this lets the list draw with one.
++        /// The caller owns the handle.
++        /// </summary>
++        [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
++        public IntPtr NativeFontHandle { get; set; }
++
++        /// <summary>
++        /// Gets or sets pixels added to the top of the rows area below the header (negative moves the rows up).
++        /// </summary>
++        [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
++        public int HeaderRowOffset { get; set; }
++
+         /// <summary>
+         /// Gets or sets whether the header will be drawn strictly according to the OS's theme.
+         /// </summary>
+@@ -6268,6 +6282,12 @@ namespace BrightIdeasSoftware
+                         base.WndProc(ref m);
+                     }
+ 
++                    if (NativeFontHandle != IntPtr.Zero)
++                    {
++                        NativeMethods.SelectObject(nmcustomdraw.nmcd.hdc, NativeFontHandle);
++                        m.Result = (IntPtr)((int)m.Result | 2 /* CDRF_NEWFONT */);
++                    }
++
+                     m.Result = (IntPtr)((int)m.Result | CDRF_NOTIFYPOSTPAINT | CDRF_NOTIFYPOSTERASE);
+                     return true;
+ 
+@@ -6303,7 +6323,15 @@ namespace BrightIdeasSoftware
+                     // Are we owner drawing column 0 when it's in any column except 0?
+                     if (!OwnerDraw)
+                     {
+-                        return false;
++                        if (NativeFontHandle == IntPtr.Zero)
++                        {
++                            return false;
++                        }
++
++                        base.WndProc(ref m);
++                        NativeMethods.SelectObject(nmcustomdraw.nmcd.hdc, NativeFontHandle);
++                        m.Result = (IntPtr)((int)m.Result | 2 /* CDRF_NEWFONT */);
++                        return true;
+                     }
+ 
+                     var columnIndex = nmcustomdraw.iSubItem;
+diff --git a/src/ObjectListView2022/SubControls/HeaderControl.cs b/src/ObjectListView2022/SubControls/HeaderControl.cs
+index f18a225..42a1894 100644
+--- a/src/ObjectListView2022/SubControls/HeaderControl.cs
++++ b/src/ObjectListView2022/SubControls/HeaderControl.cs
+@@ -703,6 +703,13 @@ namespace BrightIdeasSoftware.SubControls
+                         // We don't need to modify this based on checkboxes, since there can't be checkboxes if we are here
+                         var isHot = columnIndex == ColumnIndexUnderCursor;
+ 
++                        if (ListView.NativeFontHandle != IntPtr.Zero)
++                        {
++                            NativeMethods.SelectObject(nmcustomdraw.hdc, ListView.NativeFontHandle);
++                            m.Result = (IntPtr)(CDRF_NEWFONT | CDRF_NOTIFYPOSTPAINT);
++                            return true;
++                        }
++
+                         var f = CalculateFont(column, isHot, isPressed);
+ 
+                         fontHandle = f.ToHfont();
+@@ -757,7 +764,7 @@ namespace BrightIdeasSoftware.SubControls
+                 wpos.cx = rect.right - rect.left;
+                 wpos.cy = height;
+ 
+-                rect.top = height;
++                rect.top = height + ListView.HeaderRowOffset;
+ 
+                 Marshal.StructureToPtr(rect, hdlayout.prc, false);
+                 Marshal.StructureToPtr(wpos, hdlayout.pwpos, false);

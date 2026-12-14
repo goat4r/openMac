@@ -61,7 +61,7 @@ namespace Dzmac.Tests
 
                 Assert.AreEqual(2, vendors.Count);
                 Assert.AreEqual("Example Network Devices", vendors.Get("001122").VendorName);
-                Assert.AreEqual("Example Network Devices (Address: Postal address)", vendors.Get("001122").Details);
+                Assert.AreEqual("Example Network Devices  (Address: Postal address)", vendors.Get("001122").Details);
                 Assert.AreEqual("Café Systems", vendors.Get("008001").VendorName);
                 Assert.IsFalse(File.Exists(csv));
                 CollectionAssert.AreEqual(original, File.ReadAllBytes(database));
@@ -107,7 +107,7 @@ namespace Dzmac.Tests
                 using var vendors = new VendorList(csv, database);
 
                 Assert.AreEqual(1, vendors.Count);
-                Assert.AreEqual("EXAMPLE NETWORK DEVICES (Address: Postal address)", vendors.Get("001122").Details);
+                Assert.AreEqual("EXAMPLE NETWORK DEVICES  (Address: Postal address)", vendors.Get("001122").Details);
                 Assert.AreEqual(legacy, File.ReadAllText(csv));
             });
         }

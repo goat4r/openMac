@@ -3,7 +3,6 @@ using System.IO;
 using System.Security;
 using System.Windows.Forms;
 using Dzmac.Core;
-using Dzmac.Properties;
 
 namespace Dzmac.Forms
 {
@@ -18,7 +17,12 @@ namespace Dzmac.Forms
         private ToolStripMenuItem _checkFileAssociationItem = null!;
         private Timer _automaticUpdateTimer = null!;
 
-        private static TmacSettings LoadPreferences(string path)
+        /// <summary>
+        ///     tmacv6.set beside the executable. A missing file gives TMAC's first-run defaults (all five flags set). An
+        ///     unreadable one shows Settings.ReadFrom's error; whether TMAC then continues is undetermined (spec 10.2/13.10),
+        ///     so this build continues with the defaults.
+        /// </summary>
+        internal static TmacSettings LoadPreferences(string path, IUserPrompt? prompt = null)
         {
             if (File.Exists(path))
             {
@@ -26,30 +30,28 @@ namespace Dzmac.Forms
                 {
                     return TmacSettings.Load(path);
                 }
-                catch (Exception ex) when (IsPreferencesFileError(ex))
+                catch (Exception ex) when (IsPreferencesFileError(ex) || ex is EndOfStreamException)
                 {
-                    Diagnostics.Warning("tmac_preferences_load_failed", ex.Message);
+                    AppError.Show(prompt ?? new MessageBoxPrompt(),
+                        new AppException("The OpenMAC settings file is damaged or from an unsupported version. Default settings are used.", ex));
                 }
             }
 
-            var previous = Settings.Default;
-            return new TmacSettings(previous.CheckForUpdatesAtStartup, previous.ShowNotificationAreaIcon,
-                previous.ShowTrayTraffic, checkFileAssociation: true, previous.ShowSpeedInKBytesPerSec);
+            return new TmacSettings(automaticUpdatesEnabled: true, showTrayIcon: true, animateTrayIcon: true,
+                checkFileAssociation: true, showSpeedInKBytes: true);
         }
 
+        // TMAC's Options menu (A8:78151-78164): six items. Separator positions are unverified (spec 1.6).
         private void ConfigureOptionsMenu()
         {
             _checkFileAssociationItem = new ToolStripMenuItem("Startup &File Association Check") { CheckOnClick = true };
+            _importTmacSettingsItem = new ToolStripMenuItem("Import &TMAC Settings...", null, (_, _) => ImportPreferences());
             _checkFileAssociationItem.CheckedChanged += (_, _) => SavePreferencesFromMenu();
             OptionsMenu!.DropDownItems.AddRange(new ToolStripItem[]
             {
                 new ToolStripMenuItem("Internet Explorer HTTP &Proxy", null, (_, _) => EditWindowsProxy()),
-                new ToolStripSeparator(),
                 _automaticUpdatesItem, _showTrayIconItem, _animateTrayIconItem, _checkFileAssociationItem,
-                ShowSpeedInKBytesPerSecItem!,
-                new ToolStripSeparator(),
-                NetworkConnectionsItem!, ShowAllAdaptersItem!,
-                new ToolStripMenuItem("Import TMAC settings...", null, (_, _) => ImportPreferences())
+                ShowSpeedInKBytesPerSecItem!, ShowAllAdaptersItem!, _importTmacSettingsItem,
             });
         }
 
@@ -79,51 +81,15 @@ namespace Dzmac.Forms
 
             var updated = _preferences.WithPreferences(_automaticUpdatesItem.Checked, _showTrayIconItem.Checked,
                 _animateTrayIconItem.Checked, _checkFileAssociationItem.Checked, ShowSpeedInKBytesPerSecItem!.Checked);
+            _preferences = updated;
             try
             {
                 updated.Save(_preferencesPath);
-                _preferences = updated;
             }
             catch (Exception ex) when (IsPreferencesFileError(ex))
             {
-                BindPreferences();
-                MessageBox.Show(this, ex.Message, "OpenMAC settings", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                AppError.Show(ex, this);
             }
-        }
-
-        private void ImportPreferences()
-        {
-            const string title = "Import TMAC settings";
-            using var dialog = new OpenFileDialog
-            {
-                Title = title,
-                Filter = "TMAC settings (*.set)|*.set",
-                FileName = "tmacv6.set",
-                CheckFileExists = true,
-            };
-            if (dialog.ShowDialog(this) != DialogResult.OK)
-            {
-                return;
-            }
-
-            try
-            {
-                ImportPreferencesFile(dialog.FileName);
-            }
-            catch (Exception ex) when (IsPreferencesFileError(ex))
-            {
-                MessageBox.Show(this, ex.Message, title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
-        }
-
-        private void ImportPreferencesFile(string path)
-        {
-            var imported = TmacSettings.Load(path);
-            imported.Save(_preferencesPath);
-            _preferences = imported;
-            BindPreferences();
-            ResetAutomaticUpdateTimer();
-            MainStatusBar!.Text = "Imported TMAC settings.";
         }
 
         private void ResetAutomaticUpdateTimer()
@@ -139,12 +105,14 @@ namespace Dzmac.Forms
             }
 
             _automaticUpdateTimer.Stop();
-            await CheckForReleaseAsync(manual: false);
+            await CheckForUpdateAsync(manual: false);
         }
 
-        private void SaveNextUpdateCheck(DateTime checkedAt)
+        /// <summary>Advances the next automatic check by the stored interval.</summary>
+        private void SaveUpdateCheck(DateTime checkedAt)
         {
             _preferences = _preferences.WithNextUpdateCheck(checkedAt);
+
             try
             {
                 _preferences.Save(_preferencesPath);
@@ -152,6 +120,32 @@ namespace Dzmac.Forms
             catch (Exception ex) when (IsPreferencesFileError(ex))
             {
                 Diagnostics.Warning("tmac_update_schedule_save_failed", ex.Message);
+            }
+        }
+
+        private ToolStripMenuItem? _importTmacSettingsItem;
+
+        /// <summary>Options > Import TMAC Settings: copies a TMAC 6 tmacv6.set into OpenMAC's settings.</summary>
+        private void ImportPreferences()
+        {
+            const string title = "Import TMAC Settings";
+            var path = TmacFileDialog.Open(this, title, "TMAC Settings (*.set)|*.set", "set");
+            if (path is null)
+            {
+                return;
+            }
+
+            try
+            {
+                var imported = TmacSettings.Load(path);
+                imported.Save(_preferencesPath);
+                _preferences = imported;
+                BindPreferences();
+                MessageBox.Show(this, "The TMAC settings were imported.", title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            catch (Exception ex) when (IsPreferencesFileError(ex) || ex is EndOfStreamException)
+            {
+                MessageBox.Show(this, ex.Message, title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
 

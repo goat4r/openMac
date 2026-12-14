@@ -204,6 +204,12 @@
         <Component Id="OpenMacVendorDatabase">
           <File Id="VendorDatabaseFile" Source="$(var.OpenMacFiles)\oui.db" KeyPath="yes" />
         </Component>
+        <!-- The 32-bit helper that shows the classic Open and Save dialogs, named like the application (see TmacFileDialog). -->
+        <Directory Id="OpenMacX86Folder" Name="x86">
+          <Component Id="OpenMacFileDialog">
+            <File Id="OpenMacFileDialogExecutable" Source="$(var.OpenMacFiles)\x86\OpenMAC.exe" KeyPath="yes" />
+          </Component>
+        </Directory>
       </Directory>
     </StandardDirectory>
 
@@ -267,6 +273,7 @@
       <ComponentRef Id="OpenMacCommandLineHelp" />
       <ComponentRef Id="OpenMacReadMe" />
       <ComponentRef Id="OpenMacVendorDatabase" />
+      <ComponentRef Id="OpenMacFileDialog" />
       <ComponentRef Id="OpenMacDefaultPreset" />
       <ComponentRef Id="OpenMacShortcutLocations" />
     </Feature>

@@ -15,7 +15,10 @@ namespace Dzmac.Forms
         private static readonly Color TrafficSendPlotColor = Color.FromArgb(10, 128, 10);
         private static readonly Color TrafficBaselineColor = Color.FromArgb(100, 100, 100);
 
-        private void ConfigureReferencePalette()
+        // The exact copy draws TMAC's classic controls natively (MainForm.TmacLayout.cs) instead of imitating them.
+        private void ConfigureReferencePalette() => ConfigureTmacAppearance();
+
+        private void ConfigureImitatedPalette()
         {
             if (SystemInformation.HighContrast)
             {
@@ -125,7 +128,7 @@ namespace Dzmac.Forms
         }
 
         // GDI+ substitutes Microsoft Sans Serif for the raster face stored in the VB6 form.
-        internal static void ApplyReferenceFont(Control control, bool bold = false)
+        internal static void ApplyReferenceFont(Control control, bool bold = false, bool underline = false)
         {
             var font = IntPtr.Zero;
             void SetFont()
@@ -133,7 +136,7 @@ namespace Dzmac.Forms
                 if (!control.IsHandleCreated)
                     return;
                 var height = -(int)Math.Round(8.25 * control.DeviceDpi / 72.0);
-                var replacement = CreateFontW(height, 0, 0, 0, bold ? 700 : 400, 0, 0, 0, 1, 0, 0, 0, 0, "MS Sans Serif");
+                var replacement = CreateFontW(height, 0, 0, 0, bold ? 700 : 400, 0, underline ? 1u : 0u, 0, 1, 0, 0, 0, 0, "MS Sans Serif");
                 if (replacement == IntPtr.Zero)
                     return;
                 SendMessageW(control.Handle, 0x0030 /* WM_SETFONT */, replacement, new IntPtr(1));
@@ -199,8 +202,193 @@ namespace Dzmac.Forms
             base.Dispose(disposing);
         }
 
+        private IntPtr _tmacFont;
+
+        /// <summary>
+        ///     TMAC's MSCOMCTL list (VM, December 7): a 1 px border inside the sunken edge, rows drawn in MS Sans Serif with
+        ///     a 13 x 13 check box (2 px grey frame, white, the classic tick) at (4,2), text 6 px inside each column
+        ///     (20 px in the first), and a button-face highlight when the list is not focused.
+        /// </summary>
+        public void UseTmacAppearance(IntPtr nativeFont)
+        {
+            _tmacFont = nativeFont;
+            OwnerDraw = true;
+            // TMAC's grid lines run along the top of each 17 px row slot (y = 17, 34, ... below the header), one pixel
+            // below where the native list puts them, so they are drawn after each paint instead.
+            GridLines = false;
+            if (IsHandleCreated)
+            {
+                RecreateHandle();
+            }
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var cp = base.CreateParams;
+                if (_tmacFont != IntPtr.Zero)
+                {
+                    cp.Style |= 0x00800000; // WS_BORDER
+                }
+                return cp;
+            }
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+            if (m.Msg == 0x000F /* WM_PAINT */ && _tmacFont != IntPtr.Zero && IsHandleCreated)
+            {
+                DrawTmacGrid();
+            }
+        }
+
+        private void DrawTmacGrid()
+        {
+            const int rowHeight = 17;
+            var top = Items.Count > 0 ? GetItemRect(0).Top : rowHeight;
+            using var g = CreateGraphics();
+            using var pen = new Pen(Color.FromArgb(240, 240, 240));
+            var width = ClientSize.Width;
+            var height = ClientSize.Height;
+            var columnsRight = 0;
+            foreach (ColumnHeader column in Columns)
+            {
+                columnsRight += column.Width;
+            }
+
+            // TMAC's focus rectangle: XOR dots on odd x + y, from x = 18 to the last column, over the 17 px row slot;
+            // its top edge lies under the grid line drawn next.
+            if (Focused && FocusedItem is { } focusedItem)
+            {
+                var rowTop = GetItemRect(focusedItem.Index).Top;
+                var hdc = g.GetHdc();
+                try
+                {
+                    TmacFocus.Draw(hdc, 18, rowTop, columnsRight - 1, rowTop + rowHeight - 1);
+                }
+                finally
+                {
+                    g.ReleaseHdc(hdc);
+                }
+            }
+
+            for (var y = top; y < height; y += rowHeight)
+            {
+                g.DrawLine(pen, 0, y, width - 1, y);
+            }
+
+            var x = 0;
+            foreach (ColumnHeader column in Columns)
+            {
+                x += column.Width;
+                g.DrawLine(pen, x, top, x, height - 1);
+            }
+        }
+
+        private static readonly string[] TickRows = { "      #", "     ##", "#   ###", "## ###", "#####", " ###", "  #" };
+
+        private void DrawTmacSubItem(DrawListViewSubItemEventArgs args)
+        {
+            var area = args.Bounds;
+            area.Width = Math.Min(area.Width, args.Header.Width);
+            if (area.Width <= 0 || area.Height <= 0)
+            {
+                return;
+            }
+
+            var selected = args.Item.Selected;
+            var focused = selected && Focused;
+            var background = focused ? SystemColors.Highlight : selected ? SystemColors.Control : SystemColors.Window;
+            var foreground = focused ? SystemColors.HighlightText : SystemColors.WindowText;
+            using (var fill = new SolidBrush(background))
+            {
+                args.Graphics.FillRectangle(fill, area);
+            }
+
+            // TMAC leaves the check box area of a selected row white; the highlight starts 18 px into the first column.
+            if (args.ColumnIndex == 0 && selected)
+            {
+                args.Graphics.FillRectangle(SystemBrushes.Window, area.Left, area.Top, 18, area.Height);
+            }
+
+            var textLeft = area.Left + 6;
+            if (args.ColumnIndex == 0)
+            {
+                var box = new Rectangle(area.Left + 4, area.Top + 2, 13, 13);
+                using (var frame = new Pen(Color.FromArgb(128, 128, 128)))
+                {
+                    args.Graphics.FillRectangle(Brushes.White, box);
+                    args.Graphics.DrawRectangle(frame, box.X, box.Y, 12, 12);
+                    args.Graphics.DrawRectangle(frame, box.X + 1, box.Y + 1, 10, 10);
+                }
+
+                if (args.Item.Checked)
+                {
+                    for (var row = 0; row < TickRows.Length; row++)
+                    {
+                        for (var col = 0; col < TickRows[row].Length; col++)
+                        {
+                            if (TickRows[row][col] == '#')
+                            {
+                                args.Graphics.FillRectangle(Brushes.Black, box.X + 3 + col, box.Y + 3 + row, 1, 1);
+                            }
+                        }
+                    }
+                }
+
+                textLeft = area.Left + 20;
+            }
+
+            var hdc = args.Graphics.GetHdc();
+            try
+            {
+                var old = SelectObject(hdc, _tmacFont);
+                SetBkMode(hdc, 1);
+                SetTextColor(hdc, ColorTranslator.ToWin32(foreground));
+                var rect = new RECT { left = textLeft, top = area.Top, right = area.Right - 6, bottom = area.Bottom };
+                var align = args.Header.TextAlign switch
+                {
+                    HorizontalAlignment.Right => 0x2u,
+                    HorizontalAlignment.Center => 0x1u,
+                    _ => 0x0u,
+                };
+                DrawTextW(hdc, args.SubItem.Text, -1, ref rect, align | 0x4 /* VCENTER */ | 0x20 /* SINGLELINE */ | 0x800 /* NOPREFIX */);
+                SelectObject(hdc, old);
+            }
+            finally
+            {
+                args.Graphics.ReleaseHdc(hdc);
+            }
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RECT
+        {
+            public int left, top, right, bottom;
+        }
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        private static extern int DrawTextW(IntPtr hdc, string text, int count, ref RECT rect, uint format);
+
+        [DllImport("gdi32.dll", ExactSpelling = true)]
+        private static extern IntPtr SelectObject(IntPtr hdc, IntPtr obj);
+
+        [DllImport("gdi32.dll", ExactSpelling = true)]
+        private static extern int SetBkMode(IntPtr hdc, int mode);
+
+        [DllImport("gdi32.dll", ExactSpelling = true)]
+        private static extern int SetTextColor(IntPtr hdc, int color);
+
         protected override void OnDrawSubItem(DrawListViewSubItemEventArgs args)
         {
+            if (_tmacFont != IntPtr.Zero)
+            {
+                DrawTmacSubItem(args);
+                return;
+            }
+
             if (!_classicAppearance)
             {
                 base.OnDrawSubItem(args);

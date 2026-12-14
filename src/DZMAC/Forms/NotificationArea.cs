@@ -11,8 +11,10 @@ namespace Dzmac.Forms
         private const int FrameInterval = 500;
         private readonly Form _window;
         private readonly NotifyIcon _icon;
-        private readonly ContextMenuStrip _menu = new ContextMenuStrip();
-        private readonly ToolStripMenuItem _toggleWindow = new ToolStripMenuItem();
+        // TMAC's frmTray pops up a native menu; a ContextMenu draws it the same way (Windows Forms' ContextMenuStrip
+        // draws its own).
+        private readonly ContextMenu _menu = new ContextMenu();
+        private readonly MenuItem _toggleWindow = new MenuItem();
         private readonly Timer _animationTimer = new Timer { Interval = FrameInterval };
         // Picture1(0) is the partial mark. Picture1(3) is the complete, stationary mark.
         private readonly Icon[] _frames = { LoadFrame(3), LoadFrame(2), LoadFrame(1), LoadFrame(0) };
@@ -27,25 +29,87 @@ namespace Dzmac.Forms
             _showIcon = showIcon;
             _animateIcon = animateIcon;
             _toggleWindow.Click += (_, _) => ToggleWindow();
-            _menu.Items.Add(_toggleWindow);
-            _menu.Items.AddRange(commands);
-            _menu.Items.Add("E&xit", null, (_, _) => _window.Close());
-            _menu.Opening += (_, e) =>
+            _menu.MenuItems.Add(_toggleWindow);
+            foreach (var command in commands)
             {
-                e.Cancel = !WindowAcceptsInput;
-                UpdateWindowCommand();
-            };
-            _icon = new NotifyIcon { Icon = _frames[3], Text = "OpenMAC", ContextMenuStrip = _menu };
+                if (command is ToolStripSeparator)
+                {
+                    _menu.MenuItems.Add("-");
+                    continue;
+                }
+
+                var source = command;
+                var item = new MenuItem(source.Text, (_, _) => source.PerformClick());
+                _menu.MenuItems.Add(item);
+                _syncBeforePopup += () => item.Enabled = source.Enabled;
+            }
+
+            _menu.MenuItems.Add("E&xit", (_, _) => _window.Close());
+            _syncBeforePopup += UpdateWindowCommand;
+            _icon = new NotifyIcon { Icon = _frames[3], Text = Dzmac.Core.AppIdentity.AppTitle };
             _icon.MouseUp += (_, e) =>
             {
                 if (e.Button == MouseButtons.Left && WindowAcceptsInput)
                 {
                     ToggleWindow();
                 }
+                else if (e.Button == MouseButtons.Right && WindowAcceptsInput)
+                {
+                    ShowMenu();
+                }
             };
             _animationTimer.Tick += (_, _) => AdvanceFrame();
             RefreshIconVisibility();
         }
+
+        private Action? _syncBeforePopup;
+        private NativeWindow? _menuOwner;
+
+        /// <summary>
+        ///     VB6 PopupMenu: left-aligned at the cursor, so near the screen edge Windows moves it left and above the cursor
+        ///     (TMAC at (1102,779): 972-1280 x 591-779; NotifyIcon's own menu is right-aligned). The hidden owner window is
+        ///     brought to the foreground first so the menu closes on an outside click.
+        /// </summary>
+        private void ShowMenu()
+        {
+            if (_menuOwner is null)
+            {
+                _menuOwner = new NativeWindow();
+                _menuOwner.CreateHandle(new CreateParams());
+            }
+
+            _syncBeforePopup?.Invoke();
+            var position = Cursor.Position;
+            SetForegroundWindow(_menuOwner.Handle);
+            var command = TrackPopupMenuEx(_menu.Handle, 0x0100 /* TPM_RETURNCMD */ | 0x0002 /* TPM_RIGHTBUTTON */,
+                position.X, position.Y, _menuOwner.Handle, IntPtr.Zero);
+            PostMessage(_menuOwner.Handle, 0 /* WM_NULL */, IntPtr.Zero, IntPtr.Zero);
+            if (command == 0)
+            {
+                return;
+            }
+
+            foreach (MenuItem item in _menu.MenuItems)
+            {
+                if (GetMenuItemID(_menu.Handle, item.Index) == command)
+                {
+                    item.PerformClick();
+                    return;
+                }
+            }
+        }
+
+        [DllImport("user32.dll")]
+        private static extern bool SetForegroundWindow(IntPtr window);
+
+        [DllImport("user32.dll")]
+        private static extern int TrackPopupMenuEx(IntPtr menu, int flags, int x, int y, IntPtr window, IntPtr parameters);
+
+        [DllImport("user32.dll")]
+        private static extern int GetMenuItemID(IntPtr menu, int position);
+
+        [DllImport("user32.dll")]
+        private static extern bool PostMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
 
         private bool WindowAcceptsInput => _window.IsHandleCreated && IsWindowEnabled(_window.Handle);
 
@@ -75,6 +139,7 @@ namespace Dzmac.Forms
                 _animationTimer.Dispose();
                 _icon.Dispose();
                 _menu.Dispose();
+                _menuOwner?.DestroyHandle();
                 foreach (var frame in _frames)
                 {
                     frame.Dispose();
@@ -147,6 +212,7 @@ namespace Dzmac.Forms
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool IsWindowEnabled(IntPtr window);
+
 
         private static Icon LoadFrame(int index)
         {

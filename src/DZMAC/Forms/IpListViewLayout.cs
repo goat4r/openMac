@@ -65,6 +65,18 @@ namespace Dzmac.Forms
 
         public static void FitColumns(ListView list)
         {
+            // TMAC's lists keep their designed column widths whatever they hold, and (like any MSCOMCTL list) select
+            // their first row when filled: it shows in button-face grey while the list is not focused.
+            if (Equals(list.Tag, MainForm.TmacFixedColumns))
+            {
+                if (list.Items.Count > 0 && list.SelectedIndices.Count == 0)
+                {
+                    list.Items[0].Selected = true;
+                }
+
+                return;
+            }
+
             var widths = new int[list.Columns.Count];
             var occupied = 0;
             for (var index = 0; index < widths.Length; index++)

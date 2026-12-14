@@ -31,6 +31,21 @@ namespace Dzmac.Core
             return error == 0;
         }
 
+        // TMAC enables with SetupDiChangeState(DICS_ENABLE, DICS_FLAG_GLOBAL) as well. A config-specific
+        // (CSConfigFlags) disable therefore survives TMAC's -en and Enable.
+        public static bool TryEnableGlobal(string? instanceId, out int error)
+        {
+            error = 0;
+            if (string.IsNullOrWhiteSpace(instanceId))
+            {
+                error = -1;
+                return false;
+            }
+
+            error = ChangeStateImpl(instanceId!, DicsEnable, DicsFlagGlobal);
+            return error == 0;
+        }
+
         [StructLayout(LayoutKind.Sequential)]
         private struct SpDevinfoData
         {

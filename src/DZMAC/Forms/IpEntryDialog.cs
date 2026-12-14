@@ -1,15 +1,27 @@
 using System;
 using System.Drawing;
+using System.Globalization;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Windows.Forms;
+using Dzmac.Controls;
 using Dzmac.Core;
 
 namespace Dzmac.Forms
 {
-    internal sealed class IpEntryDialog : Form
+    /// <summary>
+    ///     TMAC's frmAddIPv4 / frmAddGWv4 / frmAddDNSv4 / frmAddIPv6 / frmAddGWv6 / frmAddDNSv6 (captions A8:77722-77860;
+    ///     form data at file offsets 0x20298-0x21D80; VM geometry, December 7). Each has a white band with right-aligned
+    ///     labels and the fields, then the default Add button and Cancel (81 x 25). IPv4 fields are TMAC's four-box address
+    ///     control. The window is centred on the IP frame it was opened from (VB6 CenterOwner on the user control).
+    /// </summary>
+    internal sealed class IpEntryDialog : TmacDialogForm
     {
+        private Rectangle? _owner;
+
+        protected override bool OwnedByApplicationWindow => false;
+
         public IPAddress Address { get; private set; } = IPAddress.IPv6None;
         public int Value { get; private set; }
         public string? SubnetMask { get; private set; }
@@ -22,226 +34,233 @@ namespace Dzmac.Forms
             => new IpEntryDialog(setting, ipv6, initialText, preset: true);
 
         private IpEntryDialog(IpSetting setting, bool ipv6, string initialText, bool preset)
+            : base(Caption(setting, ipv6), ipv6 ? 422 : 382, setting == IpSetting.DnsServer ? 107 : 139)
         {
             var allowScope = !preset || setting == IpSetting.DnsServer;
-            var compactPreset = preset && ipv6 && setting != IpSetting.Address;
-            var family = ipv6 ? "IPv6" : "IPv4";
-            var noun = setting switch
-            {
-                IpSetting.Address => "Address",
-                IpSetting.Gateway => "Gateway",
-                _ => "DNS Server",
-            };
-            Text = $"Add {family} {noun}";
-            Icon = AppIconProvider.GetIcon();
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            StartPosition = FormStartPosition.CenterParent;
-            AutoScaleMode = AutoScaleMode.Font;
-            MaximizeBox = false;
-            MinimizeBox = false;
-            ShowInTaskbar = false;
-            ClientSize = new Size(386, setting == IpSetting.DnsServer ? 112 : 142);
-
-            var address = new TextBox { AccessibleName = $"{family} address", Text = initialText, Dock = DockStyle.Fill, MaxLength = 64 };
-            var useMask = !ipv6 && setting == IpSetting.Address;
-            var mask = useMask ? new TextBox { AccessibleName = "Subnet mask", Text = "255.255.255.0", Width = 120 } : null;
-            var routeMetric = compactPreset && setting == IpSetting.Gateway
-                ? new TextBox { AccessibleName = "Route Metric", Text = "0", MaxLength = 5, TabIndex = 1 }
-                : null;
-            var number = setting != IpSetting.DnsServer && !useMask && routeMetric is null
-                ? new NumericUpDown
-                {
-                    AccessibleName = setting == IpSetting.Address ? "Prefix length" : "Metric",
-                    Maximum = setting == IpSetting.Address ? 128 : ushort.MaxValue,
-                    Value = setting == IpSetting.Address ? 64 : 0,
-                    Width = 78,
-                }
-                : null;
-            var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true };
-            var add = new Button { Text = "Add", AutoSize = true };
-            if (compactPreset)
-                LayoutPresetIpv6Entry(address, routeMetric, add, cancel);
-            else
-                LayoutEntry(family, address, mask, number, add, cancel);
+            var dns = setting == IpSetting.DnsServer;
+            var band = TmacDialog.WhiteBand(ClientSize.Width, dns ? 65 : 97);
+            band.TabIndex = 0;
+            var buttonTop = dns ? 75 : 107;
+            var add = TmacDialog.Button(setting switch { IpSetting.Address => "Add IP", IpSetting.Gateway => "Add Gateway", _ => "Add DNS" },
+                ipv6 ? 248 : 208, buttonTop);
+            var cancel = TmacDialog.Button("Cancel", ipv6 ? 336 : 296, buttonTop);
+            add.TabIndex = 1;
+            cancel.TabIndex = 2;
+            cancel.DialogResult = DialogResult.Cancel;
+            Controls.AddRange(new Control[] { band, add, cancel });
             AcceptButton = add;
             CancelButton = cancel;
 
-            Shown += (_, _) =>
+            void Label(string text, int x, int y, int width) => band.Controls.Add(
+                TmacDialog.Label(text, x, y, width, 13, right: true, back: band.BackColor));
+
+            TextBox Box(string text, int x, int y, int width, bool center = false)
             {
-                address.Focus();
-                address.SelectionStart = address.TextLength;
-            };
+                var box = new TextBox
+                {
+                    Text = text, AutoSize = false, Bounds = new Rectangle(x, y, width, 19),
+                    TextAlign = center ? HorizontalAlignment.Center : HorizontalAlignment.Left,
+                };
+                band.Controls.Add(box);
+                return box;
+            }
+
+            // From the preset editor TMAC shows every Persistent box ticked and disabled (VM, December 7).
+            CheckBox Persistent(string text, int x, int y, int width, bool enabled) => AddCheck(band,
+                new CheckBox { Text = text, Checked = enabled || preset, Enabled = enabled && !preset, Bounds = new Rectangle(x, y, width, 13), BackColor = band.BackColor });
+
+            Control addressField;
+            Func<string> readAddress;
+            TmacIpAddressBox? mask = null;
+            TextBox? prefix = null;
+            TextBox? metric = null;
+            if (!ipv6)
+            {
+                var left = setting == IpSetting.Address ? 144 : 160;
+                var top = dns ? 24 : 16;
+                var address = new TmacIpAddressBox { Location = new Point(left, top), AccessibleName = "IPv4 address" };
+                address.Text = initialText;
+                band.Controls.Add(address);
+                addressField = address;
+                readAddress = () => address.Text;
+                Shown += (_, _) => address.FocusFirstEmpty();
+                switch (setting)
+                {
+                    case IpSetting.Address:
+                        Label("IPv4 Address", 48, 21, 83);
+                        Label("Subnet Mask", 48, 47, 83);
+                        var slash = TmacDialog.Label("/", 280, 16, 6, 20, back: band.BackColor);
+                        slash.Tag = TmacDialog.OwnFont;
+                        slash.HandleCreated += (_, _) => SetRasterFont(slash, -16, 700);
+                        band.Controls.Add(slash);
+                        prefix = new TextBox { AutoSize = false, Bounds = new Rectangle(288, 16, 25, 22), TextAlign = HorizontalAlignment.Center, MaxLength = 2, AccessibleName = "Prefix" };
+                        band.Controls.Add(prefix);
+                        mask = new TmacIpAddressBox { Location = new Point(144, 43), AccessibleName = "Subnet mask" };
+                        band.Controls.Add(mask);
+                        Persistent("Persistent IP Address", 144, 75, 129, enabled: false);
+                        break;
+                    case IpSetting.Gateway:
+                        Label("IPv4 Gateway Address", 24, 19, 124);
+                        Label("Route Metric", 24, 44, 124);
+                        metric = Box("0", 160, 43, 49);
+                        metric.AccessibleName = "Route Metric";
+                        Persistent("Persistent Default Gateway", 160, 72, 161, enabled: true);
+                        break;
+                    default:
+                        Label("IPv4 DNS Server", 24, 27, 124);
+                        break;
+                }
+            }
+            else
+            {
+                var (left, top) = setting switch { IpSetting.Gateway => (136, 16), IpSetting.DnsServer => (128, 24), _ => (128, 16) };
+                var address = Box(initialText, left, top, 257);
+                address.MaxLength = 64;
+                address.AccessibleName = "IPv6 address";
+                addressField = address;
+                readAddress = () => address.Text.Trim();
+                Shown += (_, _) =>
+                {
+                    address.Focus();
+                    address.SelectionStart = address.TextLength;
+                };
+                switch (setting)
+                {
+                    case IpSetting.Address:
+                        Label("IPv6 Address", 32, 18, 83);
+                        Label("Prefix", 32, 42, 83);
+                        prefix = Box("64", 128, 40, 33, center: true);
+                        prefix.MaxLength = 3;
+                        prefix.AccessibleName = "Prefix";
+                        Persistent("Persistent IP Address", 128, 69, 129, enabled: true);
+                        break;
+                    case IpSetting.Gateway:
+                        Label("IPv6 Gateway Address", 8, 19, 116);
+                        Label("Route Metric", 8, 44, 116);
+                        metric = Box("0", 136, 43, 49);
+                        metric.AccessibleName = "Route Metric";
+                        Persistent("Persistent Default Gateway", 136, 72, 161, enabled: true);
+                        break;
+                    default:
+                        Label("IPv6 DNS Server", 32, 26, 84);
+                        break;
+                }
+            }
+
             add.Click += (_, _) =>
             {
-                var value = address.Text.Trim();
+                var value = readAddress();
                 if (!IPAddress.TryParse(value, out var parsed)
                     || parsed.AddressFamily != (ipv6 ? AddressFamily.InterNetworkV6 : AddressFamily.InterNetwork)
                     || (!ipv6 && !IpAddressValidator.TryValidateIpv4Address(value, out _))
                     || (ipv6 && !allowScope && value.Contains("%")))
                 {
-                    MessageBox.Show(this, $"Enter an {family} address.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    address.Focus();
+                    // TMAC uses masked IPv4 controls; IPv6 text raises IPv6Address's format error.
+                    if (ipv6)
+                    {
+                        AppError.Show(new AppException("The IPv6 address is not in a valid format."), this);
+                    }
+
+                    addressField.Focus();
                     return;
                 }
 
-                if (mask is not null)
+                if (!ipv6 && setting == IpSetting.Address)
                 {
-                    if (!IpAddressValidator.TryValidateIpv4SubnetMask(mask.Text.Trim(), out var normalized))
+                    var maskText = mask!.Text;
+                    if (maskText.Length == 0 && int.TryParse(prefix!.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var bits)
+                        && bits >= 0 && bits <= 32)
                     {
-                        MessageBox.Show(this, "Enter a valid subnet mask.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                        mask.Focus();
+                        var raw = bits == 0 ? 0u : uint.MaxValue << (32 - bits);
+                        maskText = string.Join(".", BitConverter.GetBytes(raw).Reverse().Select(b => b.ToString(CultureInfo.InvariantCulture)));
+                    }
+
+                    if (!IpAddressValidator.TryValidateIpv4SubnetMask(maskText, out var normalized))
+                    {
+                        mask.FocusFirstEmpty();
                         return;
                     }
+
                     SubnetMask = normalized;
-                    Value = IPAddress.Parse(normalized).GetAddressBytes()
-                        .Sum(octet => Convert.ToString(octet, 2).Count(bit => bit == '1'));
+                    Value = IPAddress.Parse(normalized).GetAddressBytes().Sum(octet => Convert.ToString(octet, 2).Count(bit => bit == '1'));
                 }
-                else if (routeMetric is not null)
+                else if (metric is not null)
                 {
-                    if (!ushort.TryParse(routeMetric.Text.Trim(), System.Globalization.NumberStyles.None,
-                            System.Globalization.CultureInfo.InvariantCulture, out var metric))
+                    if (!ushort.TryParse(metric.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var routeMetric))
                     {
-                        MessageBox.Show(this, "Enter a route metric from 0 to 65535.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                        routeMetric.Focus();
+                        metric.Focus();
                         return;
                     }
-                    Value = metric;
+
+                    Value = routeMetric;
                 }
-                else
+                else if (prefix is not null)
                 {
-                    Value = number is null ? 0 : (int)number.Value;
+                    if (!int.TryParse(prefix.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var length) || length > 128)
+                    {
+                        prefix.Focus();
+                        return;
+                    }
+
+                    Value = length;
                 }
+
                 Address = parsed;
                 DialogResult = DialogResult.OK;
             };
-
         }
 
-        private void LayoutPresetIpv6Entry(TextBox address, TextBox? routeMetric, Button add, Button cancel)
+        /// <summary>Centres the dialog on a screen rectangle (TMAC's IP frame user control) instead of the screen.</summary>
+        public IpEntryDialog CenteredOn(Rectangle screen)
         {
-            var gateway = routeMetric is not null;
-            var highContrast = SystemInformation.HighContrast;
-            Text = gateway ? "Add IPv6 Default Gateway" : "Add IPv6 DNS Server";
-            FormBorderStyle = FormBorderStyle.FixedToolWindow;
-            ShowIcon = false;
-            AutoScaleDimensions = new SizeF(96, 96);
-            AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(422, gateway ? 139 : 107);
-            if (!highContrast)
+            _owner = screen;
+            return this;
+        }
+
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            if (_owner is { } owner)
             {
-                BackColor = Color.FromArgb(240, 240, 240);
-                ForeColor = Color.Black;
-                add.BackColor = cancel.BackColor = BackColor;
-                add.ForeColor = cancel.ForeColor = ForeColor;
-                address.BackColor = Color.White;
-                address.ForeColor = Color.Black;
+                Location = TmacDialog.CenterOn(owner, Size);
             }
-            var fields = new Panel
+        }
+
+        private static string Caption(IpSetting setting, bool ipv6)
+        {
+            var family = ipv6 ? "IPv6" : "IPv4";
+            return setting switch
             {
-                Bounds = new Rectangle(0, 0, ClientSize.Width, gateway ? 97 : 65),
-                BackColor = highContrast ? SystemColors.Window : Color.White,
-                ForeColor = highContrast ? SystemColors.WindowText : Color.Black,
-                TabIndex = 0
+                IpSetting.Address => $"Add {family} Address",
+                IpSetting.Gateway => $"Add {family} Default Gateway",
+                _ => $"Add {family} DNS Server",
             };
-            var addressCaption = gateway ? "IPv6 Gateway Address" : "IPv6 DNS Server";
-            address.AccessibleName = gateway ? "IPv6 gateway address" : "IPv6 DNS server address";
-            address.Dock = DockStyle.None;
-            address.AutoSize = false;
-            address.TabIndex = 0;
-            address.Bounds = gateway ? new Rectangle(136, 16, 257, 19) : new Rectangle(128, 24, 257, 19);
-            fields.Controls.Add(address);
-            AddCaption(addressCaption, gateway ? new Rectangle(8, 19, 116, 13) : new Rectangle(32, 26, 84, 13));
-            if (routeMetric is not null)
-            {
-                routeMetric.AutoSize = false;
-                routeMetric.Bounds = new Rectangle(136, 43, 49, 19);
-                routeMetric.BackColor = address.BackColor;
-                routeMetric.ForeColor = address.ForeColor;
-                fields.Controls.Add(routeMetric);
-                AddCaption("Route Metric", new Rectangle(8, 44, 116, 13));
-                fields.Controls.Add(new CheckBox
-                {
-                    Text = "Persistent Default Gateway", Checked = true, Enabled = false, TabStop = false, FlatStyle = FlatStyle.System,
-                    Bounds = new Rectangle(136, 72, 161, 13)
-                });
-            }
-
-            add.Text = gateway ? "Add Gateway" : "Add DNS";
-            add.AutoSize = cancel.AutoSize = false;
-            add.TabIndex = 1;
-            cancel.TabIndex = 2;
-            add.Bounds = new Rectangle(248, fields.Bottom + 10, 81, 25);
-            cancel.Bounds = new Rectangle(336, fields.Bottom + 10, 81, 25);
-            Controls.AddRange(new Control[] { fields, add, cancel });
-            if (!highContrast)
-            {
-                foreach (Control control in fields.Controls)
-                {
-                    MainForm.ApplyReferenceFont(control);
-                    if (control is TextBox || control is CheckBox)
-                        MainForm.UseClassicWindowTheme(control);
-                }
-
-                // An unthemed Windows push button always draws its caption in COLOR_BTNTEXT.
-                // On a dark system palette that color is too light for this form's light button face.
-                if (SystemColors.ControlText.GetBrightness() <= 0.5f)
-                {
-                    foreach (var button in new[] { add, cancel })
-                    {
-                        button.FlatStyle = FlatStyle.System;
-                        MainForm.ApplyReferenceFont(button);
-                        MainForm.UseClassicWindowTheme(button);
-                    }
-                }
-                else
-                {
-                    add.FlatStyle = cancel.FlatStyle = FlatStyle.Flat;
-                    add.FlatAppearance.BorderColor = cancel.FlatAppearance.BorderColor = Color.FromArgb(96, 96, 96);
-                    var buttonFont = new Font(FontFamily.GenericSansSerif, 6.5f);
-                    add.Font = cancel.Font = buttonFont;
-                    Disposed += (_, _) => buttonFont.Dispose();
-                }
-            }
-
-            void AddCaption(string text, Rectangle bounds) => fields.Controls.Add(new Label
-            {
-                Text = text, Bounds = bounds, TextAlign = ContentAlignment.MiddleRight,
-                FlatStyle = FlatStyle.System, TabStop = false
-            });
         }
 
-        private void LayoutEntry(string family, TextBox address, TextBox? mask, NumericUpDown? number, Button add, Button cancel)
+        private static CheckBox AddCheck(Control parent, CheckBox box)
         {
-            var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill, AutoSize = true };
-            buttons.Controls.Add(cancel);
-            buttons.Controls.Add(add);
+            parent.Controls.Add(box);
+            return box;
+        }
 
-            var layout = new TableLayoutPanel { ColumnCount = 2, Dock = DockStyle.Fill, Padding = new Padding(12) };
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            AddRow($"{family} address", address);
-            if (mask is not null)
+        private static void SetRasterFont(Control control, int height, int weight)
+        {
+            var font = CreateFontW(height, 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 0, 0, "MS Sans Serif");
+            if (font != IntPtr.Zero)
             {
-                AddRow(mask.AccessibleName, mask);
-            }
-            if (number is not null)
-            {
-                AddRow(number.AccessibleName, number);
-            }
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            layout.RowCount++;
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            layout.Controls.Add(buttons, 0, layout.RowCount++);
-            layout.SetColumnSpan(buttons, 2);
-            Controls.Add(layout);
-
-            void AddRow(string label, Control input)
-            {
-                var row = layout.RowCount++;
-                layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-                layout.Controls.Add(new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left }, 0, row);
-                layout.Controls.Add(input, 1, row);
+                SendMessageW(control.Handle, 0x0030, font, new IntPtr(1));
+                control.Disposed += (_, _) => DeleteObject(font);
             }
         }
+
+        [System.Runtime.InteropServices.DllImport("gdi32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, ExactSpelling = true)]
+        private static extern IntPtr CreateFontW(int height, int width, int escapement, int orientation, int weight,
+            uint italic, uint underline, uint strikeOut, uint charSet, uint precision, uint clip, uint quality, uint family, string name);
+
+        [System.Runtime.InteropServices.DllImport("gdi32.dll", ExactSpelling = true)]
+        private static extern bool DeleteObject(IntPtr handle);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", ExactSpelling = true)]
+        private static extern IntPtr SendMessageW(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
     }
 }

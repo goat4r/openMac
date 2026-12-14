@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- TMAC's file dialogs come from a 32-bit process calling GetOpenFileName / GetSaveFileName without GDI+ loaded;
+       only such a process draws the shell icons in them pixel for pixel like TMAC (VM, December 7). OpenMAC stays
+       AnyCPU and runs this helper for its file dialogs. -->
+  <PropertyGroup>
+    <TargetFramework>net481</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <PlatformTarget>x86</PlatformTarget>
+    <Prefer32Bit>true</Prefer32Bit>
+    <!-- Named OpenMAC.exe (installed in the x86 subfolder): Windows keeps the dialogs' last folder and pane state per
+         executable name, so the helper shares OpenMAC's history as TMAC's dialogs share TMAC.exe's. -->
+    <AssemblyName>OpenMAC</AssemblyName>
+    <RootNamespace>OpenMac.FileDialog</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <AppendTargetFrameworkToOutputPath>true</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+
+</Project>
