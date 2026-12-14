@@ -77,3 +77,4 @@ installer build, then ask the owner before pushing to `main` and publishing v1.3
 ## Progress log
 
 - 2026-12-14: branch and plan created.
+- 2026-12-14: Phase B done (look port, original splash/About art and icons; help page and default files still to replace in Phase E). Phase A done: CI on main, 30 s adapter state timeout with SetupAPI fallback, original MAC from the permanent address (driver IOCTL, MSFT_NetAdapter), MacOperations service with change history and interrupted-change notice, verified updater (SHA256SUMS.txt), portable zip and checksums in Build-Setup, logged catches, SecureRandom. 307 tests pass.

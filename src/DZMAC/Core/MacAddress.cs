@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net.NetworkInformation;
@@ -248,8 +248,7 @@ namespace Dzmac.Core
 
         private static void FillRandomBytes(byte[] bytes)
         {
-            using var rng = new RNGCryptoServiceProvider();
-            rng.GetBytes(bytes);
+            SecureRandom.Fill(bytes);
         }
 
         private bool Equals(MacAddress other)

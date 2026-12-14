@@ -29,7 +29,6 @@ namespace Dzmac.Core
         private readonly string? _bundledDatabasePath;
         private readonly object _sync = new object();
         private readonly object _refreshSync = new object();
-        private readonly Random _random = new Random();
         private CancellationTokenSource? _refreshCancellation;
         private List<Vendor>? _records;
         private DateTimeOffset? _nativeCacheLastModified;
@@ -157,7 +156,7 @@ namespace Dzmac.Core
                 throw new DzmacException("Vendor list is empty. Update the OUI list from the About menu.");
             }
 
-            return records[_random.Next(records.Count)];
+            return records[SecureRandom.Next(records.Count)];
         }
 
         // This wrapper intentionally uses Task.Run() to avoid SynchronizationContext deadlocks on UI threads.

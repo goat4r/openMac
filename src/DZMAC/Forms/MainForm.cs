@@ -12,6 +12,7 @@ using System.Windows.Forms;
 using BrightIdeasSoftware;
 using BrightIdeasSoftware.Implementation;
 using Dzmac.Core;
+using Dzmac.Core.Automation;
 using Dzmac.Core.Presets;
 using Dzmac.Core.Reporting;
 using Dzmac.DTO;
@@ -227,21 +228,14 @@ namespace Dzmac.Forms
             var autoRestart = AutoStartCheckBox!.Checked;
             var persistent = PersistentAddressCheckBox!.Checked;
             var allowPrefixRetry = ZeroTwoCheckBox!.Checked;
+            var options = new MacChangeOptions { Restart = autoRestart, Persistent = persistent, AllowPrefixRetry = allowPrefixRetry, Source = "gui" };
             await RunMacOperationAsync(selected, TmacMacChange.ChangingCell, () =>
             {
-                if (!autoRestart)
-                {
-                    // Without a restart only the stored override changes; Windows applies it when the connection restarts.
-                    selected.Adapter.TryUpdateRegistryMacValue(target, persistOriginalRecord: true);
-                    return MacOperationOutcome.Succeeded(TmacMacChange.ChangeSuccessText + Environment.NewLine + Environment.NewLine
-                        + "The new address takes effect when the network connection restarts.");
-                }
-
-                var result = MacRotationService.TryRotateMac(selected.Adapter, target, persistent, new Progress<string>(), allowPrefixRetry);
+                var result = MacOperations.Change(selected.Adapter, target, options);
                 return result.Success
-                    ? MacOperationOutcome.Succeeded(result.Message == "OK"
+                    ? MacOperationOutcome.Succeeded(result.Note is null
                         ? TmacMacChange.ChangeSuccessText
-                        : TmacMacChange.ChangeSuccessText + Environment.NewLine + Environment.NewLine + result.Message)
+                        : TmacMacChange.ChangeSuccessText + Environment.NewLine + Environment.NewLine + result.Note)
                     : MacOperationOutcome.Failed(result.Message);
             }, TmacMacChange.ChangedCell, TmacMacChange.ChangeFailedCell, TmacMacChange.ChangeSuccessTitle, TmacMacChange.ChangeFailedTitle);
         }
@@ -397,12 +391,7 @@ namespace Dzmac.Forms
                 UseWaitCursor = false;
                 if (result.Update is { } update)
                 {
-                    var action = update.Setup is null ? "Open the release page?" : "Open the setup download in your browser?";
-                    if (MessageBox.Show(this, $"{AppIdentity.AppTitle} {update.Version} is available. {action}", "New Update Available - Automatic Updates",
-                            MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
-                    {
-                        VisitUrl((update.Setup ?? update.Page).AbsoluteUri);
-                    }
+                    await OfferUpdateAsync(update.Version, update.Page, update.Setup);
                 }
                 else if (manual)
                 {
@@ -432,6 +421,62 @@ namespace Dzmac.Forms
                     UseWaitCursor = false;
                     CheckUpdateItem.Enabled = true;
                     Text = caption;
+                }
+            }
+        }
+
+        /// <summary>
+        ///     Offers a newer release: Yes downloads the setup, checks it against the SHA-256 published with the release and
+        ///     runs it; No opens the release page. A setup that does not match is never run.
+        /// </summary>
+        private async Task OfferUpdateAsync(Version version, Uri page, Uri? setup)
+        {
+            const string title = "New Update Available - Automatic Updates";
+            if (setup is null)
+            {
+                if (MessageBox.Show(this, $"{AppIdentity.AppTitle} {version} is available. Open the release page?", title,
+                        MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button1) == DialogResult.Yes)
+                {
+                    VisitUrl(page.AbsoluteUri);
+                }
+
+                return;
+            }
+
+            var answer = MessageBox.Show(this,
+                $"{AppIdentity.AppTitle} {version} is available.\r\n\r\nYes: download it, check it against the SHA-256 published with the release, and install it.\r\nNo: open the release page instead.",
+                title, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button1);
+            if (answer == DialogResult.No)
+            {
+                VisitUrl(page.AbsoluteUri);
+                return;
+            }
+
+            if (answer != DialogResult.Yes)
+            {
+                return;
+            }
+
+            var caption = Text;
+            UseWaitCursor = true;
+            try
+            {
+                var progress = new Progress<int>(percent => Text = $"Downloading {AppIdentity.AppTitle} {version}... {percent}%");
+                var path = await OpenMacUpdater.DownloadVerifiedSetupAsync(setup, version, progress);
+                Text = caption;
+                UseWaitCursor = false;
+                OpenMacUpdater.RunSetup(path);
+                Close();
+            }
+            catch (Exception ex) when (ex is System.Net.Http.HttpRequestException || ex is System.IO.InvalidDataException
+                || ex is OperationCanceledException || ex is System.IO.IOException || ex is System.ComponentModel.Win32Exception)
+            {
+                Text = caption;
+                UseWaitCursor = false;
+                if (MessageBox.Show(this, $"{AppError.Describe(ex)}\r\n\r\nOpen the release page to download it yourself?", "Error - Automatic Updates",
+                        MessageBoxButtons.YesNo, MessageBoxIcon.Exclamation) == DialogResult.Yes)
+                {
+                    VisitUrl(page.AbsoluteUri);
                 }
             }
         }
@@ -876,6 +921,14 @@ namespace Dzmac.Forms
                 AppError.Show(startupError, this);
             }
 
+            if (ChangeHistory.TakeInterruptedChange() is { } interrupted)
+            {
+                MessageBox.Show(this,
+                    $"OpenMAC or Windows stopped while {interrupted.Connection} was being changed ({interrupted.Action}, {interrupted.Time:g}).\r\n\r\n"
+                    + "Check the connection's address on the Information tab. Use Restore Original if it is not the address you want.",
+                    "Interrupted MAC Address Change", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+
             if (_preferences.CheckFileAssociation && !TpfFileAssociationService.IsAssociatedWith(Application.ExecutablePath))
             {
                 OfferPresetAssociation();
@@ -1093,32 +1146,17 @@ namespace Dzmac.Forms
 
             var selected = _selected;
             var autoRestart = AutoStartCheckBox!.Checked;
+            var options = new MacChangeOptions { Restart = autoRestart, Source = "gui" };
             await RunMacOperationAsync(selected, TmacMacChange.ChangingCell, () =>
             {
-                var removedOverride = selected.Adapter.ActiveMacAddress;
-                var reset = _adminService.ResetRegistryMac(selected.Adapter);
-                if (!reset.IsSuccess)
+                // Reports what the connection actually uses, not what the registry write or restart call returned.
+                var result = MacOperations.Restore(selected.Adapter, options, _adminService);
+                return result.Code switch
                 {
-                    return MacOperationOutcome.Failed(TmacMacChange.RestoreFailedText);
-                }
-
-                if (!autoRestart)
-                {
-                    return MacOperationOutcome.Succeeded(TmacMacChange.RestoreSuccessText + Environment.NewLine + Environment.NewLine
-                        + "The original address takes effect when the network connection restarts.");
-                }
-
-                _ = _adminService.SetAdapterEnabled(selected.Adapter, false);
-                _ = _adminService.SetAdapterEnabled(selected.Adapter, true);
-
-                // Report what the connection actually uses, not what the registry write or restart call returned.
-                var (outcome, liveAddress) = LinkAddressVerification.WaitForRestore(removedOverride, selected.Adapter.GetLiveLinkAddress);
-                return outcome switch
-                {
-                    RestoreOutcome.Restored => MacOperationOutcome.Succeeded(TmacMacChange.RestoreSuccessText),
-                    RestoreOutcome.StillChanged => MacOperationOutcome.Warning(string.Format(Resources.MacAddressRestoreNotApplied,
-                        selected.Name, liveAddress!.ToString(MacAddress.MacDelimiter.Dash))),
-                    _ => MacOperationOutcome.Succeeded(string.Format(Resources.MacAddressRestoreUnconfirmed, selected.Name)),
+                    MacResultCodes.Ok => MacOperationOutcome.Succeeded(TmacMacChange.RestoreSuccessText),
+                    MacResultCodes.StillChanged => MacOperationOutcome.Warning(result.Message),
+                    _ when result.Success => MacOperationOutcome.Succeeded(TmacMacChange.RestoreSuccessText + Environment.NewLine + Environment.NewLine + result.Note),
+                    _ => MacOperationOutcome.Failed(result.Message),
                 };
             }, TmacMacChange.RestoredCell, TmacMacChange.RestoreFailedCell, TmacMacChange.RestoreSuccessTitle, TmacMacChange.RestoreFailedTitle);
         }
@@ -1317,9 +1355,10 @@ namespace Dzmac.Forms
             {
                 _ = Process.Start(url);
             }
-            catch
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception || ex is InvalidOperationException || ex is System.IO.FileNotFoundException)
             {
-                // ignore
+                Diagnostics.Warning("url_open_failed", ex.Message, ("url", url));
+                MessageBox.Show($"Windows could not open {url}.", AppIdentity.AppTitle, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
 
@@ -1684,42 +1723,21 @@ namespace Dzmac.Forms
         /// </summary>
         private string? ApplyPresetMac(NetworkConnection connection, string mac, bool autoRestart, bool allowPrefixRetry)
         {
-            var adapter = connection.Adapter;
-            if (mac.Length == 0)
+            var options = new MacChangeOptions { Restart = autoRestart, AllowPrefixRetry = allowPrefixRetry, Source = "preset", Action = "preset" };
+            var result = mac.Length == 0
+                ? MacOperations.Restore(connection.Adapter, options, _adminService)
+                : MacOperations.Change(connection.Adapter, new MacAddress(mac.Replace(":", string.Empty).Replace("-", string.Empty)), options);
+            if (result.Code == MacResultCodes.StillChanged)
             {
-                var removedOverride = adapter.ActiveMacAddress;
-                if (!_adminService.ResetRegistryMac(adapter).IsSuccess)
-                {
-                    throw new AppException(TmacMacChange.RestoreFailedText);
-                }
-
-                if (!autoRestart)
-                {
-                    return "The original MAC address takes effect when the network connection restarts.";
-                }
-
-                _ = _adminService.SetAdapterEnabled(adapter, false);
-                _ = _adminService.SetAdapterEnabled(adapter, true);
-                var (outcome, live) = LinkAddressVerification.WaitForRestore(removedOverride, adapter.GetLiveLinkAddress);
-                return outcome == RestoreOutcome.StillChanged
-                    ? string.Format(Resources.MacAddressRestoreNotApplied, connection.Name, live!.ToString(MacAddress.MacDelimiter.Dash))
-                    : null;
+                return result.Message;
             }
 
-            var target = new MacAddress(mac.Replace(":", string.Empty).Replace("-", string.Empty));
-            if (!autoRestart)
-            {
-                adapter.TryUpdateRegistryMacValue(target, persistOriginalRecord: true);
-                return "The new MAC address takes effect when the network connection restarts.";
-            }
-
-            var result = MacRotationService.TryRotateMac(adapter, target, persistOriginalRecord: true, new Progress<string>(), allowPrefixRetry);
             if (!result.Success)
             {
                 throw new AppException(result.Message);
             }
 
-            return result.Message == "OK" ? null : result.Message;
+            return result.Note;
         }
 
         /// <summary>The address a preset's MAC selection writes: "" for Use Original, else 12 hex digits.</summary>

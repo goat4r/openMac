@@ -7,6 +7,7 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 
 
@@ -117,8 +118,9 @@ namespace Dzmac.Core
                 {
                     return _adapter.GetPropertyValue("Manufacturer") as string ?? string.Empty;
                 }
-                catch
+                catch (Exception ex)
                 {
+                    Diagnostics.Debug("adapter_read_failed", ("adapter", Name), ("detail", $"{ex.GetType().Name}: {ex.Message}"));
                     return string.Empty;
                 }
             }
@@ -161,9 +163,9 @@ namespace Dzmac.Core
                 {
                     return _networkInterface.GetIPProperties().GetIPv4Properties().IsDhcpEnabled;
                 }
-                catch
+                catch (Exception ex)
                 {
-                    Debug.WriteLine($"[{nameof(NetworkAdapter)}] Failed to read DHCPv4 status for adapter '{Name}'.");
+                    Diagnostics.Debug("adapter_read_failed", ("adapter", Name), ("detail", $"Failed to read DHCPv4 status. {ex.GetType().Name}: {ex.Message}"));
                     return false;
                 }
             }
@@ -532,9 +534,9 @@ namespace Dzmac.Core
                     addresses.Add(new AdapterIpv4Address(address.Address.ToString(), subnetMask));
                 }
             }
-            catch
+            catch (Exception ex)
             {
-                Debug.WriteLine($"[{nameof(NetworkAdapter)}] Failed to read IPv4 addresses for adapter '{Name}'.");
+                Diagnostics.Debug("adapter_read_failed", ("adapter", Name), ("detail", $"Failed to read IPv4 addresses. {ex.GetType().Name}: {ex.Message}"));
             }
 
             return addresses;
@@ -564,9 +566,9 @@ namespace Dzmac.Core
                     addresses.Add(new AdapterIpv6Address(normalizedAddress, address.PrefixLength));
                 }
             }
-            catch
+            catch (Exception ex)
             {
-                Debug.WriteLine($"[{nameof(NetworkAdapter)}] Failed to read IPv6 addresses for adapter '{Name}'.");
+                Diagnostics.Debug("adapter_read_failed", ("adapter", Name), ("detail", $"Failed to read IPv6 addresses. {ex.GetType().Name}: {ex.Message}"));
             }
 
             return addresses;
@@ -584,13 +586,54 @@ namespace Dzmac.Core
 
         public bool TryEnableAdapter() => TrySetAdapterEnabled(true);
 
+        /// <summary>How long Windows may take to enable or disable an adapter before OpenMAC stops waiting.</summary>
+        internal static int AdapterStateTimeoutMs { get; set; } = 30000;
+
+        /// <summary>
+        ///     Enables or disables the adapter, giving up after <see cref="AdapterStateTimeoutMs"/>. Some drivers never
+        ///     return from a state change; TMAC then froze, sometimes until a hard power-off. OpenMAC reports a failure
+        ///     instead and leaves the request running in the background.
+        /// </summary>
         private bool TrySetAdapterEnabled(bool enable)
+        {
+            var action = enable ? "enable" : "disable";
+            var request = Task.Factory.StartNew(() => TrySetAdapterEnabledCore(enable), CancellationToken.None,
+                TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            try
+            {
+                if (request.Wait(AdapterStateTimeoutMs))
+                {
+                    return request.Result;
+                }
+            }
+            catch (AggregateException ex)
+            {
+                Diagnostics.Warning($"adapter_{action}_failed", ex.InnerException?.Message ?? ex.Message, ("adapter", Name));
+                return false;
+            }
+
+            Diagnostics.Warning($"adapter_{action}_timeout", $"Windows did not finish the {action} request within {AdapterStateTimeoutMs / 1000} s.", ("adapter", Name));
+            return false;
+        }
+
+        private bool TrySetAdapterEnabledCore(bool enable)
         {
             var action = enable ? "enable" : "disable";
             EnsureWmiObjects();
             if (_adapter is null)
             {
-                Diagnostics.Warning($"adapter_{action}_skipped", "Adapter WMI object is unavailable.", ("adapter", Name));
+                // A disabled device has no WMI adapter object; change its state through SetupAPI instead.
+                var instanceId = GetHardwareId();
+                var changed = enable
+                    ? DeviceStateChanger.TryEnableGlobal(instanceId, out var setupError)
+                    : DeviceStateChanger.TryDisableGlobal(instanceId, out setupError);
+                if (changed)
+                {
+                    Diagnostics.Info($"adapter_{action}_succeeded", ("adapter", Name), ("method", "SetupDiChangeState"));
+                    return true;
+                }
+
+                Diagnostics.Warning($"adapter_{action}_skipped", "Adapter WMI object is unavailable and SetupAPI failed.", ("adapter", Name), ("error", setupError));
                 return false;
             }
 
@@ -648,8 +691,9 @@ namespace Dzmac.Core
                     return false;
                 }
             }
-            catch
+            catch (Exception ex)
             {
+                Diagnostics.Debug("adapter_read_failed", ("adapter", Name), ("detail", $"{ex.GetType().Name}: {ex.Message}"));
                 return false;
             }
 
@@ -675,8 +719,9 @@ namespace Dzmac.Core
                 
                 return new MacAddress(MacAddress.MacToString(physicalAddressBytes));
             }
-            catch
+            catch (Exception ex)
             {
+                Diagnostics.Debug("adapter_read_failed", ("adapter", Name), ("detail", $"{ex.GetType().Name}: {ex.Message}"));
                 return null;
             }
         }
@@ -853,9 +898,9 @@ namespace Dzmac.Core
                     return null;
                 }
             }
-            catch
+            catch (Exception ex)
             {
-                Debug.WriteLine($"[{nameof(NetworkAdapter)}] Failed to read active MAC from registry for adapter '{Name}'.");
+                Diagnostics.Debug("adapter_read_failed", ("adapter", Name), ("detail", $"Failed to read active MAC from registry. {ex.GetType().Name}: {ex.Message}"));
                 return null;
             }
             var macString = address.ToString().Replace("-", string.Empty).ToUpperInvariant();
@@ -910,34 +955,34 @@ namespace Dzmac.Core
 
         private MacAddress GetOriginalMacAddress()
         {
-            // The Registry key value "OriginalNetworkAddress" is created by TMAC,
-            // Therefore, we need to check if it exists first, then query the value from
-            // internal objects.
-            // Ref: https://blog.technitium.com/2014/06/fixing-wrong-original-mac-address-in.html
+            // The factory address the driver reports is authoritative. TMAC's OriginalNetworkAddress record holds the
+            // first address TMAC saw, which is wrong when the adapter was already changed at that time
+            // (https://blog.technitium.com/2014/06/fixing-wrong-original-mac-address-in.html), so it is only a fallback.
+            if (PermanentAddressReader.TryRead(_networkInterface.Id) is { } permanent)
+            {
+                return permanent;
+            }
+
             try
             {
                 var registryKey = GetRegistryKey();
-                if (string.IsNullOrWhiteSpace(registryKey))
+                if (!string.IsNullOrWhiteSpace(registryKey)
+                    && _registryClient.ReadValue(registryKey!, TmacOriginalMacValueName) is { } address)
                 {
-                    return TryGetPhysicalMacAddressOrUnknown();
-                }
-
-                var address = _registryClient.ReadValue(registryKey, TmacOriginalMacValueName);
-                if (address is not null)
-                {
-                    var macString = address.ToString().Replace("-", string.Empty).ToUpperInvariant();
-                    return new MacAddress(macString);
+                    var macString = address.ToString().Replace("-", string.Empty).Replace(":", string.Empty).ToUpperInvariant();
+                    if (MacAddress.IsValidMac(macString))
+                    {
+                        return new MacAddress(macString);
+                    }
                 }
             }
-            catch
+            catch (Exception ex) when (ex is System.Security.SecurityException || ex is UnauthorizedAccessException || ex is System.IO.IOException)
             {
-                Debug.WriteLine($"[{nameof(NetworkAdapter)}] Failed to read original MAC from registry for adapter '{Name}'. Falling back to physical address.");
-                return TryGetPhysicalMacAddressOrUnknown();
+                Diagnostics.Warning("original_mac_record_unreadable", ex.Message, ("adapter", Name));
             }
 
             return TryGetPhysicalMacAddressOrUnknown();
         }
-
         /// <summary>The address the adapter currently uses, or null when it reports none.</summary>
         internal MacAddress? ReadObservedMacAddress()
         {
@@ -1037,8 +1082,9 @@ namespace Dzmac.Core
                 boundObject.Get();
                 return boundObject;
             }
-            catch
+            catch (Exception ex)
             {
+                Diagnostics.Debug("adapter_read_failed", ("detail", $"{ex.GetType().Name}: {ex.Message}"));
                 return null;
             }
         }
@@ -1049,9 +1095,9 @@ namespace Dzmac.Core
             {
                 return Convert.ToInt32(obj);
             }
-            catch
+            catch (Exception ex)
             {
-                Debug.WriteLine($"[{nameof(NetworkAdapter)}] Failed to convert WMI return code to int.");
+                Diagnostics.Debug("adapter_read_failed", ("adapter", Name), ("detail", $"Failed to convert WMI return code to int. {ex.GetType().Name}: {ex.Message}"));
                 return -1;
             }
         }
@@ -1148,9 +1194,9 @@ namespace Dzmac.Core
                     }
                 }
             }
-            catch
+            catch (Exception ex)
             {
-                Debug.WriteLine($"[{nameof(NetworkAdapter)}] Failed to read gateway addresses for adapter '{Name}'.");
+                Diagnostics.Debug("adapter_read_failed", ("adapter", Name), ("detail", $"Failed to read gateway addresses. {ex.GetType().Name}: {ex.Message}"));
             }
 
             return gateways;
@@ -1176,9 +1222,9 @@ namespace Dzmac.Core
                     }
                 }
             }
-            catch
+            catch (Exception ex)
             {
-                Debug.WriteLine($"[{nameof(NetworkAdapter)}] Failed to read DNS server addresses for adapter '{Name}'.");
+                Diagnostics.Debug("adapter_read_failed", ("adapter", Name), ("detail", $"Failed to read DNS server addresses. {ex.GetType().Name}: {ex.Message}"));
             }
 
             return dnsServers;
@@ -1273,7 +1319,7 @@ namespace Dzmac.Core
             if (rememberOriginalIfUnchanged
                 && _registryClient.ReadValue(registryKey, RegistryMacOverrideValueName) is null
                 && _registryClient.ReadValue(registryKey, TmacOriginalMacValueName) is null
-                && GetLiveLinkAddress() is { } original && !original.Equals(UnknownMacAddress))
+                && (PermanentAddressReader.TryRead(_networkInterface.Id) ?? GetLiveLinkAddress()) is { } original && !original.Equals(UnknownMacAddress))
             {
                 _registryClient.SetStringValue(registryKey, TmacOriginalMacValueName, original.ToString(MacAddress.MacDelimiter.Dash));
             }
@@ -1287,7 +1333,7 @@ namespace Dzmac.Core
         ///     TMAC does this for each listed connection whenever a command names a connection, even if the command
         ///     then fails. An existing record is kept, even when it differs from the live address.
         /// </summary>
-        public bool RecordOriginalAddressIfAbsent() => RecordOriginalAddressIfAbsent(GetLiveLinkAddress());
+        public bool RecordOriginalAddressIfAbsent() => RecordOriginalAddressIfAbsent(PermanentAddressReader.TryRead(_networkInterface.Id) ?? GetLiveLinkAddress());
 
         internal bool RecordOriginalAddressIfAbsent(MacAddress? liveAddress)
         {
@@ -1373,7 +1419,7 @@ namespace Dzmac.Core
             }
             else if (_registryClient.ReadValue(registryKey, RegistryMacOverrideValueName) is null
                 && _registryClient.ReadValue(registryKey, TmacOriginalMacValueName) is null
-                && GetLiveLinkAddress() is { } original && !original.Equals(UnknownMacAddress))
+                && (PermanentAddressReader.TryRead(_networkInterface.Id) ?? GetLiveLinkAddress()) is { } original && !original.Equals(UnknownMacAddress))
             {
                 _registryClient.SetStringValue(registryKey, TmacOriginalMacValueName, original.ToString(MacAddress.MacDelimiter.Dash));
             }
