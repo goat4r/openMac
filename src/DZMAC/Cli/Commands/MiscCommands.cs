@@ -1,5 +1,7 @@
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
+using System.Diagnostics;
 using System.Linq;
 using Dzmac.Core;
 
@@ -8,6 +10,33 @@ namespace Dzmac.Cli.Commands
     /// <summary>history, version.</summary>
     internal static class MiscCommands
     {
+        public static int Gui(CliContext context)
+        {
+            string? path = null;
+            if (context.Args.OptionalPositional(0) is string input)
+            {
+                if (!Forms.PresetOpenWindow.TryNormalizePath(input, out path) || path == null)
+                    throw new UsageException("Choose a .tpf file.");
+                if (!File.Exists(path)) throw new FileNotFoundException("The preset file was not found.", path);
+            }
+            if (context.DryRun) return ManagementCommands.Preview(context, path == null ? "Open OpenMAC" : "Preview " + path);
+            var gui = Path.Combine(System.AppDomain.CurrentDomain.BaseDirectory, "OpenMAC.exe");
+            if (!File.Exists(gui)) throw new FileNotFoundException("OpenMAC.exe is missing.");
+            try
+            {
+                var args = path == null ? string.Empty : "-o " + CommandRouter.Quote(path);
+                using var process = Process.Start(new ProcessStartInfo(gui, args) { UseShellExecute = true });
+                var json = CliContext.Ok("launched");
+                json["file"] = path;
+                context.Result(json, "Requested OpenMAC desktop.");
+                return ExitCodes.Success;
+            }
+            catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
+            {
+                throw new NeedsAdministratorException("The Windows administrator prompt was cancelled.");
+            }
+        }
+
         public static int History(CliContext context)
         {
             if (string.Equals(context.Args.OptionalPositional(0), "clear", System.StringComparison.OrdinalIgnoreCase))

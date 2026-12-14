@@ -36,23 +36,21 @@ namespace Dzmac.Core
         /// <summary>The expected SHA-256 (lower-case hex) of <paramref name="fileName"/> in a sha256sum-style listing.</summary>
         public static string? FindChecksum(string checksums, string fileName)
         {
-            foreach (var raw in checksums.Split('\n'))
+            string? expected = null;
+            foreach (var raw in checksums.TrimStart('\uFEFF').Split('\n'))
             {
                 var line = raw.Trim();
-                if (line.Length < 66)
-                {
-                    continue;
-                }
+                if (line.Length < 66 || !char.IsWhiteSpace(line[64])) continue;
+                var name = line.Substring(64).TrimStart();
+                if (name.StartsWith("*", StringComparison.Ordinal)) name = name.Substring(1);
+                if (!string.Equals(name, fileName, StringComparison.OrdinalIgnoreCase)) continue;
 
-                var hash = line.Substring(0, 64);
-                var name = line.Substring(64).TrimStart(' ', '*').Trim();
-                if (string.Equals(name, fileName, StringComparison.OrdinalIgnoreCase) && hash.All(Uri.IsHexDigit))
-                {
-                    return hash.ToLowerInvariant();
-                }
+                var hash = line.Substring(0, 64).ToLowerInvariant();
+                if (!hash.All(Uri.IsHexDigit) || (expected != null && expected != hash))
+                    throw new InvalidDataException($"Invalid or conflicting SHA-256 entries for {fileName}.");
+                expected = hash;
             }
-
-            return null;
+            return expected;
         }
 
         /// <summary>Downloads the setup and its checksum listing; returns the path of the verified setup.</summary>
@@ -63,11 +61,18 @@ namespace Dzmac.Core
             using var client = new HttpClient(handler) { Timeout = TimeSpan.FromMinutes(5) };
             client.DefaultRequestHeaders.UserAgent.ParseAdd($"OpenMAC/{AppIdentity.VersionText}");
 
+            return await DownloadVerifiedSetupAsync(client, setup, version, progress, cancellationToken).ConfigureAwait(false);
+        }
+
+        internal static async Task<string> DownloadVerifiedSetupAsync(HttpClient client, Uri setup, Version version,
+            IProgress<int>? progress = null, CancellationToken cancellationToken = default)
+        {
             var checksumText = Encoding.UTF8.GetString(await DownloadAsync(client, ChecksumsUrlFor(setup), MaximumChecksumBytes, null, cancellationToken).ConfigureAwait(false));
             var expected = FindChecksum(checksumText, OpenMacReleaseCheck.SetupAssetName)
                 ?? throw new InvalidDataException($"The release has no SHA-256 for {OpenMacReleaseCheck.SetupAssetName}, so OpenMAC will not run it.");
 
             var bytes = await DownloadAsync(client, setup, MaximumSetupBytes, progress, cancellationToken).ConfigureAwait(false);
+            if (bytes.Length == 0) throw new InvalidDataException("The downloaded setup is empty.");
             var actual = Sha256Hex(bytes);
             if (!string.Equals(actual, expected, StringComparison.Ordinal))
             {
@@ -76,8 +81,10 @@ namespace Dzmac.Core
 
             var folder = Path.Combine(Path.GetTempPath(), "OpenMAC-update");
             Directory.CreateDirectory(folder);
-            var path = Path.Combine(folder, $"OpenMAC.Setup-{version}.exe");
-            File.WriteAllBytes(path, bytes);
+            cancellationToken.ThrowIfCancellationRequested();
+            var path = Path.Combine(folder, $"OpenMAC.Setup-{version}-{Guid.NewGuid():N}.exe");
+            using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                stream.Write(bytes, 0, bytes.Length);
             Diagnostics.Info("update_download_verified", ("version", version.ToString()), ("sha256", actual));
             return path;
         }
@@ -101,6 +108,7 @@ namespace Dzmac.Core
         {
             for (var redirect = 0; redirect <= MaximumRedirects; redirect++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (!IsTrusted(uri))
                 {
                     throw new InvalidDataException($"OpenMAC only downloads updates over HTTPS from GitHub ({uri.Host}).");
@@ -138,6 +146,8 @@ namespace Dzmac.Core
                     }
                 }
 
+                if (length.HasValue && length.Value != buffer.Length)
+                    throw new InvalidDataException("The downloaded size differs from the advertised size.");
                 return buffer.ToArray();
             }
 

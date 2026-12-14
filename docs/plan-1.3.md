@@ -85,7 +85,7 @@ installer build, then ask the owner before pushing to `main` and publishing v1.3
 
 ## Current preview scope
 
-The latest local build passed 326 automated tests and 65 installed console cases. The console can now create and edit network presets, manage individual IP addresses, gateways and DNS entries, sample traffic, and share the adapter filter and connection preferences with the desktop. The support export includes recent Windows event metadata. The hotspot check consults the Windows tethering API before using Wi-Fi Direct as a fallback. Recovery waits for the requested interval and verifies the live address after undo.
+The latest local build passed 333 automated tests and 76 installed console cases. Separate VM checks covered disabled adapters, IP-only tunnels, link recovery and cached WinGet and Scoop packages. The console can now create and edit network presets, manage individual IP addresses, gateways and DNS entries, sample traffic, and share the adapter filter and connection preferences with the desktop. The support export includes recent Windows event metadata. The hotspot check consults the Windows tethering API before using Wi-Fi Direct as a fallback. Recovery waits for the requested interval and verifies the live address after undo.
 
 | Original request | Preview behavior |
 |---|---|

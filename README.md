@@ -11,10 +11,12 @@ Install .NET Framework 4.8.1. See [GitHub releases](https://github.com/goat4r/op
 ```powershell
 omac version --json
 omac list --physical
+omac list --all --json
 omac show 1 --json
 omac traffic 1 --count 3 --json
 omac preset create Office --ip4 dhcp --output Office.tpf
 omac preset show Office --file Office.tpf --json
+omac gui Office.tpf --dry-run
 omac help preset
 omac report --output network.txt
 ```
@@ -23,6 +25,7 @@ The desktop app requests administrator rights. The console runs as the current u
 
 ## What's in the preview
 
+- The desktop and console can find a disabled device after a refresh and re-enable it. IP-only tunnels appear in Show All Adapters and `omac list --all` for inspection.
 - Tools → Adapter details distinguishes the driver-reported factory address, the configured override and the live address. Driver support is an estimate.
 - The Tools and tray menus offer history, restore all and a support summary. History is stored in `%ProgramData%\OpenMAC\history.jsonl`. Review files before sharing. Reports include device identifiers.
 - The connection check offers Keep or Undo after a direct change with automatic restart. When the timer expires, a previously working connection that still appears down triggers recovery. The check measures local connectivity. Internet service can still be unavailable.

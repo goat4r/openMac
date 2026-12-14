@@ -211,7 +211,7 @@ namespace Dzmac.Forms
 
         private async void ChangeMacButton_Click(object sender, EventArgs e)
         {
-            if (_selected is null)
+            if (_selected is null || _selected.Adapter.InspectionOnly || _selected.Adapter.IsDisabledDevice)
             {
                 return;
             }
@@ -322,7 +322,7 @@ namespace Dzmac.Forms
             try
             {
                 return System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
-                    .Any(n => n.Id == interfaceId && n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up);
+                    .Any(n => string.Equals(n.Id, interfaceId, StringComparison.OrdinalIgnoreCase) && n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up);
             }
             catch (System.Net.NetworkInformation.NetworkInformationException)
             {
@@ -343,7 +343,7 @@ namespace Dzmac.Forms
             {
                 try
                 {
-                    if (System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().Any(n => n.Id == interfaceId
+                    if (System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().Any(n => string.Equals(n.Id, interfaceId, StringComparison.OrdinalIgnoreCase)
                             && n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up && n.Speed > 0))
                     {
                         return;
@@ -1087,7 +1087,7 @@ namespace Dzmac.Forms
         /// </summary>
         private void RandomMacButton_Click(object sender, EventArgs e)
         {
-            if (_selected is null)
+            if (_selected is null || _selected.Adapter.InspectionOnly || _selected.Adapter.IsDisabledDevice)
             {
                 return;
             }
@@ -2317,7 +2317,7 @@ namespace Dzmac.Forms
 
                     var deviceOrder = physicalOnly ? null : ReportNetworkSettings.ReadDeviceOrder();
                     var adapters = NetworkAdapterFactory
-                        .GetNetworkAdapters(_vm, physicalOnly, windowsConnectionsOnly: !physicalOnly)
+                        .GetNetworkAdapters(_vm, physicalOnly, windowsConnectionsOnly: !physicalOnly, includeIpOnly: !physicalOnly, includeDisabled: true)
                         .OrderBy(adapter => deviceOrder != null && deviceOrder.TryGetValue(adapter.HardwareId, out var index) ? index : int.MaxValue)
                         .ThenByDescending(adapter => adapter.Enabled)
                         .ThenBy(adapter => adapter.Name, StringComparer.CurrentCultureIgnoreCase)
@@ -2433,7 +2433,7 @@ namespace Dzmac.Forms
                 _selected = null;
                 return;
             }
-            if (!NetworkConnections.Any(row => row.ConfigId == selectedConfigId))
+            if (!NetworkConnections.Any(row => string.Equals(row.ConfigId, selectedConfigId, StringComparison.OrdinalIgnoreCase)))
             {
                 selectedConfigId = NetworkConnections.FirstOrDefault(row =>
                     row.Adapter.IsPhysicalAdapter && row.Enabled && IsLinkUp(row.ConfigId))?.ConfigId;
@@ -2476,7 +2476,7 @@ namespace Dzmac.Forms
 
         private void UpdateSelectionState()
         {
-            var hasSelection = _selected is not null;
+            var hasSelection = _selected is not null && !_selected.Adapter.InspectionOnly && !_selected.Adapter.IsDisabledDevice;
             var enableActions = _selected?.CanConfigure == true && !_isRefreshing;
             UpdatePresetNetworkActions();
 
@@ -2490,7 +2490,7 @@ namespace Dzmac.Forms
             DhcpRenewIpItem!.Enabled = enableActions && _selected is not null && _selected.IsDhcpEnabled;
             DhcpReleaseIpItem!.Enabled = enableActions && _selected is not null && _selected.IsDhcpEnabled;
             DeleteItem!.Enabled = enableActions;
-            ToggleAdapterEnabledItem!.Enabled = enableActions;
+            ToggleAdapterEnabledItem!.Enabled = _selected?.CanToggle == true && !_isRefreshing;
             ToggleAdapterEnabledItem.Text = _selected is null || _selected.Enabled ? "Disable &Adapter" : "Enable &Adapter";
             _dhcpv6ReleaseItem.Enabled = _dhcpv6RenewItem.Enabled = _dhcpv6EnabledItem.Enabled = hasSelection && enableActions;
         }
@@ -2526,7 +2526,7 @@ namespace Dzmac.Forms
         private bool OnAdapterChecked(object row, bool requestedState)
         {
             var connection = (NetworkConnection)row;
-            if (connection.CanConfigure && requestedState != connection.Enabled && !_isRefreshing && !_changingAdapterState)
+            if (connection.CanToggle && requestedState != connection.Enabled && !_isRefreshing && !_changingAdapterState)
             {
                 BeginInvoke(new Action(() =>
                 {
@@ -2541,7 +2541,7 @@ namespace Dzmac.Forms
 
         private async Task ToggleAdapterEnabledAsync(NetworkConnection connection)
         {
-            if (!connection.CanConfigure || _isRefreshing || _changingAdapterState || _changingIpSettings || _applyingPreset)
+            if (!connection.CanToggle || _isRefreshing || _changingAdapterState || _changingIpSettings || _applyingPreset)
             {
                 return;
             }
@@ -2574,7 +2574,16 @@ namespace Dzmac.Forms
                     _selected = connection;
                     UpdateSelectionState();
                     ConnectionsGrid!.RefreshObject(connection);
-                    _ = RefreshConnectionsBackground();
+                    // A successful enable can precede link negotiation. Refresh immediately, then
+                    // replace the transient zero-speed snapshot when Windows has a working link.
+                    var id = connection.ConfigId;
+                    await RefreshConnectionsBackground();
+                    if (shouldEnable && !IsDisposed)
+                    {
+                        await WaitForLinkAsync(id, wasUp: true);
+                        if (!IsDisposed && !_applyingPreset && !_changingIpSettings && !_changingMac)
+                            await RefreshConnectionsBackground();
+                    }
                     return;
                 }
 

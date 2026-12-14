@@ -84,6 +84,14 @@ namespace Dzmac.Core
         {
             try
             {
+                if (adapter.IsDisabledDevice)
+                    return new AdapterCapability { Reasons = { "Enable the device to check driver support." } };
+                if (adapter.InspectionOnly)
+                    return new AdapterCapability
+                    {
+                        Kind = AdapterKind.Virtual, Support = MacChangeSupport.Unsupported,
+                        Reasons = { "IP-only interface without a hardware address" }
+                    };
                 var key = adapter.DriverRegistryKey;
                 using var driver = string.IsNullOrWhiteSpace(key) ? null : Registry.LocalMachine.OpenSubKey(key);
                 return Evaluate(new ProbeInput

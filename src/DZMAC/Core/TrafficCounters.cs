@@ -11,6 +11,8 @@ namespace Dzmac.Core
             return (row.ReceivedOctets, row.SentOctets);
         }
 
+        internal static uint ReadAdminStatus(NetworkInterface networkInterface) => ReadRow(networkInterface).AdminStatus;
+
         internal static string ReadLinkStatus(NetworkInterface networkInterface)
         {
             var row = ReadRow(networkInterface);

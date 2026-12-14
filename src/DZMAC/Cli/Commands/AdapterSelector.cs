@@ -8,26 +8,33 @@ namespace Dzmac.Cli.Commands
     /// <summary>Finds the adapter a command names.</summary>
     internal static class AdapterSelector
     {
-        /// <summary>Test seam: the adapters the commands see.</summary>
-        internal static Func<VendorList?, IReadOnlyList<NetworkAdapter>> Source { get; set; } =
-            vendors => NetworkAdapterFactory.GetNetworkAdapters(vendors).ToList();
-
-        public static IReadOnlyList<NetworkAdapter> All(VendorList? vendors = null) => Source(vendors);
+        public static IReadOnlyList<NetworkAdapter> All(VendorList? vendors = null, bool includeIpOnly = false)
+            => NetworkAdapterFactory.GetNetworkAdapters(vendors, includeIpOnly: includeIpOnly, includeDisabled: true).ToList();
 
         /// <summary>
         ///     Accepts, in this order: the list number from <c>omac list</c> (1, 2, ...), the connection name, the device
         ///     description, the config GUID, the current or original MAC address, and finally a unique start of the
         ///     connection name ("Wi" for "Wi-Fi"). The other adapters are disposed.
         /// </summary>
-        public static NetworkAdapter Resolve(string query, VendorList? vendors = null)
+        public static NetworkAdapter Resolve(string query, VendorList? vendors = null, bool inspect = false, bool allowDisabled = false)
         {
-            var adapters = All(vendors);
+            var adapters = All(vendors, includeIpOnly: true);
             var match = Find(adapters, query, out var error);
             foreach (var adapter in adapters.Where(a => !ReferenceEquals(a, match)))
             {
                 adapter.Dispose();
             }
 
+            if (match?.IsDisabledDevice == true && !allowDisabled)
+            {
+                match.Dispose();
+                throw new UsageException("Enable this disabled device before using the command.");
+            }
+            if (match != null && !inspect && match.InspectionOnly)
+            {
+                match.Dispose();
+                throw new UsageException("This IP-only interface supports inspection only.");
+            }
             return match ?? throw new AdapterNotFoundException(error);
         }
 

@@ -38,7 +38,7 @@ namespace Dzmac.Cli.Commands
         static CommandRouter()
         {
             Group("Adapters and MAC addresses",
-                ("list", "list [--physical]", "List network connections with their current and factory MAC addresses.", AdapterCommands.List),
+                ("list", "list [--physical|--all]", "List connections. Use --all to include IP-only tunnels for inspection.", AdapterCommands.List),
                 ("show", "show <connection>", "Show one connection: addresses, IP settings and whether MAC changes work.", AdapterCommands.Show),
                 ("set", "set <connection> <mac> [--no-restart]\n    [--temporary] [--prefix-retry] [--rollback <seconds>]", "Change the MAC address and check that the adapter uses it.", AdapterCommands.Set),
                 ("random", "random <connection> [--mode laa|vendor|keep-vendor|brand:<name>] [--02] [--no-restart]\n    [--temporary] [--prefix-retry] [--rollback <seconds>]", "Change to a random MAC address.", AdapterCommands.Random),
@@ -78,6 +78,7 @@ namespace Dzmac.Cli.Commands
             Group("History",
                 ("history", "history [connection] [--count <n>] | history clear --yes", "Show (or clear) the list of MAC address changes.", MiscCommands.History));
             Group("Other",
+                ("gui", "gui [file.tpf]", "Open the desktop app or preview a preset file without applying it.", MiscCommands.Gui),
                 ("version", "version", "Show the OpenMAC version.", MiscCommands.Version),
                 ("help", "help [command]", "Show help for all commands or one command.", Help));
         }

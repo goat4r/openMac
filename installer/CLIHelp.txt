@@ -5,8 +5,8 @@ A <connection> is its name ("Wi-Fi"), its number from 'omac list', a name prefix
 its GUID or a MAC address. Prefixes must identify one connection.
 
 Adapters and MAC addresses:
-  list [--physical]
-      List network connections with their current and factory MAC addresses.
+  list [--physical|--all]
+      List connections. Use --all to include IP-only tunnels for inspection.
   show <connection>
       Show one connection: addresses, IP settings and whether MAC changes work.
   set <connection> <mac> [--no-restart]
@@ -78,6 +78,8 @@ History:
       Show (or clear) the list of MAC address changes.
 
 Other:
+  gui [file.tpf]
+      Open the desktop app or preview a preset file without applying it.
   version
       Show the OpenMAC version.
   help [command]
@@ -114,6 +116,20 @@ Working with the console
     omac support-info --output support.txt
 
     Select an adapter by its GUID for repeatable scripts. Numbers can change.
+    Windows may take several seconds to refresh the list after a state change.
+    Use show to inspect a disabled device and enable to bring it back online.
+    A disabled device is ineligible for registry cleanup.
+
+    Use list --all to include IP-only tunnel interfaces. They appear after
+    the regular adapters and have inspectionOnly set to true in JSON. Use
+    show, ip, dns, gateway or traffic to inspect one. Writes are blocked.
+
+    omac list --all --json
+    omac gui "C:\Lab\Office.tpf" --dry-run
+    omac gui "C:\Lab\Office.tpf" --json
+
+    Gui reports the launch request. It does not wait for the window to load.
+    Review the selected preset in the desktop app before applying it.
     Use --ipv6 for IPv6 IP addresses, DNS, gateways and DHCP. IPv4 uses dotted
     subnet masks and IPv6 uses prefix lengths. Gateways use address/metric.
     Manual proxy changes apply to the current Windows user.

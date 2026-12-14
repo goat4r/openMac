@@ -63,7 +63,7 @@ namespace Dzmac.Cli.Commands
                 else if (!a.TryDhcpDisable()) throw new InvalidOperationException("Windows could not disable DHCPv4.");
             } : value == null ? null : CliHandler.ParseNetworkChange(flag + (ipv6 ? "6" : ""),
                 c.Args.Verb == "dhcp" ? null : value);
-            using var adapter = AdapterSelector.Resolve(name, c.Vendors);
+            using var adapter = AdapterSelector.Resolve(name, c.Vendors, inspect: change == null);
             if (change != null)
             {
                 var action = $"{c.Args.Verb} {adapter.Name} {value} (IPv{(ipv6 ? 6 : 4)})";
@@ -124,7 +124,7 @@ namespace Dzmac.Cli.Commands
         public static int Traffic(CliContext c)
         {
             var count = c.Args.GetInt("count", 1, 1, TrafficHistory.Capacity);
-            using var adapter = AdapterSelector.Resolve(c.Args.Positional(0, "connection"), c.Vendors);
+            using var adapter = AdapterSelector.Resolve(c.Args.Positional(0, "connection"), c.Vendors, inspect: true);
             var nic = adapter.TrafficInterface;
             var samples = new List<object>();
             var lines = new List<string>();

@@ -314,4 +314,58 @@ public class ManagementTests
         Dzmac.Forms.MainForm.SyncNativeMenu(menu);
         Assert.IsFalse(command.Enabled);
     }
+
+    [TestMethod]
+    public void WindowsTunnelIdentifierIsNotAnEthernetAddress()
+    {
+        const System.Net.NetworkInformation.NetworkInterfaceType tunnel = System.Net.NetworkInformation.NetworkInterfaceType.Tunnel;
+        var up = System.Net.NetworkInformation.OperationalStatus.Up;
+        Assert.IsTrue(NetworkAdapter.IsIpOnly(tunnel, 8, up));
+        Assert.IsTrue(NetworkAdapter.IsIpOnly(tunnel, 0, up));
+        Assert.IsFalse(NetworkAdapter.IsIpOnly(tunnel, 6, up));
+        Assert.IsFalse(NetworkAdapter.IsIpOnly(tunnel, 8, System.Net.NetworkInformation.OperationalStatus.NotPresent));
+        Assert.IsFalse(NetworkAdapter.IsIpOnly(System.Net.NetworkInformation.NetworkInterfaceType.Ethernet, 8, up));
+    }
+
+    [TestMethod]
+    public void OnlyVirtualInterfacesWithoutHardwareAddressesAreAddedForInspection()
+    {
+        var up = System.Net.NetworkInformation.OperationalStatus.Up;
+        var virtualType = (System.Net.NetworkInformation.NetworkInterfaceType)53;
+        Assert.IsTrue(NetworkAdapter.IsIpOnly(virtualType, 0, up));
+        Assert.IsFalse(NetworkAdapter.IsIpOnly(virtualType, 6, up));
+        Assert.IsFalse(NetworkAdapter.IsIpOnly(virtualType, 0, System.Net.NetworkInformation.OperationalStatus.NotPresent));
+        Assert.IsFalse(NetworkAdapter.IsIpOnly(System.Net.NetworkInformation.NetworkInterfaceType.Loopback, 0, up));
+        Assert.IsFalse(NetworkAdapter.IsIpOnly(System.Net.NetworkInformation.NetworkInterfaceType.Ethernet, 0, up));
+        Run(2, "list", "--all", "--physical");
+    }
+
+    [TestMethod]
+    public void DesktopLaunchValidatesPathsAndPreviewsWithoutApplying()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "OpenMAC test " + Guid.NewGuid().ToString("N") + ".tpf");
+        Run(0, "gui", "--dry-run");
+        Run(1, "gui", path, "--dry-run");
+        Run(2, "gui", path + ".txt", "--dry-run");
+        Run(2, "gui", "one", "two", "--dry-run");
+        try
+        {
+            Run(0, "preset", "defaults", path);
+            StringAssert.Contains(Run(0, "gui", path, "--dry-run"), "dry_run");
+            Assert.AreEqual(4, TpfSerializer.Load(path).Presets.Count);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [TestMethod]
+    public void DisabledDevicesUsePresentBusOnlyWhenWindowsHasNoClassification()
+    {
+        var knownVirtual = new AdapterClassification(false, AdapterClassificationSource.MsftNetAdapter);
+        var knownPhysical = new AdapterClassification(true, AdapterClassificationSource.Win32PhysicalAdapter);
+        Assert.IsTrue(NetworkAdapterFactory.IsDisabledPhysical(default, @"USB\VID_0BDA&PID_8153"));
+        Assert.IsTrue(NetworkAdapterFactory.IsDisabledPhysical(default, @"PCI\VEN_8086"));
+        Assert.IsFalse(NetworkAdapterFactory.IsDisabledPhysical(default, @"ROOT\KDNIC"));
+        Assert.IsFalse(NetworkAdapterFactory.IsDisabledPhysical(knownVirtual, @"USB\VID_1234"));
+        Assert.IsTrue(NetworkAdapterFactory.IsDisabledPhysical(knownPhysical, @"SWD\OTHER"));
+    }
 }

@@ -13,7 +13,8 @@ namespace Dzmac.Cli.Commands
         public static int List(CliContext context)
         {
             var physicalOnly = context.Args.Has("physical");
-            var adapters = AdapterSelector.All(context.Vendors);
+            if (physicalOnly && context.Args.Has("all")) throw new UsageException("Choose either --all or --physical.");
+            var adapters = AdapterSelector.All(context.Vendors, includeIpOnly: context.Args.Has("all"));
             try
             {
                 var rows = adapters
@@ -47,7 +48,7 @@ namespace Dzmac.Cli.Commands
 
         public static int Show(CliContext context)
         {
-            using var adapter = AdapterSelector.Resolve(context.Args.Positional(0, "network connection"), context.Vendors);
+            using var adapter = AdapterSelector.Resolve(context.Args.Positional(0, "network connection"), context.Vendors, inspect: true, allowDisabled: true);
             var info = Describe(adapter, null, detailed: true);
             var json = CliContext.Ok();
             json["adapter"] = info;
@@ -60,8 +61,9 @@ namespace Dzmac.Cli.Commands
                 $"Config ID      {adapter.ConfigId}",
                 $"Status         {adapter.LinkStatus}{(adapter.Enabled ? string.Empty : " (disabled)")}",
                 $"Factory MAC    {CliContext.Dashed(PermanentAddressReader.TryRead(adapter.ConfigId)) ?? "(unavailable)"}",
-                $"Original MAC   {CliContext.Dashed(adapter.OriginalMacAddress)}  {adapter.OriginalVendorRecord?.VendorName}",
-                $"Configured MAC {CliContext.Dashed(adapter.ActiveMacAddress) ?? "(none, uses the factory address)"}",
+                $"Original MAC   {info["originalMac"] ?? "(unavailable)"}  {info["vendor"]}",
+                adapter.InspectionOnly ? "Configured MAC (IP-only interface)" :
+                    $"Configured MAC {CliContext.Dashed(adapter.ActiveMacAddress) ?? "(none, uses the factory address)"}",
                 $"Current MAC    {CliContext.Dashed(live) ?? "(not reported)"}{InactiveNote(adapter, live)}",
                 $"IPv4           {string.Join(", ", adapter.GetIpv4Addresses().Select(a => a.Address + "/" + a.SubnetMask))}{(adapter.IsDhcpEnabled ? " (DHCP)" : string.Empty)}",
                 $"IPv4 gateways  {string.Join(", ", adapter.GetIpv4Gateways())}",
@@ -185,7 +187,7 @@ namespace Dzmac.Cli.Commands
             var timeout = context.Args.GetInt("timeout", 30, 1, 300);
             var name = context.Args.Positional(0, "network connection");
             context.RequireAdministrator(enable ? "Enabling a network adapter" : "Disabling a network adapter");
-            using var adapter = AdapterSelector.Resolve(name, context.Vendors);
+            using var adapter = AdapterSelector.Resolve(name, context.Vendors, allowDisabled: enable);
             if (context.DryRun)
             {
                 context.Result(CliContext.Ok("dry_run"), $"Would {(enable ? "enable" : "disable")} {adapter.Name}.");
@@ -308,13 +310,15 @@ namespace Dzmac.Cli.Commands
         internal static Dictionary<string, object?> Describe(NetworkAdapter adapter, int? index, bool detailed)
         {
             var live = adapter.GetLiveLinkAddress();
+            var ipOnly = adapter.InspectionOnly;
             var info = new Dictionary<string, object?>
             {
+                ["inspectionOnly"] = ipOnly,
                 ["name"] = adapter.Name,
                 ["description"] = adapter.DeviceDescription,
                 ["configId"] = adapter.ConfigId,
                 ["factoryMac"] = CliContext.Dashed(PermanentAddressReader.TryRead(adapter.ConfigId)),
-                ["originalMac"] = CliContext.Dashed(adapter.OriginalMacAddress),
+                ["originalMac"] = !adapter.HasPhysicalAddress ? null : CliContext.Dashed(adapter.OriginalMacAddress),
                 ["configuredMac"] = CliContext.Dashed(adapter.ActiveMacAddress),
                 ["currentMac"] = CliContext.Dashed(live),
                 ["changed"] = adapter.Changed,
@@ -324,7 +328,7 @@ namespace Dzmac.Cli.Commands
                 ["speedBps"] = adapter.Speed,
                 ["physical"] = adapter.IsPhysicalAdapter,
                 ["usb"] = adapter.HardwareId.StartsWith("USB", StringComparison.OrdinalIgnoreCase),
-                ["vendor"] = adapter.OriginalVendorRecord?.VendorName,
+                ["vendor"] = !adapter.HasPhysicalAddress ? null : adapter.OriginalVendorRecord?.VendorName,
             };
             if (index is { } number)
             {

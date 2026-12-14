@@ -354,6 +354,89 @@ public class OpenMacReleaseCheckTests
         await Assert.ThrowsExceptionAsync<InvalidDataException>(() => _check.CheckAsync(client, Latest, Installed));
     }
 
+    [TestMethod]
+    public async Task PreviewUpdateReadsTheReleaseAndVerifiesRedirectedDownloadsIndependently()
+    {
+        var payload = new byte[] { 1, 2, 3, 4 };
+        var hash = OpenMacUpdater.Sha256Hex(payload);
+        var asset = new Uri("https://release-assets.githubusercontent.com/example");
+        var requests = 0;
+        using var client = new HttpClient(new RequestHandler(request =>
+        {
+            requests++;
+            if (request.RequestUri == Latest) return Ok(Release());
+            if (request.RequestUri == OpenMacUpdater.ChecksumsUrlFor(new Uri(Setup)))
+                return Ok("\uFEFF" + hash + "  OpenMAC.Setup.exe\r\n");
+            if (request.RequestUri == new Uri(Setup))
+                return new HttpResponseMessage(HttpStatusCode.Redirect) { Headers = { Location = asset } };
+            Assert.AreEqual(asset, request.RequestUri);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(payload) };
+        }));
+        var update = (await _check.CheckAsync(client, Latest, Installed)).Update!.Value;
+        var first = await OpenMacUpdater.DownloadVerifiedSetupAsync(client, update.Setup!, update.Version);
+        try
+        {
+            var second = await OpenMacUpdater.DownloadVerifiedSetupAsync(client, update.Setup!, update.Version);
+            try
+            {
+                Assert.AreNotEqual(first, second);
+                CollectionAssert.AreEqual(payload, File.ReadAllBytes(first));
+                CollectionAssert.AreEqual(payload, File.ReadAllBytes(second));
+                Assert.AreEqual(7, requests);
+            }
+            finally { File.Delete(second); }
+        }
+        finally { File.Delete(first); }
+    }
+
+    [TestMethod]
+    public async Task PreviewUpdateRejectsMissingConflictingTruncatedAndMismatchedContent()
+    {
+        var payload = new byte[] { 1, 2, 3, 4 };
+        var good = OpenMacUpdater.Sha256Hex(payload) + "  OpenMAC.Setup.exe";
+        var bad = new string('0', 64) + "  OpenMAC.Setup.exe";
+        foreach (var listing in new[] { "missing", bad, good + "\n" + bad, good, OpenMacUpdater.Sha256Hex(Array.Empty<byte>()) + "  OpenMAC.Setup.exe" })
+        {
+            using var client = new HttpClient(new RequestHandler(request =>
+            {
+                if (request.RequestUri != new Uri(Setup)) return Ok(listing);
+                var content = new ByteArrayContent(listing == bad || listing == good ? payload : Array.Empty<byte>());
+                if (listing == good) content.Headers.ContentLength = 100;
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+            }));
+            await Assert.ThrowsExceptionAsync<InvalidDataException>(() =>
+                OpenMacUpdater.DownloadVerifiedSetupAsync(client, new Uri(Setup), Installed));
+        }
+        Assert.ThrowsException<InvalidDataException>(() => OpenMacUpdater.FindChecksum(good + "\n" + bad, "OpenMAC.Setup.exe"));
+        Assert.IsNull(OpenMacUpdater.FindChecksum(good.Replace("  ", ""), "OpenMAC.Setup.exe"));
+    }
+
+    [TestMethod]
+    public async Task PreviewUpdateBoundsRedirectsAndHonorsCancellation()
+    {
+        foreach (var location in new[] { "https://example.com/other", Setup })
+        {
+            var requests = 0;
+            using var client = new HttpClient(new RequestHandler(_ =>
+            {
+                requests++;
+                return new HttpResponseMessage(HttpStatusCode.Redirect) { Headers = { Location = new Uri(location) } };
+            }));
+            await Assert.ThrowsExceptionAsync<InvalidDataException>(() =>
+                OpenMacUpdater.DownloadVerifiedSetupAsync(client, new Uri(Setup), Installed));
+            Assert.AreEqual(location == Setup ? 6 : 1, requests);
+        }
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        using var offline = new HttpClient(new RequestHandler(_ => Ok("ignored")));
+        try
+        {
+            await OpenMacUpdater.DownloadVerifiedSetupAsync(offline, new Uri(Setup), Installed, cancellationToken: cancelled.Token);
+            Assert.Fail("A cancelled update was accepted.");
+        }
+        catch (OperationCanceledException) { }
+    }
+
     private static HttpResponseMessage Ok(string body, string? etag = null)
     {
         var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) };

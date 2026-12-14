@@ -27,7 +27,7 @@ namespace Dzmac.Core
             Instance = instance;
             DeviceStarted = ReadDeviceStarted(instance);
             Index = row.Index;
-            AdministrativeStatus = row.AdminStatus;
+            AdministrativeStatus = isDisabledDevice ? 2u : row.AdminStatus;
             // TMAC shows a disabled connection at 0 bps.
             Speed = isDisabledDevice || row.TransmitSpeed > long.MaxValue ? 0 : (long)row.TransmitSpeed;
             _address = row.AddressLength == 6
@@ -99,9 +99,11 @@ namespace Dzmac.Core
                         continue;
                     var row = new InterfaceRow();
                     var isDisabled = !instance.StartsWith(PnpRoot + @"\", StringComparison.OrdinalIgnoreCase);
-                    if (ConvertInterfaceGuidToLuid(ref id, out row.Luid) != 0 || GetIfEntry2(ref row) != 0
-                        || (!isDisabled && row.OperStatus != OperationalStatus.NotPresent))
-                        continue;
+                    // Windows may remove the IP Helper row entirely when Device Manager disables a NIC.
+                    // A present PnP device with CM_PROB_DISABLED still has a usable instance ID.
+                    var found = ConvertInterfaceGuidToLuid(ref id, out row.Luid) == 0 && GetIfEntry2(ref row) == 0;
+                    if (!isDisabled && (!found || row.OperStatus != OperationalStatus.NotPresent)) continue;
+                    if (!found) row = default;
 
                     // The device's friendly name carries the "#2" instance suffix TMAC shows.
                     using var device = Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Enum\{instance}");

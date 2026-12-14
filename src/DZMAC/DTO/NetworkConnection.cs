@@ -63,6 +63,7 @@ namespace Dzmac.DTO
 
         internal string DisplayMac { get; }
         internal bool CanConfigure => _adapter.CanConfigure;
+        internal bool CanToggle => CanConfigure || _adapter.IsDisabledDevice;
         internal bool DisplayChecked => _adapter.InventoryInterface?.DeviceStarted ?? Enabled;
 
         internal NetworkAdapter Adapter => _adapter;
@@ -99,7 +100,13 @@ namespace Dzmac.DTO
             ActiveVendorDetails = activeVendor?.Details;
             ActiveMac = active.ToString(Core.MacAddress.MacDelimiter.Dash);
             DisplayMac = FormatObservedMac(observed, adapter.OriginalMacAddress, adapter.ActiveMacAddress);
-            if (adapter.InventoryInterface?.IsDisabledDevice == true)
+            if (adapter.InspectionOnly)
+            {
+                OriginalMac = ActiveMac = DisplayMac = "IP only";
+                OriginalVendorDetails = ActiveVendor = ActiveVendorDetails = null;
+                _hasMacChanged = false;
+            }
+            else if (adapter.InventoryInterface?.IsDisabledDevice == true)
             {
                 // TMAC for a disabled connection: Active MAC Address "<Network Connection Disabled>" with no vendor line,
                 // and the list shows the original address (VM, December 6).
@@ -137,7 +144,7 @@ namespace Dzmac.DTO
 
         internal AdapterAdminResult TrySetEnabled(bool shouldEnable)
         {
-            if (!CanConfigure)
+            if (!CanToggle)
                 return AdapterAdminResult.Failed(AdapterAdminResultCode.InvalidArgument, "This adapter is not present.");
             if (_enabled == shouldEnable)
             {

@@ -180,11 +180,11 @@ namespace Dzmac.Core
         /// <param name="vendorManager">Proide this parameter if there is a need to query vendor name from registry MAC value</param>
         /// <returns>Instances of <see cref="NetworkAdapter"/>.</returns>
         public static IEnumerable<NetworkAdapter> GetNetworkAdapters(VendorList? vendorManager = null, bool physicalOnly = false,
-            bool windowsConnectionsOnly = false)
+            bool windowsConnectionsOnly = false, bool includeIpOnly = false, bool includeDisabled = false)
         {
             Diagnostics.Info("adapter_discovery_started", ("vendorManagerProvided", vendorManager is not null));
             var networkInterfaces = GetAll();
-            if (windowsConnectionsOnly && !physicalOnly)
+            if (includeDisabled || (windowsConnectionsOnly && !physicalOnly))
             {
                 var listedIds = new HashSet<Guid>();
                 foreach (var networkInterface in networkInterfaces)
@@ -192,7 +192,9 @@ namespace Dzmac.Core
                     if (Guid.TryParse(networkInterface.Id, out var id))
                         listedIds.Add(id);
                 }
-                networkInterfaces = networkInterfaces.Concat(KernelDebugNetworkInterface.FindMissing(listedIds)).ToArray();
+                var missing = KernelDebugNetworkInterface.FindMissing(listedIds)
+                    .Where(row => row.IsDisabledDevice || (windowsConnectionsOnly && !physicalOnly));
+                networkInterfaces = networkInterfaces.Concat(missing).ToArray();
             }
             var hardwareIdsByConfigId = GetPnpDeviceIdsByConfigId();
             var classificationByConfigId = AdapterClassificationResolver.BuildByConfigIdMap(hardwareIdsByConfigId);
@@ -201,6 +203,7 @@ namespace Dzmac.Core
                 .Select(networkInterface => new
                 {
                     Interface = networkInterface,
+                    IpOnly = includeIpOnly && NetworkAdapter.IsIpOnly(networkInterface),
                     HasValidMac = MacAddress.IsValidMac(networkInterface.GetPhysicalAddress().GetAddressBytes()),
                     HardwareId = ResolveHardwareId(networkInterface.Id, hardwareIdsByConfigId),
                     Classification = ResolveClassification(networkInterface.Id, classificationByConfigId, hardwareIdsByConfigId)
@@ -208,8 +211,11 @@ namespace Dzmac.Core
                 .ToList();
 
             var hasWindowsInventory = classificationByConfigId.Values.Any(adapter => adapter.IsWindowsConnection.HasValue);
+            // Keep IP-only interfaces after the regular list so its adapter numbers stay stable.
             var filtered = allAdapters.Where(adapter =>
             {
+                if (adapter.Interface is KernelDebugNetworkInterface { IsDisabledDevice: true }) return true;
+                if (adapter.IpOnly) return !physicalOnly;
                 var knownHardware = adapter.HasValidMac || adapter.Classification.IsPhysical;
                 if (!windowsConnectionsOnly)
                 {
@@ -223,7 +229,7 @@ namespace Dzmac.Core
                 }
 
                 return hasWindowsInventory ? adapter.Classification.IsWindowsConnection == true : knownHardware;
-            }).OrderByDescending(adapter => adapter.Interface.Name).ToList();
+            }).OrderBy(adapter => adapter.IpOnly).ThenByDescending(adapter => adapter.Interface.Name).ToList();
             var includedIds = new HashSet<string>(filtered.Select(adapter => adapter.Interface.Id), StringComparer.OrdinalIgnoreCase);
 
             var ignored = allAdapters.Select(adapter => adapter.Interface)
@@ -244,13 +250,26 @@ namespace Dzmac.Core
             }
 
             Diagnostics.Info("adapter_discovery_completed", ("totalDiscovered", networkInterfaces.Length), ("usableAdapters", filtered.Count));
-            return filtered.Where(adapter => !physicalOnly || adapter.Classification.IsPhysical)
-                .Select(adapter => new NetworkAdapter(adapter.Interface, vendorManager, adapter.Classification.IsPhysical)
+            var classified = filtered.Select(adapter => new
+            {
+                adapter.Interface,
+                adapter.Classification,
+                Physical = adapter.Interface is KernelDebugNetworkInterface { IsDisabledDevice: true } row
+                    ? IsDisabledPhysical(adapter.Classification, row.Instance)
+                    : adapter.Classification.IsPhysical
+            });
+            return classified.Where(adapter => !physicalOnly || adapter.Physical)
+                .Select(adapter => new NetworkAdapter(adapter.Interface, vendorManager, adapter.Physical)
                 {
                     AdministrativeStatus = adapter.Interface is KernelDebugNetworkInterface missing
                         ? missing.AdministrativeStatus : adapter.Classification.AdministrativeStatus,
                 });
         }
+
+        // Prefer Windows' classification. When disabling removes the WMI row, use the present device's bus.
+        internal static bool IsDisabledPhysical(AdapterClassification classification, string instance)
+            => classification.Source is AdapterClassificationSource.MsftNetAdapter or AdapterClassificationSource.Win32PhysicalAdapter
+                ? classification.IsPhysical : IsLikelyPhysicalAdapter(instance);
 
         private static bool IsKernelDebuggingConnection(string adapterId)
         {

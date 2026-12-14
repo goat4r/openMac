@@ -25,13 +25,18 @@ function Test-Verb([string]$line,[int]$expected=0){
 }
 foreach($line in 'dhcp 1 disable --dry-run','dhcp 1 disable --ipv6 --dry-run','preset associate --dry-run','restart 1 --timeout 10 --dry-run','version','--version','help','list','list --physical','show 1','dhcp 1','ip 1','gateway 1','dns 1','ip 1 --ipv6','dhcp 1 --ipv6','gateway 1 --ipv6','dns 1 --ipv6','proxy show','settings show','settings export preferences.set','settings import preferences.set --dry-run','preset list','preset export copy.tpf','preset list --file copy.tpf','vendor status','vendor lookup 00000C','vendor search Nokia --count 3','vendor update --dry-run','history --count 1','history clear --dry-run','support-info --output support.txt','report --output report.txt','hotspot status','privacy status','update check --dry-run','ip 1 192.0.2.3/255.255.255.0 --dry-run','dns 1 192.0.2.1 --dry-run','gateway 1 192.0.2.1/1 --dry-run','dhcp 1 renew --dry-run','proxy set 192.0.2.1:8080 --dry-run','restore-all --dry-run','restart 1 --dry-run'){Test-Verb $line}
 foreach($line in @(
-    'help preset', 'traffic 1 --count 2',
+    'help preset', 'traffic 1 --count 2', 'list --all', 'gui --dry-run', 'gui copy.tpf --dry-run',
+    'help gui', 'support-info', 'update download --dry-run', 'update install --dry-run',
     'settings set all-adapters false --dry-run', 'settings set check-connection true --dry-run',
     'preset create Lab --ip4 192.0.2.4/24 --ip6 2001:db8::1/64 --dns4 192.0.2.2,192.0.2.3 --output lab.tpf',
     'preset edit Lab --file lab.tpf --ip4 dhcp --dns4 clear --output edited.tpf',
     'preset show Lab --file edited.tpf', 'preset apply Lab 1 --file edited.tpf --dry-run',
     'preset remove Lab --file lab.tpf --output removed.tpf --dry-run'
 )){Test-Verb $line}
+Test-Verb 'gui missing.tpf --dry-run' 1
+Test-Verb 'gui report.txt --dry-run' 2
+Test-Verb 'list --all --physical' 2
+Test-Verb 'update install' 2
 Test-Verb 'ip 1 add 192.0.2.1/33 --dry-run' 2
 Test-Verb 'gateway 1 up 192.0.2.1 --dry-run' 2
 Test-Verb 'dns 1 add invalid --dry-run' 2

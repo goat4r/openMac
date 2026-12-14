@@ -34,6 +34,12 @@ namespace Dzmac.Forms
             Ipv6TabPage!.Dispose();
 
             SaveButton!.Click += SaveButton_Click;
+            _presetNameTextBox!.KeyDown += (_, e) =>
+            {
+                if (e.KeyData != (Keys.Control | Keys.A)) return;
+                _presetNameTextBox.SelectAll();
+                e.SuppressKeyPress = true;
+            };
 
             _includeMacCheckBox!.CheckedChanged += (_, __) => RefreshMacControlState();
             _useCustomMacRadio!.CheckedChanged += (_, __) => RefreshMacControlState();

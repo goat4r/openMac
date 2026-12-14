@@ -177,8 +177,19 @@ namespace Dzmac.Core
         internal NetworkInterface TrafficInterface => _networkInterface;
         internal KernelDebugNetworkInterface? InventoryInterface => _networkInterface as KernelDebugNetworkInterface;
         private bool IsInventoryOnly => InventoryInterface is not null;
-        internal bool CanConfigure => _networkInterface.OperationalStatus != OperationalStatus.NotPresent;
-        internal bool HasPhysicalAddress => !IsInventoryOnly || _networkInterface.GetPhysicalAddress().GetAddressBytes().Length == 6;
+        // IF_TYPE_PROP_VIRTUAL (53) is used by IP-only Windows tunnel drivers.
+        internal static bool IsIpOnly(NetworkInterfaceType type, int addressLength, OperationalStatus status)
+            // Windows IPv6-in-IPv4 tunnels can report an eight-byte identifier instead of a MAC.
+            => addressLength != 6 && status != OperationalStatus.NotPresent &&
+                (type == NetworkInterfaceType.Tunnel || type == NetworkInterfaceType.Ppp || (int)type == 53);
+
+        internal static bool IsIpOnly(NetworkInterface nic)
+            => nic is not KernelDebugNetworkInterface && IsIpOnly(nic.NetworkInterfaceType, nic.GetPhysicalAddress().GetAddressBytes().Length, nic.OperationalStatus);
+
+        internal bool InspectionOnly => IsIpOnly(_networkInterface);
+        internal bool IsDisabledDevice => InventoryInterface?.IsDisabledDevice == true;
+        internal bool CanConfigure => !InspectionOnly && _networkInterface.OperationalStatus != OperationalStatus.NotPresent;
+        internal bool HasPhysicalAddress => _networkInterface.GetPhysicalAddress().GetAddressBytes().Length == 6;
 
         /// <summary>
         ///     Gets the current operational state of the network connection.
@@ -628,7 +639,7 @@ namespace Dzmac.Core
             if (_adapter is null)
             {
                 // A disabled device has no WMI adapter object; change its state through SetupAPI instead.
-                var instanceId = GetHardwareId();
+                var instanceId = InventoryInterface?.Instance ?? GetHardwareId();
                 var changed = enable
                     ? DeviceStateChanger.TryEnableGlobal(instanceId, out var setupError)
                     : DeviceStateChanger.TryDisableGlobal(instanceId, out setupError);
@@ -930,6 +941,15 @@ namespace Dzmac.Core
 
         private bool GetEnabled()
         {
+            // IP-only tunnels can be operational without a Win32_NetworkAdapter row.
+            if (InspectionOnly)
+            {
+                try { return TrafficCounters.ReadAdminStatus(_networkInterface) == 1; }
+                catch (NetworkInformationException)
+                {
+                    return _networkInterface.OperationalStatus == OperationalStatus.Up;
+                }
+            }
             var enabled = _adapter?["NetEnabled"];
             if (enabled is bool netEnabled)
             {
