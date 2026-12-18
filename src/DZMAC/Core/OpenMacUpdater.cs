@@ -85,15 +85,50 @@ namespace Dzmac.Core
             var path = Path.Combine(folder, $"OpenMAC.Setup-{version}-{Guid.NewGuid():N}.exe");
             using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 stream.Write(bytes, 0, bytes.Length);
+            Verified[Path.GetFullPath(path)] = actual;
             Diagnostics.Info("update_download_verified", ("version", version.ToString()), ("sha256", actual));
             return path;
         }
 
-        /// <summary>Starts the verified setup. The caller should exit so the setup can replace OpenMAC's files.</summary>
+        /// <summary>Setups this process downloaded and verified, with their SHA-256.</summary>
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Verified =
+            new System.Collections.Concurrent.ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        ///     Starts a setup that <see cref="DownloadVerifiedSetupAsync(Uri, Version, IProgress{int}?, CancellationToken)"/>
+        ///     verified. The file sits in the user's temp folder, which other programs of the same user can change, and the
+        ///     desktop app runs elevated. So the file is held open without write or delete sharing, its SHA-256 is checked
+        ///     again through that handle, and it is started while it cannot be replaced. The caller should exit so the
+        ///     setup can replace OpenMAC's files.
+        /// </summary>
         public static void RunSetup(string path)
         {
-            using var process = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+            var full = Path.GetFullPath(path);
+            if (!Verified.TryGetValue(full, out var expected))
+            {
+                throw new InvalidDataException("OpenMAC only runs a setup it downloaded and verified itself.");
+            }
+
+            using var locked = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.Read);
+            string actual;
+            using (var sha = SHA256.Create())
+            {
+                actual = string.Concat(sha.ComputeHash(locked).Select(b => b.ToString("x2")));
+            }
+
+            if (!string.Equals(actual, expected, StringComparison.Ordinal))
+            {
+                throw new InvalidDataException("The setup file changed after it was verified. It was not run.");
+            }
+
+            StartProcess(full);
         }
+
+        /// <summary>Test seam: starts the setup.</summary>
+        internal static Action<string> StartProcess { get; set; } = path =>
+        {
+            using var process = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+        };
 
         internal static string Sha256Hex(byte[] bytes)
         {

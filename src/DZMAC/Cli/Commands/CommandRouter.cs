@@ -116,7 +116,9 @@ namespace Dzmac.Cli.Commands
             error ??= Console.Error;
             var parsed = new CommandArgs(args);
             var resultFile = parsed.Get("result-file");
-            if (parsed.Has("result-file") && (resultFile == null || !CliContext.IsElevated ||
+            // The elevated copy writes its result into the user's temp folder; refuse if that folder is a link, which
+            // could point the write at a protected location.
+            if (parsed.Has("result-file") && (resultFile == null || !CliContext.IsElevated || TempFolderIsLink() ||
                 !string.Equals(Path.GetDirectoryName(resultFile), Path.GetTempPath().TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase) ||
                 !System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(resultFile), @"^openmac-[a-f0-9]{32}\.txt$") || File.Exists(resultFile)))
             {
@@ -254,6 +256,18 @@ namespace Dzmac.Cli.Commands
                 catch (IOException)
                 {
                 }
+            }
+        }
+
+        private static bool TempFolderIsLink()
+        {
+            try
+            {
+                return (File.GetAttributes(Path.GetTempPath()) & FileAttributes.ReparsePoint) != 0;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                return true;
             }
         }
 

@@ -117,7 +117,7 @@ namespace Dzmac.Cli.Commands
             if ((!ipv6 && !IpAddressValidator.TryValidateIpv4Address(text, out _))
                 || !IPAddress.TryParse(text, out var ip) || ip.AddressFamily != (ipv6 ? AddressFamily.InterNetworkV6 : AddressFamily.InterNetwork)
                 || IPAddress.IsLoopback(ip) || ip.Equals(IPAddress.Any) || ip.Equals(IPAddress.IPv6Any)
-                || (ipv6 ? ip.ScopeId != 0 || ip.IsIPv4MappedToIPv6 || ip.IsIPv6Multicast : ip.GetAddressBytes()[0] >= 224))
+                || (ipv6 ? ip.ScopeId != 0 || ip.IsIPv4MappedToIPv6 || ip.IsIPv6Multicast : ip.GetAddressBytes()[0] >= 224 || ip.GetAddressBytes()[0] == 0))
                 throw new UsageException($"Invalid IPv{(ipv6 ? 6 : 4)} address '{text}'.");
             return ip;
         }
@@ -147,6 +147,8 @@ namespace Dzmac.Cli.Commands
                 else if (!int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out number)
                     || number > (address ? (ipv6 ? 128 : 32) : ushort.MaxValue))
                     throw new UsageException("Invalid prefix, subnet mask or metric.");
+                if (address && number == 0)
+                    throw new UsageException("An address needs a prefix of at least 1 (a /0 or 0.0.0.0 mask covers every network).");
                 items.Add(new TpfIpv6Entry(ip, number));
             }
             return items.ToArray();
