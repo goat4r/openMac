@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Web.Script.Serialization;
+using Dzmac.Core.Automation;
 
 namespace Dzmac.Core
 {
@@ -73,8 +74,7 @@ namespace Dzmac.Core
         private static readonly object Sync = new object();
 
         /// <summary>Test seam: the folder that holds history.jsonl and pending-change.json.</summary>
-        internal static string Folder { get; set; } = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "OpenMAC");
+        internal static string Folder { get; set; } = SecureDirectory.MachineFolder;
 
         public static string HistoryPath => Path.Combine(Folder, "history.jsonl");
 
@@ -86,13 +86,13 @@ namespace Dzmac.Core
             {
                 lock (Sync)
                 {
-                    Directory.CreateDirectory(Folder);
+                    SecureDirectory.Ensure(Folder);
                     var line = new JavaScriptSerializer().Serialize(record.ToDictionary());
                     File.AppendAllText(HistoryPath, line + Environment.NewLine, new UTF8Encoding(false));
                     TrimIfLong();
                 }
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException)
             {
                 Diagnostics.Warning("history_write_failed", ex.Message, ("path", HistoryPath));
             }
@@ -116,7 +116,7 @@ namespace Dzmac.Core
                     .Take(count)
                     .ToList()!;
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException)
             {
                 Diagnostics.Warning("history_read_failed", ex.Message, ("path", HistoryPath));
                 return Array.Empty<ChangeRecord>();
@@ -139,10 +139,10 @@ namespace Dzmac.Core
         {
             try
             {
-                Directory.CreateDirectory(Folder);
+                SecureDirectory.Ensure(Folder);
                 File.WriteAllText(PendingPath, new JavaScriptSerializer().Serialize(record.ToDictionary()), new UTF8Encoding(false));
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException)
             {
                 Diagnostics.Warning("pending_change_write_failed", ex.Message, ("path", PendingPath));
             }
@@ -164,7 +164,7 @@ namespace Dzmac.Core
                 File.Delete(PendingPath);
                 return record;
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException)
             {
                 Diagnostics.Warning("pending_change_read_failed", ex.Message, ("path", PendingPath));
                 return null;
@@ -226,7 +226,7 @@ namespace Dzmac.Core
                         File.Delete(PendingPath);
                     }
                 }
-                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException)
                 {
                     Diagnostics.Warning("pending_change_clear_failed", ex.Message, ("path", PendingPath));
                 }

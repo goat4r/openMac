@@ -73,8 +73,32 @@ namespace Dzmac.Cli.Commands
                 ("update", "update [check|download|install --yes]", "Check GitHub releases and verify the setup checksum.", ManagementCommands.Update),
                 ("report", "report [--output <path>]", "Export the same network report as the main window.", ManagementCommands.Report),
                 ("support-info", "support-info [--output <path>]", "Collect limited local diagnostics for review.", ManagementCommands.Report),
-                ("privacy", "privacy [status]", "Read the IPv6 privacy configuration.", ManagementCommands.Status),
-                ("hotspot", "hotspot [status]", "Read Mobile Hotspot status for the current internet profile.", ManagementCommands.Status));
+                ("privacy", "privacy [status]\n" +
+                    "privacy hostname [show|random|set <name>|restore] [--style desktop|laptop] [--yes]\n" +
+                    "privacy duid [show|reset|restore] [--yes]\n" +
+                    "privacy ipv6 [show|harden] [--yes]",
+                    "Show what still identifies this computer after a MAC change: the computer name,\nthe DHCPv6 identifier and IPv6 privacy settings. Changes need --yes.", PrivacyCommands.Privacy),
+                ("hotspot", "hotspot [status|sync <connection>|unsync] [--yes] [--force]", "Read Mobile Hotspot status. sync copies a Wi-Fi adapter's address to the\nhotspot's virtual adapters (experimental).", PrivacyCommands.Hotspot));
+            Group("Automation",
+                ("rule", "rule [list]\n" +
+                    "rule add <name> --adapter <connection|kind:wifi|kind:ethernet|kind:physical>\n" +
+                    "    --ssid <network name> | --gateway-mac <router address> | --any\n" +
+                    "    --fixed <mac> | --stable | --random | --factory   [--mode <mode>] [--02]\n" +
+                    "rule remove|enable|disable <name>\n" +
+                    "rule test <connection>",
+                    "Address rules per network. --stable gives each network its own private address that is\nthe same every time. The agent applies them (see agent).", AutomationCommands.Rule),
+                ("schedule", "schedule [list]\n" +
+                    "schedule add <name> --adapter <connection|kind:wifi|kind:ethernet|kind:physical>\n" +
+                    "    --on <boot|logon|every:<n>m|h|d> [--mode <mode>] [--02]\n" +
+                    "schedule remove|enable|disable <name>\n" +
+                    "schedule run <name> --yes",
+                    "Scheduled random addresses. The agent runs them; adapters covered by a rule are skipped.", AutomationCommands.Schedule),
+                ("agent", "agent [status]\n" +
+                    "agent install|uninstall --yes\n" +
+                    "agent start|stop\n" +
+                    "agent once [--event tick|boot|logon] [--service]\n" +
+                    "agent run [--service]",
+                    "The background agent applies rules and schedules. install adds two tasks that run as SYSTEM.\nnothing runs until you install it.", AutomationCommands.Agent));
             Group("History",
                 ("history", "history [connection] [--count <n>] | history clear --yes", "Show (or clear) the list of MAC address changes.", MiscCommands.History));
             Group("Other",

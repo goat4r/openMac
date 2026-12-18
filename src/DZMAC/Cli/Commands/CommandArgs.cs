@@ -101,6 +101,7 @@ namespace Dzmac.Cli.Commands
         internal static readonly HashSet<string> ValueOptions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "mode", "count", "ip4", "ip6", "gw4", "gw6", "dns4", "dns6", "proxy", "address-mode", "file", "rollback", "timeout", "output", "result-file",
+            "adapter", "ssid", "gateway-mac", "fixed", "on", "event", "style",
         };
 
         public void Validate(string usage)
@@ -122,7 +123,8 @@ namespace Dzmac.Cli.Commands
             {
                 "version" or "list" or "restore-all" or "report" or "support-info" => 0,
                 "set" or "dhcp" or "proxy" or "vendor" => 2,
-                "settings" or "preset" or "ip" or "dns" or "gateway" => 3,
+                "settings" or "preset" or "ip" or "dns" or "gateway" or "privacy" => 3,
+                "rule" or "schedule" or "hotspot" => 2,
                 _ => 1,
             };
             if (Positionals.Count > max) throw new UsageException("Too many arguments.");

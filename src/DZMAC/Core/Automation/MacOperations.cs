@@ -39,6 +39,7 @@ namespace Dzmac.Core.Automation
         public const string Failed = "failed";
         public const string NotFound = "not_found";
         public const string InvalidInput = "invalid_input";
+        public const string Busy = "busy";
     }
 
     /// <summary>The result of a MAC change or restore.</summary>
@@ -70,6 +71,12 @@ namespace Dzmac.Core.Automation
                 throw new ArgumentNullException(nameof(adapter));
             }
 
+            using var gate = OperationLock.Acquire(TimeSpan.FromSeconds(90));
+            if (gate is null)
+            {
+                return Busy();
+            }
+
             var previous = adapter.GetLiveLinkAddress();
             var record = NewRecord(adapter, options, previous, target);
             MacOperationResult result;
@@ -92,6 +99,12 @@ namespace Dzmac.Core.Automation
             }
 
             if (options.Action != "rollback") options.Action = "restore";
+            using var gate = OperationLock.Acquire(TimeSpan.FromSeconds(90));
+            if (gate is null)
+            {
+                return Busy();
+            }
+
             var previous = adapter.GetLiveLinkAddress();
             var record = NewRecord(adapter, options, previous, adapter.OriginalMacAddress);
             MacOperationResult result;
@@ -214,6 +227,13 @@ namespace Dzmac.Core.Automation
                 },
             };
         }
+
+        private static MacOperationResult Busy() => new MacOperationResult
+        {
+            Success = false,
+            Code = MacResultCodes.Busy,
+            Message = "Another OpenMAC change is still running on this computer. Try again in a minute.",
+        };
 
         internal static string MapErrorCode(string message)
         {

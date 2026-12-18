@@ -16,7 +16,7 @@ namespace Dzmac.Cli.Commands
     {
         internal static int Preview(CliContext c, string action)
         {
-            c.Result(CliContext.Ok("dry_run", action), "Would " + action.ToLowerInvariant() + ".");
+            c.Result(CliContext.Ok("dry_run", action), "Would " + (action.Length > 0 ? char.ToLowerInvariant(action[0]) + action.Substring(1) : action) + ".");
             return 0;
         }
 
