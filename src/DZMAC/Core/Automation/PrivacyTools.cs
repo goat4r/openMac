@@ -82,7 +82,19 @@ namespace Dzmac.Core.Automation
         private const int ComputerNamePhysicalDnsHostname = 5;
         private const string NameCharacters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
-        public static string CurrentHostName() => Environment.MachineName;
+        /// <summary>The DNS host name with its own capitals (the NetBIOS name Windows derives from it is upper case).</summary>
+        public static string CurrentHostName()
+        {
+            try
+            {
+                var name = System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().HostName;
+                return string.IsNullOrEmpty(name) ? Environment.MachineName : name;
+            }
+            catch (System.Net.NetworkInformation.NetworkInformationException)
+            {
+                return Environment.MachineName;
+            }
+        }
 
         /// <summary>The name Windows will use after the next restart when it differs from the running one.</summary>
         public static string? PendingHostName()
@@ -119,7 +131,7 @@ namespace Dzmac.Core.Automation
             }
         }
 
-        /// <summary>Checks a computer name: 1 to 15 letters, digits or hyphens, not starting or ending with a hyphen, not all digits.</summary>
+        /// <summary>Checks a computer name: 1 to 15 letters, digits or hyphens, not starting or ending with a hyphen, not all digits. Capitals are kept.</summary>
         public static string ValidateHostName(string? name)
         {
             var value = (name ?? string.Empty).Trim();
@@ -128,7 +140,7 @@ namespace Dzmac.Core.Automation
                 throw new FormatException("A computer name is 1 to 15 letters, digits or hyphens (not at the ends), and not only digits.");
             }
 
-            return value.ToUpperInvariant();
+            return value;
         }
 
         /// <summary>A name shaped like the ones Windows picks itself: DESKTOP-XXXXXXX or LAPTOP-XXXXXXXX.</summary>

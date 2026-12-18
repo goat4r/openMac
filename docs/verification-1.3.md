@@ -30,9 +30,31 @@ Both package managers used their real clients and unmodified manifests with loca
 
 The prior preview also passed an upgrade from 1.2.5, seed recovery, release lookup, clipboard, history, support export, menu and settings checks. The console matrix covers JSON, exit codes, dry runs, preset field preservation and selected identifiers in the support export.
 
+## Rules, schedules and the agent (December 18)
+
+`tools/Test-Agent.ps1` ran as SYSTEM in the Windows 10 VM against two builds of the final installer (A `1782A5BBB957CAAA…`, B `3C4E137F6E5A31B8…`, different product codes). It changed only the spare adapter (Ethernet 2, e1000, factory `52-54-00-AA-BB-CC`). The management adapter kept its address and link throughout. 22 of 22 checks passed:
+
+| Check | Result |
+|---|---|
+| Install | Setup A installed to `C:\Program Files (x86)\OpenMAC` and did not install the agent |
+| Unsafe location | `agent install` from a copy in `C:\TestLab` was refused (exit 1) and created no task |
+| Agent install | Both tasks installed, the agent ran. `%ProgramData%\OpenMAC` is owned by SYSTEM and closed to users; `secret.key` is readable by administrators only |
+| Stable rule | `4A-64-14-39-C7-FF` applied for the network's DHCP server `52-55-0A-00-03-02` (the lab network has no gateway). It matched an HMAC computed independently from the key. `rule test` agreed |
+| No churn | No further change over 75 s while connected, and none after a reconnect |
+| Random rule | No change while connected; one new locally administered address within 7 s of a reconnect; no second change |
+| Factory rule | Restored `52-54-00-AA-BB-CC` and removed the override within 5 s |
+| Schedule | `schedule run` changed the address once; `restore` brought the factory address back |
+| Privacy | DHCPv6 DUID reset and restored byte for byte; a random computer name was staged and the original restored; IPv6 hardening ran |
+| Hotspot | `hotspot sync` reported the missing Wi-Fi Direct adapter (exit 1); `unsync` had nothing to undo |
+| Agent lifecycle | `agent uninstall` removed both tasks and stopped the process; `agent install` started it again |
+| Upgrade | Setup B upgraded A with exit 0 while the agent ran; the agent was stopped before `omac.exe` was replaced and running again afterwards |
+| Removal | `msiexec /x` exited 0, removed both tasks and the process, and kept `automation.json` and `secret.key`. Reinstalling did not bring the agent back |
+
+Earlier runs in this session found and fixed four defects: `agent status` crashed reading the task's program (late-bound `Item` is a property), a damaged `DateTimeStyles` combination broke loading saved rules, the ACL check counted inherit-only entries on `C:\`, and the upgrade failed with Windows Installer error 2613 because a deferred action ran before RemoveExistingProducts. The VM run ran as SYSTEM. An upgrade started without elevation relies on the old version's removal stopping the agent, which only versions with this change do. Real Wi-Fi (SSID rules, Intel and other drivers, Mobile Hotspot sync) is untested: the VM has wired adapters only.
+
 ## Repeating the VM checks
 
-Use `tools/Test-Installed.ps1`, `tools/Test-DisabledAdapter.ps1` and `tools/Test-IpTunnel.ps1` with `-Root` pointing to the installed application directory. The latter two require the isolated two-adapter lab and change the guest network temporarily.
+Use `tools/Test-Installed.ps1`, `tools/Test-DisabledAdapter.ps1` and `tools/Test-IpTunnel.ps1` with `-Root` pointing to the installed application directory. The latter two require the isolated two-adapter lab and change the guest network temporarily. `tools/Test-Agent.ps1` installs two setups itself (`-SetupA`, `-SetupB`); run it as SYSTEM from a one-off scheduled task because it takes about six minutes.
 
 ## Remaining limits
 

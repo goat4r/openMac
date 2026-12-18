@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
@@ -69,22 +70,18 @@ namespace Dzmac.Core.Automation
             }
         }
 
-        /// <summary>The hardware address of the adapter's IPv4 default gateway (asked with ARP), dashed and upper case, or null.</summary>
+        /// <summary>
+        ///     The hardware address that identifies the wired network: the IPv4 default gateway's, or on a network
+        ///     without one (a local-only network) the DHCP server's. Asked with ARP; dashed and upper case, or null.
+        /// </summary>
         public static string? GatewayMac(NetworkInterface adapter, out IPAddress? gateway)
         {
             gateway = null;
             try
             {
-                foreach (var candidate in adapter.GetIPProperties().GatewayAddresses)
-                {
-                    if (candidate.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork
-                        && !candidate.Address.Equals(IPAddress.Any))
-                    {
-                        gateway = candidate.Address;
-                        break;
-                    }
-                }
-
+                var properties = adapter.GetIPProperties();
+                gateway = properties.GatewayAddresses.Select(g => g.Address).FirstOrDefault(IsUsableIpv4)
+                    ?? properties.DhcpServerAddresses.FirstOrDefault(IsUsableIpv4);
                 return gateway is null ? null : ResolveMac(gateway);
             }
             catch (NetworkInformationException ex)
@@ -93,6 +90,10 @@ namespace Dzmac.Core.Automation
                 return null;
             }
         }
+
+        private static bool IsUsableIpv4(IPAddress address)
+            => address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && !address.Equals(IPAddress.Any)
+               && !address.Equals(IPAddress.Broadcast) && !IPAddress.IsLoopback(address);
 
         internal static string? ResolveMac(IPAddress address)
         {

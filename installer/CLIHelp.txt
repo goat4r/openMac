@@ -69,9 +69,37 @@ Maintenance:
   support-info [--output <path>]
       Collect limited local diagnostics for review.
   privacy [status]
-      Read the IPv6 privacy configuration.
-  hotspot [status]
-      Read Mobile Hotspot status for the current internet profile.
+  privacy hostname [show|random|set <name>|restore] [--style desktop|laptop] [--yes]
+  privacy duid [show|reset|restore] [--yes]
+  privacy ipv6 [show|harden] [--yes]
+      Show what still identifies this computer after a MAC change: the computer name,
+      the DHCPv6 identifier and IPv6 privacy settings. Changes need --yes.
+  hotspot [status|sync <connection>|unsync] [--yes] [--force]
+      Read Mobile Hotspot status. sync copies a Wi-Fi adapter's address to the
+      hotspot's virtual adapters (experimental).
+
+Automation:
+  rule [list]
+  rule add <name> --adapter <connection|kind:wifi|kind:ethernet|kind:physical>
+      --ssid <network name> | --gateway-mac <router address> | --any
+      --fixed <mac> | --stable | --random | --factory   [--mode <mode>] [--02]
+  rule remove|enable|disable <name>
+  rule test <connection>
+      Address rules per network. --stable gives each network its own private address that is
+      the same every time. The agent applies them (see agent).
+  schedule [list]
+  schedule add <name> --adapter <connection|kind:wifi|kind:ethernet|kind:physical>
+      --on <boot|logon|every:<n>m|h|d> [--mode <mode>] [--02]
+  schedule remove|enable|disable <name>
+  schedule run <name> --yes
+      Scheduled random addresses. The agent runs them; adapters covered by a rule are skipped.
+  agent [status]
+  agent install|uninstall --yes
+  agent start|stop
+  agent once [--event tick|boot|logon] [--service]
+  agent run [--service]
+      The background agent applies rules and schedules. install adds two tasks that run as SYSTEM.
+      Nothing runs until you install it.
 
 History:
   history [connection] [--count <n>] | history clear --yes
@@ -193,6 +221,74 @@ Working with the console
     Sample Network contains example static settings. Check before applying.
     Update install --yes starts the verified setup. It does not wait for setup
     to finish. The SHA-256 list comes from the same release as the installer.
+
+Rules, schedules and the agent
+
+    Rules and schedules are stored in %ProgramData%\OpenMAC\automation.json and
+    do nothing until the background agent is installed. Install it from an
+    elevated terminal with omac agent install --yes. It adds two scheduled
+    tasks that run omac.exe as SYSTEM: one at start-up that keeps running and
+    one at each sign-in. It refuses to install when omac.exe is in a folder an
+    ordinary user can change; use the setup program, which installs to Program
+    Files. Remove it with omac agent uninstall --yes. Removing OpenMAC also
+    removes both tasks and keeps the rules, schedules and machine key.
+
+    omac rule add home --adapter kind:wifi --ssid "Home Net" --stable
+    omac rule add cafe --adapter kind:wifi --any --random
+    omac rule add office --adapter "Ethernet 2" --gateway-mac 00-11-22-33-44-55 --fixed 02-11-22-33-44-55
+    omac rule test Wi-Fi
+    omac schedule add daily --adapter kind:physical --on every:24h --mode vendor
+    omac agent install --yes
+    omac agent status
+
+    A rule names an adapter (a connection or kind:wifi, kind:ethernet or
+    kind:physical) and a network: a Wi-Fi network name with --ssid, a router
+    with --gateway-mac (the default gateway's address, or the DHCP server's on
+    a network without a gateway), or --any. Rules for a named network win over
+    --any rules. --stable gives each network its own private address that is
+    the same every time you return and different everywhere else; it is derived
+    from a key that only administrators can read. --random picks a new address
+    each time the adapter connects. --fixed uses one address. --factory goes
+    back to the hardware address. Many Wi-Fi drivers only accept locally
+    administered addresses (second hex digit 2, 6, A or E): --stable and the
+    default random mode always produce them.
+
+    Schedules give an adapter a random address at boot, at sign-in or every
+    15 minutes to 365 days (every:90m, every:6h, every:2d). Adapters covered by
+    a rule are skipped. omac schedule run <name> --yes runs one now.
+
+    The agent checks the connection after each change and undoes a change that
+    loses it. After a failure it waits longer each time, and after three
+    failures it leaves that address alone on that network until the network or
+    rule changes. It changes an adapter at most three times in ten minutes,
+    leaves Wi-Fi alone while Mobile Hotspot is on, and keeps the previous rules
+    if automation.json is damaged. Its actions appear in omac history (source
+    rule or schedule) and in the Windows Application log (events 2101-2111).
+
+Privacy beyond the MAC address
+
+    Two identifiers do not change with the MAC address. Windows sends the
+    computer name in DHCP requests, and DHCPv6 uses a client identifier (DUID)
+    that usually contains the MAC address the adapter had when Windows created
+    it. omac privacy status shows both.
+
+    omac privacy hostname random --yes
+    omac privacy hostname restore --yes
+    omac privacy duid reset --yes
+    omac privacy duid restore --yes
+    omac privacy ipv6 harden --yes
+
+    A new computer name takes effect after a restart and can affect file
+    sharing, remote access and software licensed to the old name. OpenMAC will
+    not rename a computer that is joined to a domain. A reset DUID is replaced
+    by Windows after a restart. Restore puts back what OpenMAC saved before its
+    first change. ipv6 harden turns on random interface identifiers and
+    temporary addresses, which are Windows defaults that some tools switch off.
+
+    omac hotspot sync Wi-Fi --yes copies the Wi-Fi adapter's address to the
+    Wi-Fi Direct adapters that carry Mobile Hotspot. It is experimental: some
+    drivers ignore it and Windows can recreate the adapter. Turn the hotspot
+    off and on afterwards. omac hotspot unsync --yes removes it again.
 
 Legacy options
 

@@ -11,7 +11,7 @@ aside{border-left:4px solid #d69425;background:#fff6df;padding:1em}
 </style></head><body>
 <header><div>OPENMAC &nbsp; / &nbsp; WINDOWS &nbsp; / &nbsp; 1.3
 <h1>Managing a network adapter</h1>
-<nav><a href="#start">Connections</a><a href="#restore">Recovery</a><a href="#profiles">Presets</a><a href="#cli">Command line</a></nav></div></header>
+<nav><a href="#start">Connections</a><a href="#restore">Recovery</a><a href="#profiles">Presets</a><a href="#auto">Automation</a><a href="#cli">Command line</a></nav></div></header>
 <main><aside>Restarting a connection can interrupt remote sessions, downloads and Mobile Hotspot clients. Work from the local console and save your current configuration first.</aside>
 <h2 id="start">Choose a connection</h2>
 <p>Check the connection name and device description. Use Options → Show All Adapters to include virtual interfaces. Press F5 to refresh. File → Export Text Report saves the current network configuration.</p>
@@ -25,6 +25,10 @@ aside{border-left:4px solid #d69425;background:#fff6df;padding:1em}
 <h2 id="profiles">Work with presets</h2>
 <p>Open a .tpf file from File or run <code>omac gui office.tpf</code> from its directory. Inspect the selected settings before applying them. Save As preserves the original. Automatic IPv4 enables DHCP. Sample Network contains example static addresses that may conflict with your network. Legacy .cpf imports carry network settings only.</p>
 <p>To build a new file, run <code>omac preset create Office --ip4 dhcp --output office.tpf</code>. Inspect it with <code>omac preset show Office --file office.tpf</code>. Use <code>omac help preset</code> to edit a copy or add IPv6, DNS, gateways and proxy settings.</p>
+<h2 id="auto">Change addresses automatically</h2>
+<p>Rules give an adapter an address for each network: a Wi-Fi network by name, a router by its hardware address, or any network. A stable rule gives each network its own private address that stays the same when you return, so the network sees a consistent device without seeing your hardware address. A random rule picks a new address each time the adapter connects. Schedules pick a random address at start-up, at sign-in or at a fixed interval.</p>
+<p>Rules and schedules are managed from the command line, for example <code>omac rule add home --adapter kind:wifi --ssid "Home Net" --stable</code> and <code>omac schedule add daily --adapter kind:physical --on every:24h</code>. They take effect only after you install the background agent from an elevated terminal with <code>omac agent install --yes</code>. It runs as SYSTEM from two scheduled tasks. Check it with <code>omac agent status</code> and remove it with <code>omac agent uninstall --yes</code>. Removing OpenMAC removes the agent too and keeps your rules.</p>
+<p>The agent checks the connection after each change and undoes a change that loses it. After repeated failures it stops trying that address on that network. A computer name and a DHCPv6 identifier can still identify the computer after a MAC change; see <code>omac privacy status</code> and the <a href="CLIHelp.txt">command reference</a>.</p>
 <h2 id="cli">Run from a console</h2>
 <p>Open a new terminal after setup. For portable use, run <code>.\omac.exe</code> from the extracted directory. Try <code>omac list --json</code>, <code>omac show 1</code> and <code>omac help report</code>. Changes to adapters require administrator rights. See the <a href="CLIHelp.txt">command reference</a>.</p>
 <p>Use <code>omac help ip</code> to add and remove entries or <code>omac traffic 1 --count 3</code> to read rates. The console and desktop share the adapter filter and connection check. Close the desktop app before editing these switches with <code>omac settings set</code>.</p>

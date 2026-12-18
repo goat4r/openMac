@@ -83,6 +83,8 @@ installer build, then ask the owner before pushing to `main` and publishing v1.3
 - 2026-12-14, b3c6fcb. Started the verb CLI. This checkpoint had an ObjectListView resource failure and a malformed XML comment in the console manifest.
 - 2026-12-14, local preview. Restored the resource props and console project, connected the installer and PATH, replaced the help assets, generated the default presets and IEEE database, and updated the packaging and draft workflow. Added CLI network administration, settings, presets, reports, diagnostics and update commands. Added Tools, connection recovery, restore-all, tray and history controls. Rebuilt and passed 317 tests. The Windows 10 VM passed 50 CLI cases and shut down cleanly. See [verification](verification-1.3.md) for scope and limits.
 
+- 2026-12-17/18, a8f6b5a and later. Added rules, schedules, the agent and privacy tools (core, console, tests). Data folder and secret are admin-only; the agent refuses to install from a user-writable location. Setup stops the agent before replacing omac.exe, restarts it after an upgrade and deletes its tasks on removal. Fixed agent status reading task actions, a DateTimeStyles misuse, ACL checks counting inherit-only rules, and sequencing error 2613 found in the VM. Networks without a gateway are identified by their DHCP server. 374 tests; the VM agent test passed 22 checks.
+
 ## Current preview scope
 
 The latest local build passed 333 automated tests and 76 installed console cases. Separate VM checks covered disabled adapters, IP-only tunnels, link recovery and cached WinGet and Scoop packages. The console can now create and edit network presets, manage individual IP addresses, gateways and DNS entries, sample traffic, and share the adapter filter and connection preferences with the desktop. The support export includes recent Windows event metadata. The hotspot check consults the Windows tethering API before using Wi-Fi Direct as a fallback. Recovery waits for the requested interval and verifies the live address after undo.
@@ -93,7 +95,8 @@ The latest local build passed 333 automated tests and 76 installed console cases
 | Network recovery | Keep or Undo in the desktop app and a timed check in the console. The check measures the local link, usable IP and a previously responsive IPv4 gateway |
 | User interface and scripting | Classic desktop, tray history, restore and support, a console with JSON results, and an inspection command on the clipboard |
 | Diagnostics | Driver and address information, event metadata, IPv6 privacy status and Mobile Hotspot status |
-| Exclusions | No background identity rules, scheduled rotation or reapplication, automatic startup task, linked hostname or DHCP identifier changes, or hotspot cloning. No one-click rotation in the tray. The CLI edits network fields and can restore or exclude the address field. Some GUI choices remain unavailable in scripts |
+| Automation | Per-network rules (Wi-Fi name, router or any network; fixed, stable per network, random per connection or factory), schedules (boot, sign-in, every 15 minutes to 365 days) and an opt-in SYSTEM agent with recovery, backoff and a change cap. Computer name and DHCPv6 identifier changes with restore, IPv6 privacy hardening and experimental hotspot address sync |
+| Exclusions | No GUI editor for rules and schedules (console only). No one-click rotation in the tray. Hotspot sync is unverified on real Wi-Fi hardware |
 | Distribution | Unsigned local preview. Signing needs owner configuration. Publishing requires approval |
 
 See [the verification record](verification-1.3.md) for test details and limitations.

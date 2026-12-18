@@ -374,6 +374,7 @@ public class AutomationTests
         public void SaveState(AgentStateFile state) => State = state;
         public void Log(string level, string message) => Logs.Add(level + ": " + message);
         public IDisposable? EnterPass() => PassBusy ? null : new Pass();
+        public ISet<string> ConnectedIds() => new HashSet<string>(Adapters.Where(a => a.Connected).Select(a => a.Id), StringComparer.OrdinalIgnoreCase);
 
         private static readonly byte[] Secret_ = AutomationTests.Secret;
 
@@ -466,6 +467,35 @@ public class AutomationTests
         host.Now = T0.AddMinutes(21);
         Assert.AreEqual(1, runner.Tick(AgentEvent.Tick).Changes);
         Assert.AreEqual(2, host.Changes.Count);
+    }
+
+    [TestMethod]
+    public void AQuickReconnectBetweenPassesIsStillANewConnection()
+    {
+        var host = new FakeHost();
+        host.Config.Rules.Add(Rule("rnd", "kind:ethernet", RulePolicy.Random));
+        var eth = Ethernet("00-11-22-33-44-55");
+        host.Adapters.Add(eth);
+        var runner = new AgentRunner(host);
+        Assert.AreEqual(1, runner.Tick(AgentEvent.Boot).Changes);
+        host.Now = T0.AddMinutes(10);
+        Assert.AreEqual(0, runner.Tick(AgentEvent.Tick).Changes);
+
+        // The cable is pulled and plugged back in between two passes: only the network-change snapshot saw it down.
+        eth.Connected = false;
+        runner.NoteNetworkChange();
+        eth.Connected = true;
+        host.Now = T0.AddMinutes(11);
+        Assert.AreEqual(1, runner.Tick(AgentEvent.Tick).Changes);
+        host.Now = T0.AddMinutes(12);
+        Assert.AreEqual(0, runner.Tick(AgentEvent.Tick).Changes, "the snapshot is used once");
+
+        // The agent's own restart is not a new connection, even when the snapshot catches it.
+        eth.Connected = false;
+        runner.NoteNetworkChange();
+        eth.Connected = true;
+        host.Now = T0.AddMinutes(12).AddSeconds(30);
+        Assert.AreEqual(0, runner.Tick(AgentEvent.Tick).Changes);
     }
 
     [TestMethod]
@@ -793,7 +823,7 @@ public class AutomationTests
     [TestMethod]
     public void ComputerNamesAreValidatedAndRandomNamesLookLikeWindowsOnes()
     {
-        Assert.AreEqual("LAPTOP-AB1", PrivacyTools.ValidateHostName(" laptop-ab1 "));
+        Assert.AreEqual("laptop-AB1", PrivacyTools.ValidateHostName(" laptop-AB1 "));
         foreach (var bad in new[] { "", "-a", "a-", "a b", "toolongcomputername", "12345", "a_b", "a.b" })
         {
             Assert.ThrowsException<FormatException>(() => PrivacyTools.ValidateHostName(bad), bad);

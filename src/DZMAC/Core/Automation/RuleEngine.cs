@@ -59,13 +59,17 @@ namespace Dzmac.Core.Automation
 
         public List<DateTime> ChangesUtc { get; } = new List<DateTime>();
 
-        /// <summary>Notes whether the adapter is connected and which network it is on, counting new connections.</summary>
-        public void Observe(AdapterObservation observation, DateTime nowUtc)
+        /// <summary>
+        ///     Notes whether the adapter is connected and which network it is on, counting new connections.
+        ///     <paramref name="sawDisconnect"/> says the adapter was seen down since the last look (a quick reconnect
+        ///     between two passes, caught by the network-change snapshot).
+        /// </summary>
+        public void Observe(AdapterObservation observation, DateTime nowUtc, bool sawDisconnect = false)
         {
             if (observation.Connected)
             {
                 var key = observation.Identity.Primary;
-                if (!WasConnected)
+                if (!WasConnected || sawDisconnect)
                 {
                     Epoch++;
                     if (AbsorbUntilUtc is { } until && nowUtc <= until)
@@ -147,9 +151,9 @@ namespace Dzmac.Core.Automation
     internal static class RuleEngine
     {
         public static RuleDecision Decide(IReadOnlyList<AddressRule> rules, AdapterObservation adapter, AdapterState state, DateTime nowUtc,
-            Func<byte[]?> secret, Func<AddressRule, MacAddress> randomAddress)
+            Func<byte[]?> secret, Func<AddressRule, MacAddress> randomAddress, bool sawDisconnect = false)
         {
-            state.Observe(adapter, nowUtc);
+            state.Observe(adapter, nowUtc, sawDisconnect);
             var covering = rules.Where(rule => rule.Enabled && rule.Adapter.Matches(adapter)).ToList();
             if (covering.Count == 0)
             {

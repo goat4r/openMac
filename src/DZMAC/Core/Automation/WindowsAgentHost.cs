@@ -157,6 +157,11 @@ namespace Dzmac.Core.Automation
 
         public IDisposable? EnterPass() => OperationLock.Acquire(TimeSpan.FromSeconds(120), OperationLock.AgentPassName);
 
+        public ISet<string> ConnectedIds()
+            => new HashSet<string>(NetworkInterface.GetAllNetworkInterfaces()
+                .Where(nic => nic.OperationalStatus == OperationalStatus.Up && Guid.TryParse(nic.Id, out _))
+                .Select(nic => Guid.Parse(nic.Id).ToString("B").ToUpperInvariant()), StringComparer.OrdinalIgnoreCase);
+
         public void Log(string level, string message)
         {
             switch (level)

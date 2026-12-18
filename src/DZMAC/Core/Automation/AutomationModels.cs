@@ -90,7 +90,7 @@ namespace Dzmac.Core.Automation
         public override string ToString() => Kind switch
         {
             MatchKind.Ssid => "Wi-Fi network \"" + Value + "\"",
-            MatchKind.GatewayMac => "router " + Value,
+            MatchKind.GatewayMac => "router or DHCP server " + Value,
             _ => "any network",
         };
     }

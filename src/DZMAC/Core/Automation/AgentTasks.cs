@@ -149,8 +149,7 @@ namespace Dzmac.Core.Automation
                     status.Running = state == TaskStateRunning;
                     status.LastRun = Get(task, "LastRunTime") is DateTime last && last.Year > 1999 ? last : (DateTime?)null;
                     status.LastResult = Get(task, "LastTaskResult") as int?;
-                    var actions = Get(Get(task, "Definition")!, "Actions");
-                    status.Program = actions is null ? null : Get(Call(actions, "Item", 1)!, "Path") as string;
+                    status.Program = ReadProgram(task);
                 }
                 catch (TargetInvocationException ex) when (IsMissingTask(ex))
                 {
@@ -161,6 +160,27 @@ namespace Dzmac.Core.Automation
             }
 
             return result;
+        }
+
+        /// <summary>The program the task's first action runs. IActionCollection.Item is an indexed property, not a method.</summary>
+        private static string? ReadProgram(object task)
+        {
+            try
+            {
+                var actions = Get(Get(task, "Definition")!, "Actions");
+                if (actions is null || !(Get(actions, "Count") is int count) || count < 1)
+                {
+                    return null;
+                }
+
+                var first = actions.GetType().InvokeMember("Item", BindingFlags.GetProperty, null, actions, new object[] { 1 });
+                return first is null ? null : Get(first, "Path") as string;
+            }
+            catch (Exception ex) when (ex is TargetInvocationException || ex is COMException || ex is MissingMethodException)
+            {
+                Diagnostics.Debug("task_program_unreadable", ("detail", ex.GetBaseException().Message));
+                return null;
+            }
         }
 
         private static void Register(object folder, string name, string xml)

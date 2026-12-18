@@ -445,8 +445,17 @@ namespace Dzmac.Cli.Commands
                 e.Cancel = true;
                 cancel.Cancel();
             };
-            NetworkAddressChangedEventHandler changed = (_, _) => wake.Set();
-            NetworkAvailabilityChangedEventHandler availability = (_, _) => wake.Set();
+            var runner = new AgentRunner(new WindowsAgentHost());
+            NetworkAddressChangedEventHandler changed = (_, _) =>
+            {
+                runner.NoteNetworkChange();
+                wake.Set();
+            };
+            NetworkAvailabilityChangedEventHandler availability = (_, _) =>
+            {
+                runner.NoteNetworkChange();
+                wake.Set();
+            };
             Console.CancelKeyPress += stop;
             NetworkChange.NetworkAddressChanged += changed;
             NetworkChange.NetworkAvailabilityChanged += availability;
@@ -454,7 +463,7 @@ namespace Dzmac.Cli.Commands
             {
                 Diagnostics.Info("agent_started", ("mode", c.Args.Has("service") ? "service" : "console"));
                 c.Say("OpenMAC agent running. Press Ctrl+C to stop.");
-                new AgentRunner(new WindowsAgentHost()).Run(cancel.Token, wake, report =>
+                runner.Run(cancel.Token, wake, report =>
                 {
                     foreach (var message in report.Messages)
                     {
@@ -687,6 +696,8 @@ namespace Dzmac.Cli.Commands
             }
 
             public IDisposable? EnterPass() => new Nothing();
+
+            public ISet<string> ConnectedIds() => _real.ConnectedIds();
 
             private sealed class Nothing : IDisposable
             {

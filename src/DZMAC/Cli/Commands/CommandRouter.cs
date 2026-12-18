@@ -98,7 +98,7 @@ namespace Dzmac.Cli.Commands
                     "agent start|stop\n" +
                     "agent once [--event tick|boot|logon] [--service]\n" +
                     "agent run [--service]",
-                    "The background agent applies rules and schedules. install adds two tasks that run as SYSTEM.\nnothing runs until you install it.", AutomationCommands.Agent));
+                    "The background agent applies rules and schedules. install adds two tasks that run as SYSTEM.\nNothing runs until you install it.", AutomationCommands.Agent));
             Group("History",
                 ("history", "history [connection] [--count <n>] | history clear --yes", "Show (or clear) the list of MAC address changes.", MiscCommands.History));
             Group("Other",
@@ -188,7 +188,8 @@ namespace Dzmac.Cli.Commands
                 return Fail(context, ExitCodes.NetworkError, "network_error", AppError.Describe(ex));
             }
             catch (Exception ex) when (ex is System.Net.NetworkInformation.NetworkInformationException || ex is System.Security.SecurityException || ex is FormatException || ex is DzmacException || ex is AppException || ex is InvalidDataException || ex is IOException
-                || ex is UnauthorizedAccessException || ex is ArgumentException || ex is Win32Exception || ex is InvalidOperationException || ex is System.Management.ManagementException)
+                || ex is UnauthorizedAccessException || ex is ArgumentException || ex is Win32Exception || ex is InvalidOperationException || ex is System.Management.ManagementException
+                || ex is System.Runtime.InteropServices.COMException || ex is System.Reflection.TargetInvocationException)
             {
                 Diagnostics.Warning("cli_command_failed", ex.Message, ("command", parsed.Verb));
                 return Fail(context, ex is UnauthorizedAccessException ? ExitCodes.NeedsAdministrator : ExitCodes.Failed,

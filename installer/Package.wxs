@@ -60,7 +60,30 @@
                   Execute="commit" Impersonate="no" Return="ignore" />
     <CustomAction Id="RetireOpenMacShortcutOwnerWithoutRollback" BinaryRef="OpenMacAssociationCleanup" ExeCommand='retire-shortcut-owner "[ProductCode]" "[UserSID]"'
                   Execute="deferred" Impersonate="no" Return="ignore" />
+    <!-- The optional background agent (omac agent install) runs omac.exe as SYSTEM from two scheduled tasks. Windows'
+         own schtasks.exe handles them, so this works whichever OpenMAC version installed them and does nothing when the
+         agent was never installed. Stop it before an upgrade or removal replaces omac.exe, restart it after an upgrade,
+         and delete both tasks when OpenMAC is removed. Rules, schedules and the machine key in ProgramData are kept. -->
+    <!-- Two stops. The immediate one runs before InstallInitialize (a deferred action may not run before
+         RemoveExistingProducts: error 2613); it only succeeds when the installation was started elevated. The deferred
+         one runs as SYSTEM in every removal, including the old version's removal inside an upgrade, just before
+         omac.exe is deleted, so it stops the agent whatever the installation was started from. -->
+    <CustomAction Id="StopOpenMacAgent" Directory="SystemFolder" ExeCommand='"[SystemFolder]schtasks.exe" /End /TN "OpenMAC Agent"'
+                  Return="ignore" />
+    <CustomAction Id="StopOpenMacAgentForRemoval" Directory="SystemFolder" ExeCommand='"[SystemFolder]schtasks.exe" /End /TN "OpenMAC Agent"'
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="DeleteOpenMacAgentTask" Directory="SystemFolder" ExeCommand='"[SystemFolder]schtasks.exe" /Delete /TN "OpenMAC Agent" /F'
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="DeleteOpenMacAgentLogonTask" Directory="SystemFolder" ExeCommand='"[SystemFolder]schtasks.exe" /Delete /TN "OpenMAC Agent Logon" /F'
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="RestartOpenMacAgent" Directory="SystemFolder" ExeCommand='"[SystemFolder]schtasks.exe" /Run /TN "OpenMAC Agent"'
+                  Execute="deferred" Impersonate="no" Return="ignore" />
     <InstallExecuteSequence>
+      <Custom Action="StopOpenMacAgent" Before="InstallInitialize" Condition='WIX_UPGRADE_DETECTED OR (Installed AND REMOVE ~= "ALL")' />
+      <Custom Action="StopOpenMacAgentForRemoval" Before="DeleteOpenMacAgentTask" Condition='Installed AND REMOVE ~= "ALL"' />
+      <Custom Action="DeleteOpenMacAgentTask" Before="RemoveFiles" Condition='Installed AND REMOVE ~= "ALL" AND NOT UPGRADINGPRODUCTCODE' />
+      <Custom Action="DeleteOpenMacAgentLogonTask" After="DeleteOpenMacAgentTask" Condition='Installed AND REMOVE ~= "ALL" AND NOT UPGRADINGPRODUCTCODE' />
+      <Custom Action="RestartOpenMacAgent" Before="InstallFinalize" Condition='WIX_UPGRADE_DETECTED AND NOT (REMOVE ~= "ALL")' />
       <CreateShortcuts Condition="NOT OpenMacPersonalShortcuts" />
       <RemoveShortcuts Condition="NOT OpenMacPersonalShortcuts" />
       <Custom Action="CaptureLegacyUninstallShortcut" Before="InstallInitialize"

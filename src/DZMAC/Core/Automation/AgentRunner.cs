@@ -40,6 +40,9 @@ namespace Dzmac.Core.Automation
 
         /// <summary>Takes the right to run a pass (the resident agent and one-off runs must not overlap); null when another pass keeps it.</summary>
         IDisposable? EnterPass();
+
+        /// <summary>The adapters that are up right now; a cheap read for the network-change snapshot.</summary>
+        ISet<string> ConnectedIds();
     }
 
     /// <summary>What one pass of the agent did.</summary>
@@ -65,6 +68,9 @@ namespace Dzmac.Core.Automation
         private DateTime _configStamp = DateTime.MinValue;
         private AgentStateFile? _file;
         private string? _reportedBadConfig;
+        private readonly object _sync = new object();
+        private readonly HashSet<string> _seenDown = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private HashSet<string> _known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         public AgentRunner(IAgentHost host) => _host = host;
 
@@ -105,9 +111,17 @@ namespace Dzmac.Core.Automation
                 observations = _host.Observe().ToList();
             }
 
+            HashSet<string> sawDown;
+            lock (_sync)
+            {
+                sawDown = new HashSet<string>(_seenDown, StringComparer.OrdinalIgnoreCase);
+                _seenDown.Clear();
+                _known = new HashSet<string>(observations.Select(o => o.Id), StringComparer.OrdinalIgnoreCase);
+            }
+
             foreach (var adapter in observations)
             {
-                RunRules(adapter, file, report, now);
+                RunRules(adapter, file, report, now, sawDown.Contains(adapter.Id));
             }
 
             file.LastTickUtc = now;
@@ -176,7 +190,32 @@ namespace Dzmac.Core.Automation
             }
         }
 
-        private void RunRules(AdapterObservation adapter, AgentStateFile file, TickReport report, DateTime now)
+        /// <summary>
+        ///     Called on every Windows network-change event: remembers which known adapters are down at this moment, so a
+        ///     reconnect that finishes before the next pass still counts as a new connection.
+        /// </summary>
+        public void NoteNetworkChange()
+        {
+            ISet<string> up;
+            try
+            {
+                up = _host.ConnectedIds();
+            }
+            catch (System.Net.NetworkInformation.NetworkInformationException)
+            {
+                return;
+            }
+
+            lock (_sync)
+            {
+                foreach (var id in _known.Where(id => !up.Contains(id)))
+                {
+                    _seenDown.Add(id);
+                }
+            }
+        }
+
+        private void RunRules(AdapterObservation adapter, AgentStateFile file, TickReport report, DateTime now, bool sawDisconnect = false)
         {
             if (!_states.TryGetValue(adapter.Id, out var state))
             {
@@ -192,7 +231,7 @@ namespace Dzmac.Core.Automation
             }
 
             var decision = RuleEngine.Decide(_config.Rules, adapter, state, now, _host.Secret,
-                rule => _host.RandomAddress(adapter, rule.Mode, rule.Force02));
+                rule => _host.RandomAddress(adapter, rule.Mode, rule.Force02), sawDisconnect);
             if (decision.Kind == DecisionKind.None || decision.Rule is null)
             {
                 return;
