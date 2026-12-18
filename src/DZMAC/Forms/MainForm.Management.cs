@@ -21,6 +21,8 @@ namespace Dzmac.Forms
             };
             return new MenuItem("&Tools", new[]
             {
+                new MenuItem("&Automation...", (_, _) => ShowAutomation()),
+                new MenuItem("-"),
                 new MenuItem("Adapter &details...", (_, _) => AdapterDetails()),
                 new MenuItem("Copy &inspection command", (_, _) => CopyInspection()),
                 new MenuItem("&Change history...", (_, _) => ShowHistory()),
@@ -39,7 +41,8 @@ namespace Dzmac.Forms
                 new DesktopPreferences
                 {
                     AllAdapters = ShowAllAdaptersItem!.Checked,
-                    CheckConnection = _protectConnection.Checked
+                    CheckConnection = _protectConnection.Checked,
+                    DarkMode = DesktopTheme.PreferDark
                 }.Save(_preferencesPath);
             }
             catch (Exception ex) when (ex is System.IO.IOException || ex is UnauthorizedAccessException || ex is System.Security.SecurityException)
@@ -88,6 +91,7 @@ namespace Dzmac.Forms
                 table.Controls.Add(close, 1, 7);
                 window.AcceptButton = window.CancelButton = close;
                 window.Controls.Add(table);
+                DesktopTheme.Apply(window);
                 window.ShowDialog(this);
             }
             catch (Exception ex) { AppError.Show(ex, this); }
@@ -155,6 +159,7 @@ namespace Dzmac.Forms
             detail.Text = rows.Items.Count == 0 ? "No changes have been recorded." : "Select a row to read its result.";
             window.Controls.Add(rows);
             window.Controls.Add(detail);
+            DesktopTheme.Apply(window);
             window.ShowDialog(this);
         }
 
@@ -196,6 +201,7 @@ namespace Dzmac.Forms
             var undo = new Button { Text = "&Undo", DialogResult = DialogResult.No, Bounds = new Rectangle(304, 90, 90, 26) };
             prompt.Controls.AddRange(new Control[] { info, keep, undo });
             prompt.CancelButton = undo;
+            DesktopTheme.Apply(prompt);
             using var timer = new Timer { Interval = 1000 };
             void UpdateText() => info.Text = $"Check your connection. In {seconds} seconds OpenMAC will undo the change if the previously working connection is still down.";
             timer.Tick += (_, _) => { if (--seconds <= 0) prompt.DialogResult = DialogResult.Retry; else UpdateText(); };

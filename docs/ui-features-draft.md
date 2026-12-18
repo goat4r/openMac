@@ -1,8 +1,8 @@
 # OpenMAC desktop: quality-of-life features (draft)
 
-Draft, December 18, 2026. Nothing here is built yet. The main window keeps the classic TMAC look; new windows use
-the same classic dialog style (`TmacDialogForm`) so they fit in, but they are OpenMAC's own features, not TMAC copies.
-The desktop app already runs as administrator, so it can save rules and install the agent without extra prompts.
+December 18, 2026. Items 1–4 are implemented in the local 1.3 preview. Sketches below describe the original proposals. The delivered desktop uses Tools → Automation, the tray, and the Information tab. The crescent and sun toggle between light and dark mode. Ctrl+Shift+L and Options → Dark mode do the same. Windows high contrast takes priority.
+
+The private address shortcut asks before saving a rule for the selected physical adapter and current network. It opens the Agent tab on request. Installing, starting or removing the agent requires a separate confirmation. The pause setting is stored separately from rules and agent history. Changes already in progress can finish or roll back. Use F5 to refresh the Automation window after external changes.
 
 Size: S = under a day, M = one to two days, L = more. "Backend" says whether the logic already exists.
 
@@ -59,7 +59,7 @@ most useful feature, without opening the Automation window.
 ### 4. Pause automation  · S · small backend change
 
 A safety valve for calls, games and captive portals: *Pause rules and schedules* for 1 hour, until restart, or
-until resumed, from the Automation window and the tray. Backend: a `pausedUntil` field the agent honours.
+until resumed, from the Automation window and the tray. The agent checks the pause record before starting a change. Windows Fast Startup can preserve a restart pause across shutdown.
 
 ### 5. Notifications for background changes  · M · new, desktop side only
 
@@ -109,7 +109,9 @@ Copy current address, copy factory address, copy as `omac set` command, open in 
 ### 15. Preview before applying a preset  · M
 A short "what will change" list (address, IP, DNS, proxy: current → preset) before Apply.
 
-## Suggested order
+## Recommended next pass
 
-1, 2, 3 and 4 make scheduling usable from the app and give it an off switch. 5 makes background changes visible.
-Then 6–10 as a batch of small wins. Saving 11–15 for after feedback on the first release.
+1. Add item 5 with errors-only notifications as the default, plus a direct link to the latest result. Include a driver warning before apply from item 9.
+2. Add a preset preview (item 15) and an undo action (item 8) that checks the adapter and current state before restoring a previous setting.
+3. Verify the layout at 125%, 150% and 200% scaling and under Windows high contrast. Test current-network identification on real Wi-Fi and hot removal with a USB Ethernet adapter.
+4. Keep each VM backing image immutable and start a new overlay for every test run. Check both a Windows restart and a Fast Startup shutdown before shipping.

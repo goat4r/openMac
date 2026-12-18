@@ -23,6 +23,14 @@ omac report --output network.txt
 
 The desktop app requests administrator rights. The console runs as the current user. Use an elevated terminal for adapter changes. A restart can end a remote session. Save a report and work locally before changing a live connection.
 
+## Desktop controls
+
+Use the crescent beside the tabs to switch to dark mode, or press Ctrl+Shift+L. The sun switches back. Windows high contrast takes precedence. You can also close the app and run `omac settings set dark-mode true`.
+
+Open **Tools → Automation** to add rules, preview their effect, edit schedules or manage the optional agent. Select a connected physical adapter on the Information tab and choose **Use a private address on this network** to save a stable rule for that adapter and network. Confirm the details before saving. An active agent can restart the connection.
+
+Choose **Pause automation** in the window or tray for one hour, until Windows restarts or until you resume. This also blocks **Run now**. An operation already in progress can finish or roll back. In a terminal, use `omac agent pause 1h`, `omac agent pause restart`, `omac agent pause indefinite`, `omac agent status` and `omac agent resume`.
+
 ## What's in the preview
 
 - The desktop and console can find a disabled device after a refresh and re-enable it. IP-only tunnels appear in Show All Adapters and `omac list --all` for inspection.
@@ -35,7 +43,7 @@ The desktop app requests administrator rights. The console runs as the current u
 - Create and edit presets in new files with `omac preset create` and `omac preset edit`. Presets support IPv4, IPv6 and Windows proxy settings. Sample Network contains static addresses that might conflict with an existing network. New installations include an Automatic IPv4 profile. Upgrades can retain the old presets.
 - Address rules per network: `omac rule add home --adapter kind:wifi --ssid "Home Net" --stable` gives that network its own private address, the same each time you return and different everywhere else. Rules can also use a fixed address, a new random address on each connection or the factory address, and can match a router instead of a Wi-Fi name. `omac rule test Wi-Fi` shows what a rule would do without changing anything.
 - Scheduled random addresses at boot, at sign-in or every 15 minutes to 365 days: `omac schedule add daily --adapter kind:physical --on every:24h`.
-- Rules and schedules are applied by an optional background agent. Nothing runs until you install it from an elevated terminal with `omac agent install --yes`, which adds two scheduled tasks that run as SYSTEM. It undoes a change that loses the connection, backs off after failures and leaves Wi-Fi alone while Mobile Hotspot is on. `omac agent uninstall --yes` removes it, and so does removing OpenMAC.
+- Rules and schedules are applied by an optional background agent. Install it from the Agent tab or from an elevated terminal with `omac agent install --yes`, which adds two scheduled tasks that run as SYSTEM. It undoes a change that loses the connection, backs off after failures and leaves Wi-Fi alone while Mobile Hotspot is on. `omac agent uninstall --yes` removes it, and so does removing OpenMAC.
 - What still identifies the computer after a MAC change: `omac privacy status` shows the computer name and the DHCPv6 identifier, and `omac privacy hostname random --yes` and `omac privacy duid reset --yes` change them (both can be restored). `omac hotspot sync Wi-Fi --yes` copies the Wi-Fi address to the Mobile Hotspot adapters (experimental).
 - The offline vendor list comes from the [IEEE MA-L CSV](https://standards-oui.ieee.org/oui/oui.csv). Rebuild it with `python tools/Build-Oui.py path/to/oui.csv`. The app refreshes vendor data over HTTPS.
 

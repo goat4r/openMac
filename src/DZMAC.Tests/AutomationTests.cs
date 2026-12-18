@@ -356,6 +356,8 @@ public class AutomationTests
         public bool Hotspot;
         public bool PassBusy;
         public bool FailChanges;
+        public Action? OnChange;
+        public Exception? PauseError;
         public AgentStateFile State = new AgentStateFile();
         public List<(string Id, string Target, string Source, string Action)> Changes = new List<(string, string, string, string)>();
         public List<string> Restores = new List<string>();
@@ -364,6 +366,8 @@ public class AutomationTests
 
         public DateTime UtcNow => Now;
         public string BootId => "boot-1";
+        public PauseStatus PauseSetting = new PauseStatus(PauseMode.None);
+        public PauseStatus Pause => PauseError is null ? PauseSetting : throw PauseError;
         public DateTime ConfigStamp => Stamp;
         public IReadOnlyList<AdapterObservation> Observe() => Adapters.ToList();
         public AdapterObservation? WaitForReconnect(string adapterId, TimeSpan timeout) => Adapters.FirstOrDefault(a => a.Id == adapterId);
@@ -391,6 +395,7 @@ public class AutomationTests
         public MacOperationResult Change(AdapterObservation adapter, MacAddress target, string source, string action, int rollbackSeconds)
         {
             Changes.Add((adapter.Id, target.ToString(), source, action));
+            OnChange?.Invoke();
             if (FailChanges)
             {
                 return new MacOperationResult { Success = false, Code = MacResultCodes.NotApplied, Message = "the driver ignored it" };
@@ -629,6 +634,190 @@ public class AutomationTests
         Assert.AreEqual("525400AABB01", wifi.Live!.ToString());
     }
 
+    [TestMethod]
+    public void PauseBlocksAllPassesAndManualSchedulesWithoutConsumingTheInterval()
+    {
+        var host = new FakeHost { PauseSetting = new PauseStatus(PauseMode.UntilResumed), Now = T0.AddHours(3) };
+        host.State.ScheduleLastRunUtc["hourly"] = T0;
+        host.State.LastMessage = "previous";
+        host.Config.Rules.Add(Rule("home", "kind:wifi", RulePolicy.Stable));
+        host.Config.Schedules.Add(new ScheduleEntry { Name = "hourly", Adapter = AdapterSpec.Parse("kind:ethernet"), On = ScheduleTrigger.Parse("every:1h"), CreatedUtc = T0 });
+        host.Adapters.Add(Wifi("Home"));
+        host.Adapters.Add(Ethernet("00-11-22-33-44-55"));
+        var runner = new AgentRunner(host);
+        foreach (var evt in new[] { AgentEvent.Boot, AgentEvent.Logon, AgentEvent.Tick })
+        {
+            var report = runner.Tick(evt);
+            Assert.IsTrue(report.Paused);
+            Assert.AreEqual(0, report.Changes);
+        }
+
+        Assert.IsTrue(runner.RunScheduleNow("hourly").Paused);
+        Assert.AreEqual(0, host.Changes.Count);
+        Assert.AreEqual("previous", host.State.LastMessage);
+        Assert.AreEqual(T0, host.State.ScheduleLastRunUtc["hourly"]);
+        Assert.AreEqual(host.BootId, host.State.LastBootId);
+        Assert.AreEqual(DecisionKind.Apply, runner.Plan(host.Adapters[0]).Kind);
+
+        host.PauseSetting = new PauseStatus(PauseMode.None);
+        Assert.AreEqual(2, runner.Tick(AgentEvent.Tick).Changes);
+        Assert.AreEqual(host.Now, host.State.ScheduleLastRunUtc["hourly"]);
+        Assert.AreEqual(0, runner.Tick(AgentEvent.Tick).Changes);
+    }
+
+    [TestMethod]
+    public void ANewPausePreventsFurtherChangesInTheSamePass()
+    {
+        var host = new FakeHost();
+        host.Config.Rules.Add(Rule("home", "kind:wifi", RulePolicy.Stable));
+        host.Config.Schedules.Add(new ScheduleEntry { Name = "startup", Adapter = AdapterSpec.Parse("kind:ethernet"), On = ScheduleTrigger.Parse("boot") });
+        host.Adapters.Add(Ethernet("00-11-22-33-44-55"));
+        host.Adapters.Add(Wifi("Home"));
+        host.OnChange = () => host.PauseSetting = new PauseStatus(PauseMode.UntilResumed);
+        var report = new AgentRunner(host).Tick(AgentEvent.Boot);
+        Assert.IsTrue(report.Paused);
+        Assert.AreEqual(1, host.Changes.Count);
+        Assert.AreEqual("schedule", host.Changes[0].Source);
+    }
+
+    [TestMethod]
+    public void DamagedPauseStateBlocksChangesAndReportsTheProblem()
+    {
+        var host = new FakeHost { PauseError = new InvalidDataException("damaged marker") };
+        host.Config.Rules.Add(Rule("home", "kind:wifi", RulePolicy.Stable));
+        host.Adapters.Add(Wifi("Home"));
+        var report = new AgentRunner(host).Tick(AgentEvent.Tick);
+        Assert.IsTrue(report.Paused);
+        Assert.AreEqual(1, report.Failures);
+        StringAssert.Contains(report.Messages.Single(), "damaged marker");
+        Assert.AreEqual(0, host.Changes.Count);
+    }
+
+    private static void InTemporaryStore(Action test)
+    {
+        var previous = AutomationStore.Folder;
+        var elevated = CliContext.IsElevatedCheck;
+        var originalSession = AutomationPause.SessionId;
+        var folder = Path.Combine(Path.GetTempPath(), "openmac-pause-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            AutomationStore.Folder = folder;
+            var session = Guid.NewGuid();
+            AutomationPause.SessionId = _ => session;
+            test();
+        }
+        finally
+        {
+            AutomationPause.SessionId = originalSession;
+            AutomationStore.Folder = previous;
+            CliContext.IsElevatedCheck = elevated;
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+        }
+    }
+
+    [TestMethod]
+    public void PauseUsesUtcAndTheWindowsBootSessionIndependentlyOfAgentState()
+    {
+        InTemporaryStore(() =>
+        {
+            var boot = Guid.NewGuid();
+            Assert.IsFalse(AutomationPause.GetStatus().IsPaused);
+            AutomationPause.Set(PauseMode.OneHour, T0, () => boot);
+            Assert.AreEqual(T0.AddHours(1), AutomationPause.Read(T0, () => boot).UntilUtc);
+            Assert.IsTrue(AutomationPause.Read(T0.AddMinutes(59), Guid.NewGuid).IsPaused);
+            Assert.IsFalse(AutomationPause.Read(T0.AddHours(1), () => boot).IsPaused);
+            AutomationPause.Set(PauseMode.UntilRestart, T0, () => boot);
+            Assert.IsTrue(AutomationPause.Read(T0.AddDays(1), () => boot).IsPaused);
+            Assert.IsFalse(AutomationPause.Read(T0, Guid.NewGuid).IsPaused);
+
+            AutomationPause.Set(PauseMode.UntilResumed);
+            AutomationStore.Update(config => config.Rules.Add(Rule("home", "kind:wifi", RulePolicy.Stable)));
+            AutomationStore.SaveState(new AgentStateFile { LastMessage = "recent action" });
+            Assert.IsTrue(AutomationPause.Read(T0.AddYears(1), Guid.NewGuid).IsPaused);
+            File.WriteAllText(AutomationPause.PausePath, "bad");
+            Assert.ThrowsException<InvalidDataException>(() => AutomationPause.GetStatus());
+            AutomationPause.Set(PauseMode.None);
+            Assert.IsFalse(AutomationPause.GetStatus().IsPaused);
+            Assert.AreEqual("home", AutomationStore.Load().Rules.Single().Name);
+            Assert.AreEqual("recent action", AutomationStore.LoadState().LastMessage);
+        });
+    }
+
+    [TestMethod]
+    public void RestartPauseExpiresWhenWindowsDropsTheVolatileKeyAndStatusStaysReadOnly()
+    {
+        InTemporaryStore(() =>
+        {
+            var token = Guid.Empty;
+            var creations = 0;
+            AutomationPause.SessionId = create =>
+            {
+                if (create)
+                {
+                    creations++;
+                    token = Guid.NewGuid();
+                }
+                return token;
+            };
+            AutomationPause.Set(PauseMode.UntilRestart);
+            Assert.IsTrue(AutomationPause.GetStatus().IsPaused);
+            token = Guid.Empty;
+            Assert.IsFalse(AutomationPause.GetStatus().IsPaused);
+            Assert.IsFalse(AutomationPause.GetStatus().IsPaused);
+            Assert.AreEqual(1, creations);
+            AutomationPause.Set(PauseMode.UntilRestart);
+            Assert.IsTrue(AutomationPause.GetStatus().IsPaused);
+        });
+    }
+
+    [TestMethod]
+    public void PauseCommandsRequireElevationAndRespectDryRun()
+    {
+        InTemporaryStore(() =>
+        {
+            CliContext.IsElevatedCheck = () => false;
+            Assert.AreEqual(5, Cli("agent", "pause", "1h").Exit);
+            Assert.AreEqual(5, Cli("agent", "resume").Exit);
+            Assert.AreEqual(0, Cli("agent", "pause", "1h", "--dry-run").Exit);
+            Assert.IsFalse(Directory.Exists(AutomationStore.Folder));
+
+            CliContext.IsElevatedCheck = () => true;
+            foreach (var mode in new[] { "1h", "restart", "indefinite" })
+            {
+                var result = Cli("agent", "pause", mode, "--json");
+                Assert.AreEqual(0, result.Exit, result.Out + result.Err);
+                StringAssert.Contains(result.Out, "\"pauseMode\":\"" + mode + "\"");
+                Assert.IsTrue(AutomationPause.GetStatus().IsPaused);
+            }
+            Assert.AreEqual(0, Cli("agent", "resume", "--dry-run").Exit);
+            Assert.IsTrue(AutomationPause.GetStatus().IsPaused);
+            StringAssert.Contains(Cli("agent", "resume", "--json").Out, "\"paused\":false");
+            Assert.IsFalse(AutomationPause.GetStatus().IsPaused);
+        });
+    }
+
+    [TestMethod]
+    public void ConcurrentConfigurationEditsKeepBothChangesAndDoNotResetThePause()
+    {
+        InTemporaryStore(() =>
+        {
+            AutomationPause.Set(PauseMode.UntilResumed);
+            System.Threading.Tasks.Parallel.For(0, 8, index =>
+                AutomationStore.Update(config => config.Schedules.Add(new ScheduleEntry
+                {
+                    Name = "Schedule" + index, Adapter = AdapterSpec.Parse("kind:wifi"), On = ScheduleTrigger.Parse("boot")
+                })));
+            Assert.AreEqual(8, AutomationStore.Load().Schedules.Count);
+            Assert.IsTrue(AutomationPause.GetStatus().IsPaused);
+            Assert.ThrowsException<InvalidOperationException>(() => AutomationStore.Update(config =>
+            {
+                config.Schedules.Clear();
+                throw new InvalidOperationException();
+            }));
+            Assert.AreEqual(8, AutomationStore.Load().Schedules.Count);
+        });
+    }
+
     // ------------------------------------------------------------------ storage
 
     [TestMethod]
@@ -720,7 +909,6 @@ public class AutomationTests
         var both = System.Security.AccessControl.InheritanceFlags.ContainerInherit | System.Security.AccessControl.InheritanceFlags.ObjectInherit;
         var none = System.Security.AccessControl.PropagationFlags.None;
         var inheritOnly = System.Security.AccessControl.PropagationFlags.InheritOnly;
-        var allow = System.Security.AccessControl.AccessControlType.Allow;
         var deny = System.Security.AccessControl.AccessControlType.Deny;
         var rights = System.Security.AccessControl.FileSystemRights.Modify;
 
@@ -913,6 +1101,11 @@ public class AutomationTests
             "schedule add x --adapter kind:wifi --on sometimes --dry-run",
             "schedule run x --dry-run --nonsense",
             "agent frobnicate",
+            "agent pause",
+            "agent pause invalid",
+            "agent pause 1h extra",
+            "agent resume unexpected",
+            "agent pause indefinite --event boot",
             "agent once --event never --dry-run",
             "privacy frobnicate",
             "privacy hostname set --dry-run",

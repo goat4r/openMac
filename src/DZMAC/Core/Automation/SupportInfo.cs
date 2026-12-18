@@ -14,14 +14,14 @@ namespace Dzmac.Core.Automation
     internal static class SupportInfo
     {
         // Load WinRT on demand so older versions of Windows can still use the desktop and console.
-        private static string? NativeTetheringState()
+        internal static string? NativeTetheringState(Func<string, Type?> resolveType)
         {
             const string connectivity = "Windows.Networking.Connectivity";
             const string operators = "Windows.Networking.NetworkOperators";
             try
             {
-                var network = Type.GetType($"{connectivity}.NetworkInformation, {connectivity}, ContentType=WindowsRuntime");
-                var manager = Type.GetType($"{operators}.NetworkOperatorTetheringManager, {operators}, ContentType=WindowsRuntime");
+                var network = resolveType($"{connectivity}.NetworkInformation, {connectivity}, ContentType=WindowsRuntime");
+                var manager = resolveType($"{operators}.NetworkOperatorTetheringManager, {operators}, ContentType=WindowsRuntime");
                 var profile = network?.GetMethod("GetInternetConnectionProfile")?.Invoke(null, null);
                 if (profile == null || manager == null) return null;
                 var factory = manager.GetMethods().FirstOrDefault(m => m.Name == "CreateFromConnectionProfile"
@@ -29,7 +29,7 @@ namespace Dzmac.Core.Automation
                 var instance = factory?.Invoke(null, new[] { profile });
                 return instance == null ? null : manager.GetProperty("TetheringOperationalState")?.GetValue(instance)?.ToString();
             }
-            catch (Exception ex) when (ex is TargetInvocationException || ex is COMException || ex is TypeLoadException ||
+            catch (Exception ex) when (ex is TargetInvocationException || ex is COMException || ex is TypeLoadException || ex is BadImageFormatException ||
                 ex is System.IO.IOException || ex is UnauthorizedAccessException || ex is NotSupportedException ||
                 ex is MemberAccessException || ex is System.Security.SecurityException || ex is ArgumentException)
             {
@@ -67,7 +67,7 @@ namespace Dzmac.Core.Automation
         }
 
         internal static (string State, string Message, bool Warn) ReadHotspot()
-            => DescribeHotspot(NativeTetheringState(), HasDirectInterface);
+            => DescribeHotspot(NativeTetheringState(Type.GetType), HasDirectInterface);
 
         public static string HotspotStatus() => ReadHotspot().Message;
 

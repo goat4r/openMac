@@ -38,6 +38,7 @@ namespace Dzmac.Forms
         protected override void OnLoad(System.EventArgs e)
         {
             TmacDialog.CenterOnScreen(this);
+            DesktopTheme.Apply(this);
             base.OnLoad(e);
         }
     }

@@ -6,6 +6,7 @@ using System.Linq;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using System.Web.Script.Serialization;
 
 namespace Dzmac.Core.Automation
@@ -36,18 +37,14 @@ namespace Dzmac.Core.Automation
         {
             lock (Sync)
             {
-                if (!File.Exists(ConfigPath))
+                try
+                {
+                    return AutomationConfig.FromJson(ReadText(ConfigPath, AutomationConfig.MaximumBytes));
+                }
+                catch (Exception ex) when (ex is FileNotFoundException || ex is DirectoryNotFoundException)
                 {
                     return new AutomationConfig();
                 }
-
-                var info = new FileInfo(ConfigPath);
-                if (info.Length > AutomationConfig.MaximumBytes)
-                {
-                    throw new InvalidDataException("The automation file is too large.");
-                }
-
-                return AutomationConfig.FromJson(File.ReadAllText(ConfigPath, Encoding.UTF8));
             }
         }
 
@@ -56,20 +53,82 @@ namespace Dzmac.Core.Automation
         /// <summary>Validates and saves the configuration atomically, keeping the previous file as automation.json.bak.</summary>
         public static void Save(AutomationConfig config)
         {
+            WithWriteLock(() => SaveConfig(config));
+        }
+
+        /// <summary>Read the current version and apply one edit while other desktop and CLI writers wait.</summary>
+        public static AutomationConfig Update(Action<AutomationConfig> edit)
+            => WithWriteLock(() =>
+            {
+                var config = Load();
+                edit(config);
+                return SaveConfig(config);
+            });
+
+        private static AutomationConfig SaveConfig(AutomationConfig config)
+        {
             config.Validate();
+            var text = config.ToJson();
+            if (Encoding.UTF8.GetByteCount(text) > AutomationConfig.MaximumBytes)
+                throw new InvalidDataException("The automation file is too large.");
+            WriteAtomic(ConfigPath, text, ConfigPath + ".bak");
+            return config;
+        }
+
+        internal static T WithWriteLock<T>(Func<T> change)
+        {
             lock (Sync)
             {
                 SecureDirectory.Ensure(Folder);
-                var temporary = ConfigPath + ".tmp";
-                File.WriteAllText(temporary, config.ToJson(), new UTF8Encoding(false));
-                if (File.Exists(ConfigPath))
+                // The file handle is automatically released if a writer crashes.
+                using var exclusive = OpenWriteLock();
+                return change();
+            }
+        }
+
+        private static FileStream OpenWriteLock()
+        {
+            var path = Path.Combine(Folder, "automation.lock");
+            for (var attempt = 0; ; attempt++)
+            {
+                try
                 {
-                    File.Replace(temporary, ConfigPath, ConfigPath + ".bak", true);
+                    return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
                 }
+                catch (IOException ex) when ((ex.HResult & 0xffff) == 32 && attempt < 80)
+                {
+                    Thread.Sleep(25);
+                }
+            }
+        }
+
+        internal static string ReadText(string path, int limit)
+        {
+            // Allow atomic replacement while a reader still holds the previous version.
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            if (stream.Length > limit)
+                throw new InvalidDataException($"The file {Path.GetFileName(path)} is too large.");
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            return reader.ReadToEnd();
+        }
+
+        internal static void WriteAtomic(string path, string value, string? backup = null)
+        {
+            var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                using (var writer = new StreamWriter(stream, new UTF8Encoding(false)))
+                    writer.Write(value);
+
+                if (File.Exists(path))
+                    File.Replace(temporary, path, backup, true);
                 else
-                {
-                    File.Move(temporary, ConfigPath);
-                }
+                    File.Move(temporary, path);
+            }
+            finally
+            {
+                File.Delete(temporary);
             }
         }
 
@@ -123,7 +182,7 @@ namespace Dzmac.Core.Automation
             {
                 try
                 {
-                    return File.Exists(StatePath) ? AgentStateFile.FromJson(File.ReadAllText(StatePath, Encoding.UTF8)) : new AgentStateFile();
+                    return File.Exists(StatePath) ? AgentStateFile.FromJson(ReadText(StatePath, AutomationConfig.MaximumBytes)) : new AgentStateFile();
                 }
                 catch (Exception ex) when (ex is InvalidDataException || ex is IOException || ex is UnauthorizedAccessException)
                 {
@@ -140,16 +199,7 @@ namespace Dzmac.Core.Automation
                 try
                 {
                     SecureDirectory.Ensure(Folder);
-                    var temporary = StatePath + ".tmp";
-                    File.WriteAllText(temporary, state.ToJson(), new UTF8Encoding(false));
-                    if (File.Exists(StatePath))
-                    {
-                        File.Replace(temporary, StatePath, null, true);
-                    }
-                    else
-                    {
-                        File.Move(temporary, StatePath);
-                    }
+                    WriteAtomic(StatePath, state.ToJson());
                 }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException)
                 {

@@ -13,6 +13,8 @@ namespace Dzmac.Core.Automation
 
         string BootId { get; }
 
+        PauseStatus Pause { get; }
+
         IReadOnlyList<AdapterObservation> Observe();
 
         /// <summary>The adapter again after a change, waiting up to <paramref name="timeout"/> for it to reconnect.</summary>
@@ -53,6 +55,8 @@ namespace Dzmac.Core.Automation
         public int Changes { get; set; }
 
         public int Failures { get; set; }
+
+        public bool Paused { get; set; }
     }
 
     /// <summary>
@@ -66,7 +70,6 @@ namespace Dzmac.Core.Automation
         private readonly Dictionary<string, AdapterState> _states = new Dictionary<string, AdapterState>(StringComparer.OrdinalIgnoreCase);
         private AutomationConfig _config = new AutomationConfig();
         private DateTime _configStamp = DateTime.MinValue;
-        private AgentStateFile? _file;
         private string? _reportedBadConfig;
         private readonly object _sync = new object();
         private readonly HashSet<string> _seenDown = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -91,10 +94,18 @@ namespace Dzmac.Core.Automation
 
             var now = _host.UtcNow;
             ReloadConfig(report);
-            var file = _file ??= _host.LoadState();
+            var file = _host.LoadState();
             if (evt == AgentEvent.Boot)
             {
                 file.LastBootId = _host.BootId;
+            }
+
+            if (CheckPause(report))
+            {
+                // Keep the heartbeat and mark a skipped boot as seen, but preserve run times and history.
+                file.LastTickUtc = now;
+                _host.SaveState(file);
+                return report;
             }
 
             var observations = _host.Observe().ToList();
@@ -102,8 +113,9 @@ namespace Dzmac.Core.Automation
             var changedBySchedule = false;
             foreach (var entry in ScheduleEngine.Due(_config.Schedules, evt, now, file.ScheduleLastRunUtc))
             {
-                file.ScheduleLastRunUtc[entry.Name] = now;
                 changedBySchedule |= RunSchedule(entry, observations, covered, report);
+                if (report.Paused) break;
+                file.ScheduleLastRunUtc[entry.Name] = now;
             }
 
             if (changedBySchedule)
@@ -121,6 +133,7 @@ namespace Dzmac.Core.Automation
 
             foreach (var adapter in observations)
             {
+                if (report.Paused) break;
                 RunRules(adapter, file, report, now, sawDown.Contains(adapter.Id));
             }
 
@@ -141,12 +154,14 @@ namespace Dzmac.Core.Automation
                 return report;
             }
 
+            if (CheckPause(report)) return report;
             ReloadConfig(report);
             var entry = _config.Schedules.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase))
                 ?? throw new DzmacException($"There is no schedule named '{name}'.");
-            var file = _file ??= _host.LoadState();
+            var file = _host.LoadState();
             var observations = _host.Observe().ToList();
             RunSchedule(entry, observations, CoveredByRules(observations), report);
+            if (report.Paused) return report;
             file.ScheduleLastRunUtc[entry.Name] = _host.UtcNow;
             _host.SaveState(file);
             return report;
@@ -243,6 +258,7 @@ namespace Dzmac.Core.Automation
                 return;
             }
 
+            if (CheckPause(report)) return;
             var source = "rule";
             MacOperationResult result;
             try
@@ -294,6 +310,7 @@ namespace Dzmac.Core.Automation
 
                 try
                 {
+                    if (CheckPause(report)) break;
                     var target = _host.RandomAddress(adapter, entry.Mode, entry.Force02);
                     var result = _host.Change(adapter, target, "schedule", "random", _config.Agent.RollbackSeconds);
                     if (result.Success)
@@ -335,6 +352,27 @@ namespace Dzmac.Core.Automation
             file.Backoff[adapterId] = new AdapterBackoff { Failures = state.Failures, UntilUtc = state.BackoffUntilUtc, RefusedKey = state.RefusedKey };
         }
 
+        // Recheck before each change because another adapter's reconnect can take a full minute.
+        // Leave an in-flight operation free to finish or roll back.
+        private bool CheckPause(TickReport report)
+        {
+            if (report.Paused) return true;
+            try
+            {
+                var status = _host.Pause;
+                if (!status.IsPaused) return false;
+                report.Messages.Add(status.Description);
+            }
+            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
+            {
+                report.Failures++;
+                Say(report, "error", "Automation blocked. Cannot read the pause setting. " + ex.Message);
+            }
+
+            report.Paused = true;
+            return true;
+        }
+
         private void Say(TickReport report, string level, string message)
         {
             report.Messages.Add(message);
@@ -347,11 +385,12 @@ namespace Dzmac.Core.Automation
             var first = true;
             while (!cancel.IsCancellationRequested)
             {
-                var evt = first && (_file ??= _host.LoadState()).LastBootId != _host.BootId ? AgentEvent.Boot : AgentEvent.Tick;
+                var evt = first && _host.LoadState().LastBootId != _host.BootId ? AgentEvent.Boot : AgentEvent.Tick;
                 first = false;
                 try
                 {
-                    onTick?.Invoke(Tick(evt));
+                    var report = Tick(evt);
+                    onTick?.Invoke(report);
                 }
                 catch (Exception ex) when (ex is DzmacException || ex is InvalidOperationException || ex is IOException || ex is UnauthorizedAccessException
                     || ex is System.Management.ManagementException || ex is System.ComponentModel.Win32Exception || ex is System.Net.NetworkInformation.NetworkInformationException)

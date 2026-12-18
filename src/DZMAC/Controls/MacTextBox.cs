@@ -2,6 +2,7 @@ using System;
 using System.ComponentModel;
 using System.Drawing;
 using System.Windows.Forms;
+using Dzmac.Forms;
 
 namespace Dzmac.Controls
 {
@@ -72,7 +73,7 @@ namespace Dzmac.Controls
             }
 
             // TMAC's separators stay black when the field is disabled (preset editor, VM December 7).
-            using var pen = new Pen(SystemColors.WindowText);
+            using var pen = new Pen(DesktopTheme.IsDark ? DesktopTheme.Text : SystemColors.WindowText);
             foreach (var (x, width) in TmacSeparators)
             {
                 e.Graphics.DrawLine(pen, x, 8, x + width - 1, 8);
@@ -366,7 +367,7 @@ namespace Dzmac.Controls
         private void MacTextBox_EnabledChanged(object sender, EventArgs e)
         {
             var lbl = (UserControl)sender;
-            lbl.BackColor = lbl.Enabled ? SystemColors.Window : SystemColors.Control;
+            lbl.BackColor = lbl.Enabled ? DesktopTheme.Field : DesktopTheme.Surface;
         }
 
         private void Box_Enter(object sender, EventArgs e)
@@ -378,7 +379,7 @@ namespace Dzmac.Controls
         private void Label1_EnabledChanged(object sender, EventArgs e)
         {
             var lbl = (Label)sender;
-            lbl.BackColor = lbl.Enabled ? SystemColors.Window : SystemColors.Control;
+            lbl.BackColor = lbl.Enabled ? DesktopTheme.Field : DesktopTheme.Surface;
         }
 
         private void Box_Exit(object sender, EventArgs e)

@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
+using Dzmac.Forms;
 
 namespace Dzmac.Controls
 {
@@ -120,13 +121,13 @@ namespace Dzmac.Controls
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            g.Clear(Color.White);
+            g.Clear(BackColor);
             // The dots sit 2 px right of and below the label origin in TMAC (VM pixels, December 7).
-            TextRenderer.DrawText(g, Dots, _dotFont, new Point(2, 2), Enabled ? Color.Black : SystemColors.GrayText, Color.White,
+            TextRenderer.DrawText(g, Dots, _dotFont, new Point(2, 2), Enabled ? ForeColor : DesktopTheme.Muted, BackColor,
                 TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
             using var shadow = new Pen(Shadow);
             using var dark = new Pen(Dark);
-            using var light = new Pen(Light);
+            using var light = new Pen(DesktopTheme.IsDark ? DesktopTheme.Edge : Light);
             g.DrawLine(shadow, 0, 0, 0, 20);
             g.DrawLine(shadow, 0, 0, 129, 0);
             g.DrawLine(dark, 1, 1, 1, 19);

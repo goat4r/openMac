@@ -165,6 +165,7 @@ namespace Dzmac.Forms
             }
             BindPreferences();
             UpdateSelectionState();
+            InitializeDesktopTheme();
         }
 
         internal List<NetworkConnection>? NetworkConnections { get; set; }
@@ -658,6 +659,7 @@ namespace Dzmac.Forms
             };
             _notificationArea = new NotificationArea(this, _preferences.ShowTrayIcon, _preferences.AnimateTrayIcon, trayCommands);
             components.Add(_notificationArea);
+            ConfigureAutomationTray();
 
             _showTrayIconItem = new ToolStripMenuItem("System Tray &Icon")
             {
@@ -1482,6 +1484,7 @@ namespace Dzmac.Forms
             var options = DesktopPreferences.Read(_preferencesPath, Settings.Default.ShowAllAdapters);
             ShowAllAdaptersItem!.Checked = options.AllAdapters;
             _protectConnection.Checked = options.CheckConnection;
+            DesktopTheme.PreferDark = options.DarkMode;
         }
 
         private void ConfigureV1Surface()
@@ -2478,6 +2481,8 @@ namespace Dzmac.Forms
         {
             var hasSelection = _selected is not null && !_selected.Adapter.InspectionOnly && !_selected.Adapter.IsDisabledDevice;
             var enableActions = _selected?.CanConfigure == true && !_isRefreshing;
+            _privateNetworkLink.Enabled = enableActions && _selected!.Enabled && _selected.Adapter.IsPhysicalAdapter &&
+                !_savingNetworkRule && !_changingMac && !_applyingPreset && !_changingAdapterState && !_changingIpSettings;
             UpdatePresetNetworkActions();
 
             // TMAC: Change Now! is disabled until the boxes are edited; Restore Original only while the address is changed.

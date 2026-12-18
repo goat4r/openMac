@@ -1,6 +1,6 @@
 # OpenMAC 1.3.0 plan (public edition)
 
-**December 14 checkpoint.** The local preview builds. The numbered items below record the original scope. Some features are excluded from this build. See [verification and remaining gaps](verification-1.3.md) for the current status. The public release is pending owner approval.
+**December 18 checkpoint.** The local preview builds. The numbered items below record the original scope. Some features are excluded from this build. See [verification and remaining gaps](verification-1.3.md) for the current status. The public release is pending owner approval.
 
 Branch `release-1.3` (worktree `lab/openmac-1.3`), cut from public `main` at `acedbec`.
 Ships as one release, 1.3.0, after VM testing. Nothing is pushed or released without the owner's go-ahead.
@@ -87,7 +87,7 @@ installer build, then ask the owner before pushing to `main` and publishing v1.3
 
 ## Current preview scope
 
-The latest local build passed 333 automated tests and 76 installed console cases. Separate VM checks covered disabled adapters, IP-only tunnels, link recovery and cached WinGet and Scoop packages. The console can now create and edit network presets, manage individual IP addresses, gateways and DNS entries, sample traffic, and share the adapter filter and connection preferences with the desktop. The support export includes recent Windows event metadata. The hotspot check consults the Windows tethering API before using Wi-Fi Direct as a fallback. Recovery waits for the requested interval and verifies the live address after undo.
+The December 18 desktop build passed 399 automated tests and 88 installed console cases. Tools → Automation manages rules, schedules, pause and the agent. The Information tab can save a stable rule. The desktop has a persistent light/dark switch. Separate VM checks covered disabled adapters, IP-only tunnels, link recovery and cached WinGet and Scoop packages. The console can now create and edit network presets, manage individual IP addresses, gateways and DNS entries, sample traffic, and share the adapter filter and connection preferences with the desktop. The support export includes recent Windows event metadata. The hotspot check consults the Windows tethering API before using Wi-Fi Direct as a fallback. Recovery waits for the requested interval and verifies the live address after undo.
 
 | Original request | Preview behavior |
 |---|---|
@@ -96,7 +96,7 @@ The latest local build passed 333 automated tests and 76 installed console cases
 | User interface and scripting | Classic desktop, tray history, restore and support, a console with JSON results, and an inspection command on the clipboard |
 | Diagnostics | Driver and address information, event metadata, IPv6 privacy status and Mobile Hotspot status |
 | Automation | Per-network rules (Wi-Fi name, router or any network; fixed, stable per network, random per connection or factory), schedules (boot, sign-in, every 15 minutes to 365 days) and an opt-in SYSTEM agent with recovery, backoff and a change cap. Computer name and DHCPv6 identifier changes with restore, IPv6 privacy hardening and experimental hotspot address sync |
-| Exclusions | No GUI editor for rules and schedules (console only). No one-click rotation in the tray. Hotspot sync is unverified on real Wi-Fi hardware |
+| Exclusions | Background notifications, undo and preset preview are still planned. No one-click rotation in the tray. Hotspot sync is unverified on real Wi-Fi hardware |
 | Distribution | Unsigned local preview. Signing needs owner configuration. Publishing requires approval |
 
 See [the verification record](verification-1.3.md) for test details and limitations.

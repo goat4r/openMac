@@ -27,6 +27,9 @@ foreach($line in 'dhcp 1 disable --dry-run','dhcp 1 disable --ipv6 --dry-run','p
 foreach($line in @(
     'help preset', 'traffic 1 --count 2', 'list --all', 'gui --dry-run', 'gui copy.tpf --dry-run',
     'help gui', 'support-info', 'update download --dry-run', 'update install --dry-run',
+    'agent status', 'rule list', 'schedule list', 'settings set dark-mode true --dry-run',
+    'agent pause 1h --dry-run', 'agent pause restart --dry-run', 'agent pause indefinite --dry-run',
+    'agent resume --dry-run',
     'settings set all-adapters false --dry-run', 'settings set check-connection true --dry-run',
     'preset create Lab --ip4 192.0.2.4/24 --ip6 2001:db8::1/64 --dns4 192.0.2.2,192.0.2.3 --output lab.tpf',
     'preset edit Lab --file lab.tpf --ip4 dhcp --dns4 clear --output edited.tpf',
@@ -37,6 +40,11 @@ Test-Verb 'gui missing.tpf --dry-run' 1
 Test-Verb 'gui report.txt --dry-run' 2
 Test-Verb 'list --all --physical' 2
 Test-Verb 'update install' 2
+Test-Verb 'agent pause invalid --dry-run' 2
+Test-Verb 'preset create Bad --ip4 0.1.2.3/24 --output bad.tpf' 2
+Test-Verb 'preset create Bad --ip4 192.0.2.5/0 --output bad.tpf' 2
+Test-Verb 'preset create Bad --ip6 2001:db8::1/0 --output bad.tpf' 2
+if (Test-Path bad.tpf) {throw 'Invalid address created a preset file'}
 Test-Verb 'ip 1 add 192.0.2.1/33 --dry-run' 2
 Test-Verb 'gateway 1 up 192.0.2.1 --dry-run' 2
 Test-Verb 'dns 1 add invalid --dry-run' 2

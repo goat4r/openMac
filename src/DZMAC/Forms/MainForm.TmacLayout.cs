@@ -85,6 +85,8 @@ namespace Dzmac.Forms
             };
             _whyLabel.Click += (_, _) => WikiLink_LinkClicked(WikiLink, new LinkLabelLinkClickedEventArgs(WikiLink.Links.Count > 0 ? WikiLink.Links[0] : new LinkLabel.Link()));
             ChangeMacAddressGroup!.Controls.Add(_whyLabel);
+            ChangeMacAddressGroup.Controls.Add(_privateNetworkLink);
+            _privateNetworkLink.LinkClicked += async (_, _) => await SavePrivateNetworkRuleAsync();
             WikiLink.Visible = false;
             ApplyReferenceFont(_whyLabel, underline: true);
             _tabPainter = new TmacTabPainter(InfoTabs!, _tmacListFont);
@@ -255,14 +257,15 @@ namespace Dzmac.Forms
             // Change MAC Address (12,268).
             In(macTextBox!, 12, 268, 20, 285, 184, 20);
             In(RandomMacButton!, 12, 268, 204, 285, 145, 20);
-            In(VendorComboBox!, 12, 268, 20, 309, 329, 21);
-            In(AutoStartCheckBox!, 12, 268, 20, 335, 329, 13);
-            In(PersistentAddressCheckBox!, 12, 268, 20, 353, 225, 13);
-            In(ZeroTwoCheckBox!, 12, 268, 20, 372, 241, 13);
-            In(_whyLabel!, 12, 268, 224, 372, 28, 13);
+            In(VendorComboBox!, 12, 268, 20, 307, 329, 21);
+            In(AutoStartCheckBox!, 12, 268, 20, 330, 329, 16);
+            In(PersistentAddressCheckBox!, 12, 268, 20, 346, 225, 16);
+            In(ZeroTwoCheckBox!, 12, 268, 20, 362, 241, 16);
+            In(_whyLabel!, 12, 268, 224, 362, 28, 13);
             _whyLabel!.BringToFront();
-            In(ChangeMacButton!, 12, 268, 20, 392, 105, 20);
-            In(RestoreMacButton!, 12, 268, 132, 392, 105, 20);
+            In(ChangeMacButton!, 12, 268, 20, 378, 105, 20);
+            In(RestoreMacButton!, 12, 268, 132, 378, 105, 20);
+            In(_privateNetworkLink, 12, 268, 20, 400, 329, 16);
             macTextBox!.UseTmacLayout();
 
             // Traffic (364,273): the chart's visible part, then the readout list.

@@ -1,10 +1,38 @@
 # OpenMAC 1.3.0 preview verification
 
-December 14, 2026 · Windows 10 Enterprise evaluation VM · .NET Framework 4.8.1
+December 18, 2026 · Windows 10 Enterprise evaluation VM · .NET Framework 4.8.1
 
-**Local, unsigned preview.** Nothing was pushed, tagged, submitted for signing or published.
+**Local, unsigned preview.** No push, tag, signing request or publication. The installer and ZIP in this folder replace the December 14 preview. The historical checks below refer to earlier packages.
 
-## Final build
+## December 18 desktop build
+
+| Check | Result |
+|---|---|
+| Release build | Zero compiler warnings or errors. WiX emitted ICE61 because setup allows same-version replacement. |
+| Automated suite | All 400 tests passed on the build machine and again in the VM. Zero failed or skipped in either run. Includes the updater, elevated output and preset validation regressions. |
+| Installed console | All 88 checks passed, plus preset rename and read-back. These include supported commands, rejected inputs, exit codes, reports and dry runs. |
+| Setup | Exit 0. The previous preset file retained its hash. The installed desktop, console, x86 helper, two guides and vendor database matched the portable ZIP by SHA-256. |
+| Distribution | WinGet validated the manifest. Both package hashes matched SHA256SUMS.txt and the corresponding WinGet and Scoop manifests. Package manager installs were last exercised on December 14. |
+| Desktop | The crescent changed the theme. The private-address shortcut confirmed a stable rule on spare Ethernet 3, offered the Agent tab and left the agent uninstalled. The CLI saw the saved rule and the pause set from the dialog. A paused pass reported zero changes. |
+| Restart | With the agent installed and paused, a full Windows restart cleared the pause. The agent started again. Both the installed and portable consoles reported the same unpaused state. Both adapters stayed up. |
+| Other pause modes | One-hour and indefinite pauses each blocked a pass. Agent removal and explicit resume succeeded. The one-hour expiry boundary was tested with a simulated clock. |
+| Shutdown | The VM exited with code 0 after a power-down request. The final disk check found no errors. No host adapter settings were changed. |
+
+The desktop pass also exercised the rule editor, preview, enable switch, six-hour schedule creation, tray pause, manual schedule blocking, agent installation, start, stop and removal, keyboard theme switching and preference persistence. These checks used earlier builds from the same pass. Screenshots with a **3** suffix and logs for build **ui3** represent the final package.
+
+### Fixes verified during the pass
+
+- The pause menu could close too early and a checkbox event could replay. The desktop now keeps the menu alive and avoids repeating the edit.
+- Support diagnostics could crash when Windows failed to load hotspot metadata. The app falls back to checking Wi-Fi Direct adapters. Support export and hotspot status passed in the wired VM.
+- A Windows boot identifier repeated after a full restart. The new implementation records a token in a volatile machine registry key. Windows discards it on a full restart. Reading status never creates a key. Fast Startup may preserve a session across shutdown, so use **Restart** to end this pause.
+
+The first restart with the fix required relaunching QEMU after a hypervisor exit. The repeat used QEMU's controlled exit on reset and a fresh launch of the same disk. The before and after logs show the Windows boot times, the unchanged on-disk pause marker and the resulting agent status. The final runs used a fresh overlay directly on the base VM after a previous overlay entered Automatic Repair.
+
+### Repeat the restart check
+
+In a disposable Windows VM with no configured rules or schedules, install setup and the optional agent. Run `omac agent pause restart` from an elevated console. Confirm `omac agent status --json` shows a running, paused agent. Restart Windows, sign in and check for a running agent with `paused` set to false. Remove the optional agent after the test.
+
+## Historical checks from December 14
 
 | Check | Result |
 |---|---|
@@ -19,7 +47,7 @@ December 14, 2026 · Windows 10 Enterprise evaluation VM · .NET Framework 4.8.1
 
 Both package managers used their real clients and unmodified manifests with locally cached files. The VM was isolated. WinGet could not refresh its source and used the cached catalog. Windows SmartScreen could not reach its service and prompted before running the unsigned setup. This run does not establish unattended installation or public download availability.
 
-## Network checks
+### Network checks from December 14
 
 - The installed console applied two IPv4 addresses, IPv6 and ordered DNS on the spare adapter. It added and removed individual addresses and a gateway, reordered DNS, sampled traffic and restored DHCP. The VM management connection was separate.
 - A delayed simulated link loss during a 12-second observation window produced the expected `rolled_back` result and exit code 1. History recorded successful recovery. After reconnecting, the original address was in use with no override and the spare had its DHCP address again. Both adapters reported 1 Gbps. The test used the spare's factory address throughout.
@@ -30,9 +58,9 @@ Both package managers used their real clients and unmodified manifests with loca
 
 The prior preview also passed an upgrade from 1.2.5, seed recovery, release lookup, clipboard, history, support export, menu and settings checks. The console matrix covers JSON, exit codes, dry runs, preset field preservation and selected identifiers in the support export.
 
-## Rules, schedules and the agent (December 18)
+## Earlier December 18 agent checks
 
-`tools/Test-Agent.ps1` ran as SYSTEM in the Windows 10 VM against two builds of the final installer (A `1782A5BBB957CAAA…`, B `3C4E137F6E5A31B8…`, different product codes). It changed only the spare adapter (Ethernet 2, e1000, factory `52-54-00-AA-BB-CC`). The management adapter kept its address and link throughout. 22 of 22 checks passed:
+`tools/Test-Agent.ps1` ran as SYSTEM in the Windows 10 VM against two earlier installer builds (A `1782A5BBB957CAAA…`, B `3C4E137F6E5A31B8…`, different product codes). It changed only the spare adapter (Ethernet 2, e1000, factory `52-54-00-AA-BB-CC`). The management adapter kept its address and link throughout. 22 of 22 checks passed:
 
 | Check | Result |
 |---|---|
@@ -50,7 +78,7 @@ The prior preview also passed an upgrade from 1.2.5, seed recovery, release look
 | Upgrade | Setup B upgraded A with exit 0 while the agent ran; the agent was stopped before `omac.exe` was replaced and running again afterwards |
 | Removal | `msiexec /x` exited 0, removed both tasks and the process, and kept `automation.json` and `secret.key`. Reinstalling did not bring the agent back |
 
-Earlier runs in this session found and fixed four defects: `agent status` crashed reading the task's program (late-bound `Item` is a property), a damaged `DateTimeStyles` combination broke loading saved rules, the ACL check counted inherit-only entries on `C:\`, and the upgrade failed with Windows Installer error 2613 because a deferred action ran before RemoveExistingProducts. The VM run ran as SYSTEM. An upgrade started without elevation relies on the old version's removal stopping the agent, which only versions with this change do. Real Wi-Fi (SSID rules, Intel and other drivers, Mobile Hotspot sync) is untested: the VM has wired adapters only.
+Earlier runs in this session found and fixed four defects: `agent status` crashed reading the task's program (late-bound `Item` is a property), a damaged `DateTimeStyles` combination broke loading saved rules, the ACL check counted inherit-only entries on `C:\`, and the upgrade failed with Windows Installer error 2613 because a deferred action ran before RemoveExistingProducts. The VM tests ran as SYSTEM. An upgrade started without elevation relies on the old version's removal stopping the agent, which only versions with this change do. Real Wi-Fi (SSID rules, Intel and other drivers, Mobile Hotspot sync) is untested: the VM has wired adapters only.
 
 ## Repeating the VM checks
 
@@ -59,9 +87,11 @@ Use `tools/Test-Installed.ps1`, `tools/Test-DisabledAdapter.ps1` and `tools/Test
 ## Remaining limits
 
 - The emulated USB device loaded as a serial port. USB network adapter removal and actual deletion of a removed adapter's registry records remain unverified. No registry cleanup was performed.
-- Active tethering, physical Wi-Fi changes, VPN reconfiguration, switching to a different hardware address, unattended UAC and a newer public upgrade were not exercised. Recovery checks local link and IP state and a previously responsive gateway where available. Internet availability can still vary.
+- Active Mobile Hotspot, physical Wi-Fi identification and changes, VPN reconfiguration, unattended UAC and a newer public upgrade were not exercised. Recovery checks local link and IP state and a previously responsive gateway where available. Internet availability can still vary.
 - GitHub Actions and signing were not run. Release URLs are prospective. Regenerate hashes and manifests after signing. Owner approval is required before publishing.
-- The preview excludes per-network identity rules, scheduled rotation or reapplication, a logon agent, linked computer-name or DHCP identifier changes and hotspot address cloning. Tray actions cover history, restore and support. The clipboard shortcut copies an inspection command. Console preset editing covers IP, gateway, DNS and proxy fields plus original or excluded address mode. Desktop automation is partial.
+- The final restart check used an empty rule and schedule list. The separate paused desktop check used an enabled rule.
+- Native Windows menus, prompts and some controls use system colors. Windows high contrast takes precedence. High-DPI layouts and high contrast still need visual checks on target systems.
+- Desktop items 1–4 and the theme switch are implemented. The remaining proposals include notifications, driver warnings, preset previews and undo.
 
 ## Using the files
 

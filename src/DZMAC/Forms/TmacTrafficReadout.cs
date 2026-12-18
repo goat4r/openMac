@@ -48,8 +48,8 @@ namespace Dzmac.Forms
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            g.Clear(Color.FromArgb(248, 248, 248));
-            using (var grid = new Pen(Color.FromArgb(240, 240, 240)))
+            g.Clear(DesktopTheme.IsDark ? DesktopTheme.Field : Color.FromArgb(248, 248, 248));
+            using (var grid = new Pen(DesktopTheme.Grid))
             {
                 for (var y = 1; y < Height - 1; y += 14)
                 {
@@ -69,9 +69,11 @@ namespace Dzmac.Forms
             {
                 var old = SelectObject(hdc, NativeFont);
                 SetBkMode(hdc, 1);
+                var receive = DesktopTheme.IsDark ? Color.FromArgb(255, 137, 143) : Received;
+                var send = DesktopTheme.IsDark ? Color.FromArgb(112, 214, 158) : Sent;
                 for (var row = 0; row < 4; row++)
                 {
-                    SetTextColor(hdc, ColorTranslator.ToWin32(row < 2 ? Received : Sent));
+                    SetTextColor(hdc, ColorTranslator.ToWin32(row < 2 ? receive : send));
                     var top = 2 + 14 * row;
                     var label = new RECT { left = 5, top = top, right = 54, bottom = top + 13 };
                     DrawTextW(hdc, Labels[row], -1, ref label, 0x20 | 0x800);

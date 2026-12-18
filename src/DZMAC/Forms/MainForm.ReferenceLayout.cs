@@ -12,7 +12,7 @@ namespace Dzmac.Forms
         private static readonly Color ReferencePanelColor = Color.FromArgb(240, 240, 240);
         private static readonly Color TrafficReadoutBackground = Color.FromArgb(248, 248, 248);
         private static readonly Color TrafficReceiveTextColor = Color.FromArgb(192, 0, 0);
-        private static readonly Color TrafficSendPlotColor = Color.FromArgb(10, 128, 10);
+        private static Color TrafficSendPlotColor => DesktopTheme.IsDark ? Color.FromArgb(112, 214, 158) : Color.FromArgb(10, 128, 10);
         private static readonly Color TrafficBaselineColor = Color.FromArgb(100, 100, 100);
 
         // The exact copy draws TMAC's classic controls natively (MainForm.TmacLayout.cs) instead of imitating them.
@@ -249,7 +249,7 @@ namespace Dzmac.Forms
             const int rowHeight = 17;
             var top = Items.Count > 0 ? GetItemRect(0).Top : rowHeight;
             using var g = CreateGraphics();
-            using var pen = new Pen(Color.FromArgb(240, 240, 240));
+            using var pen = new Pen(DesktopTheme.Grid);
             var width = ClientSize.Width;
             var height = ClientSize.Height;
             var columnsRight = 0;
@@ -300,8 +300,8 @@ namespace Dzmac.Forms
 
             var selected = args.Item.Selected;
             var focused = selected && Focused;
-            var background = focused ? SystemColors.Highlight : selected ? SystemColors.Control : SystemColors.Window;
-            var foreground = focused ? SystemColors.HighlightText : SystemColors.WindowText;
+            var background = focused ? DesktopTheme.Selection : selected ? DesktopTheme.Raised : DesktopTheme.Field;
+            var foreground = focused ? SystemColors.HighlightText : DesktopTheme.IsDark ? DesktopTheme.Text : SystemColors.WindowText;
             using (var fill = new SolidBrush(background))
             {
                 args.Graphics.FillRectangle(fill, area);
@@ -310,7 +310,8 @@ namespace Dzmac.Forms
             // TMAC leaves the check box area of a selected row white; the highlight starts 18 px into the first column.
             if (args.ColumnIndex == 0 && selected)
             {
-                args.Graphics.FillRectangle(SystemBrushes.Window, area.Left, area.Top, 18, area.Height);
+                using var gutter = new SolidBrush(DesktopTheme.Field);
+                args.Graphics.FillRectangle(gutter, area.Left, area.Top, 18, area.Height);
             }
 
             var textLeft = area.Left + 6;
@@ -319,20 +320,22 @@ namespace Dzmac.Forms
                 var box = new Rectangle(area.Left + 4, area.Top + 2, 13, 13);
                 using (var frame = new Pen(Color.FromArgb(128, 128, 128)))
                 {
-                    args.Graphics.FillRectangle(Brushes.White, box);
+                    using var boxFill = new SolidBrush(DesktopTheme.IsDark ? DesktopTheme.Raised : Color.White);
+                    args.Graphics.FillRectangle(boxFill, box);
                     args.Graphics.DrawRectangle(frame, box.X, box.Y, 12, 12);
                     args.Graphics.DrawRectangle(frame, box.X + 1, box.Y + 1, 10, 10);
                 }
 
                 if (args.Item.Checked)
                 {
+                    using var tick = new SolidBrush(DesktopTheme.IsDark ? DesktopTheme.Accent : Color.Black);
                     for (var row = 0; row < TickRows.Length; row++)
                     {
                         for (var col = 0; col < TickRows[row].Length; col++)
                         {
                             if (TickRows[row][col] == '#')
                             {
-                                args.Graphics.FillRectangle(Brushes.Black, box.X + 3 + col, box.Y + 3 + row, 1, 1);
+                                args.Graphics.FillRectangle(tick, box.X + 3 + col, box.Y + 3 + row, 1, 1);
                             }
                         }
                     }

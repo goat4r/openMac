@@ -10,6 +10,7 @@ namespace Dzmac.Core
     {
         internal bool AllAdapters { get; set; } = true;
         internal bool CheckConnection { get; set; } = true;
+        internal bool DarkMode { get; set; }
 
         internal static DesktopPreferences Read(string settingsPath, bool allAdapters = true)
         {
@@ -19,8 +20,15 @@ namespace Dzmac.Core
                 var path = settingsPath + ".options";
                 if (!File.Exists(path)) return defaults;
                 var text = File.ReadAllLines(path);
-                if (text.Length == 2 && bool.TryParse(text[0], out var all) && bool.TryParse(text[1], out var check))
-                    return new DesktopPreferences { AllAdapters = all, CheckConnection = check };
+                // Two-line files from older versions retain the original light appearance.
+                if ((text.Length == 2 || text.Length == 3) && bool.TryParse(text[0], out var all) && bool.TryParse(text[1], out var check))
+                {
+                    return new DesktopPreferences
+                    {
+                        AllAdapters = all, CheckConnection = check,
+                        DarkMode = text.Length == 3 && bool.TryParse(text[2], out var dark) && dark
+                    };
+                }
                 Diagnostics.Warning("preferences_invalid", "Invalid desktop preferences. Using defaults.");
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is SecurityException)
@@ -37,7 +45,7 @@ namespace Dzmac.Core
             var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                File.WriteAllLines(temp, new[] { AllAdapters.ToString(), CheckConnection.ToString() });
+                File.WriteAllLines(temp, new[] { AllAdapters.ToString(), CheckConnection.ToString(), DarkMode.ToString() });
                 if (File.Exists(path)) File.Replace(temp, path, null);
                 else File.Move(temp, path);
             }

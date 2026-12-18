@@ -73,6 +73,7 @@ namespace Dzmac.Forms
             {
                 PlaceTmacControls();
                 TmacDialog.Style(this);
+                DesktopTheme.Apply(this);
                 TmacDialog.CenterOnScreen(this);
             };
             HandleCreated += (_, _) => TmacDialog.ShowCues(this);

@@ -20,6 +20,8 @@ namespace Dzmac.Core.Automation
 
         public DateTime UtcNow => DateTime.UtcNow;
 
+        public PauseStatus Pause => AutomationPause.GetStatus();
+
         public string BootId
         {
             get

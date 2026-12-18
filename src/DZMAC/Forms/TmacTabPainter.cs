@@ -108,10 +108,10 @@ namespace Dzmac.Forms
             var width = _tabs.Width;
             var height = _tabs.Height;
             var selected = _tabs.SelectedIndex;
-            using var white = new Pen(Color.White);
-            using var shadow = new Pen(Shadow);
-            using var dark = new Pen(Dark);
-            using (var face = new SolidBrush(SystemColors.Control))
+            using var white = new Pen(DesktopTheme.IsDark ? DesktopTheme.Edge : Color.White);
+            using var shadow = new Pen(DesktopTheme.IsDark ? DesktopTheme.Field : Shadow);
+            using var dark = new Pen(DesktopTheme.IsDark ? DesktopTheme.Edge : Dark);
+            using (var face = new SolidBrush(DesktopTheme.Surface))
             {
                 // Everything outside the page area; the pages paint themselves inside.
                 var page = _tabs.DisplayRectangle;
@@ -153,7 +153,8 @@ namespace Dzmac.Forms
             g.Flush();
             var old = SelectObject(hdc, _font);
             SetBkMode(hdc, 1);
-            SetTextColor(hdc, ColorTranslator.ToWin32(SystemColors.ControlText));
+            var ink = ColorTranslator.ToWin32(DesktopTheme.Text);
+            SetTextColor(hdc, ink);
             for (var i = 0; i < Tabs.Length && i < _tabs.TabCount; i++)
             {
                 var top = i == selected ? 5 : 6;
@@ -171,7 +172,7 @@ namespace Dzmac.Forms
                     {
                         if (((x + y) & 1) == 1)
                         {
-                            SetPixel(hdc, x, y, 0);
+                            SetPixel(hdc, x, y, ink);
                         }
                     }
                 }
@@ -182,7 +183,7 @@ namespace Dzmac.Forms
                     {
                         if (((x + y) & 1) == 1)
                         {
-                            SetPixel(hdc, x, y, 0);
+                            SetPixel(hdc, x, y, ink);
                         }
                     }
                 }
@@ -194,13 +195,14 @@ namespace Dzmac.Forms
             var (left, right) = Bounds(index);
             var top = isSelected ? 0 : 2;
             var bottom = isSelected ? 20 : 19;
-            using (var face = new SolidBrush(SystemColors.Control))
+            using (var face = new SolidBrush(DesktopTheme.IsDark && !isSelected ? DesktopTheme.Field : DesktopTheme.Surface))
             {
                 g.FillRectangle(face, left, top, right - left + 1, 20 - top);
             }
 
             g.DrawLine(white, left, top + 2, left, bottom);
-            g.FillRectangle(Brushes.White, left + 1, top + 1, 1, 1);
+            using var tip = new SolidBrush(white.Color);
+            g.FillRectangle(tip, left + 1, top + 1, 1, 1);
             g.DrawLine(white, left + 2, top, right - 2, top);
             using (var corner = new SolidBrush(dark.Color))
             {

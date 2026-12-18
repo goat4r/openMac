@@ -59,7 +59,7 @@ Adapter tools:
 Maintenance:
   settings [show|set <key> <true|false>|import <file>|export <file>]
       Read or change updates, tray, animation, association, kilobytes,
-      all-adapters or check-connection.
+      all-adapters, check-connection or dark-mode.
   vendor [status|lookup <prefix>|search <name>|update] [--count N]
       Search the IEEE vendor list or refresh it.
   update [check|download|install --yes]
@@ -96,6 +96,8 @@ Automation:
   agent [status]
   agent install|uninstall --yes
   agent start|stop
+  agent pause 1h|restart|indefinite
+  agent resume
   agent once [--event tick|boot|logon] [--service]
   agent run [--service]
       The background agent applies rules and schedules. install adds two tasks that run as SYSTEM.
@@ -163,8 +165,10 @@ Working with the console
     Manual proxy changes apply to the current Windows user.
 
     Settings keys are updates, tray, animation, association, kilobytes,
-    all-adapters and check-connection. The last two are desktop switches
-    stored separately. Legacy settings import and export cover the first five.
+    all-adapters, check-connection and dark-mode. The last three are desktop
+    switches stored separately. Legacy export and import cover the first five.
+    Use the moon or sun beside the tabs to switch themes, or press Ctrl+Shift+L.
+    Windows high contrast takes precedence over the saved theme.
     Close the GUI before saving preferences. Reopen it to read new settings.
     Use a new destination for exports. Network reports include identifiers.
     Review all files before sharing. No report is uploaded automatically.
@@ -240,6 +244,15 @@ Rules, schedules and the agent
     omac schedule add daily --adapter kind:physical --on every:24h --mode vendor
     omac agent install --yes
     omac agent status
+
+    To pause rules and schedules for an hour, run omac agent pause 1h. Use
+    omac agent pause restart to pause until Windows restarts or omac agent
+    pause indefinite to wait for omac agent resume. These commands need
+    administrator rights. The pause applies across the computer, including
+    one-off passes and schedule run. A change in progress finishes normally.
+    Rule previews remain available. The agent checks again on its next pass
+    and may then run overdue interval schedules. A pause is independent of
+    the configuration and survives stopping or restarting the agent.
 
     A rule names an adapter (a connection or kind:wifi, kind:ethernet or
     kind:physical) and a network: a Wi-Fi network name with --ssid, a router

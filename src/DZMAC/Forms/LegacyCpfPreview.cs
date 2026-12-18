@@ -75,6 +75,7 @@ namespace Dzmac.Forms
             };
             layout.Controls.Add(close, 1, 2);
             CancelButton = close;
+            Load += (_, _) => DesktopTheme.Apply(this);
 
             _details.Columns.Add("Field", 115);
             _details.Columns.Add("Stored value", 260);

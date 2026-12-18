@@ -124,6 +124,7 @@ namespace Dzmac.Cli.Commands
                 "version" or "list" or "restore-all" or "report" or "support-info" => 0,
                 "set" or "dhcp" or "proxy" or "vendor" => 2,
                 "settings" or "preset" or "ip" or "dns" or "gateway" or "privacy" => 3,
+                "agent" when string.Equals(OptionalPositional(0), "pause", StringComparison.OrdinalIgnoreCase) => 2,
                 "rule" or "schedule" or "hotspot" => 2,
                 _ => 1,
             };

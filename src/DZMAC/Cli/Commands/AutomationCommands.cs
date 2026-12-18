@@ -59,27 +59,27 @@ namespace Dzmac.Cli.Commands
                 c.Warn("Many Wi-Fi adapters only accept addresses whose second hex digit is 2, 6, A or E (for example 02-...). If this one refuses it, the rule will be left alone after three tries.");
             }
 
-            var config = AutomationStore.Load();
-            if (config.Rules.Any(r => string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase)))
+            EditConfig(c, "Saving a rule", config =>
             {
-                throw new UsageException($"A rule named '{name}' exists. Remove it first or choose another name.");
-            }
+                if (config.Rules.Any(r => string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase)))
+                {
+                    throw new UsageException($"A rule named '{name}' exists. Remove it first or choose another name.");
+                }
 
-            var twin = config.Rules.FirstOrDefault(r => r.Adapter.Text == rule.Adapter.Text && r.Match.Kind == match.Kind
-                && string.Equals(r.Match.Value, match.Value, StringComparison.Ordinal));
-            if (twin is not null)
-            {
-                throw new UsageException($"Rule '{twin.Name}' already covers the same adapter and network. Remove it first.");
-            }
+                var twin = config.Rules.FirstOrDefault(r => r.Adapter.Text == rule.Adapter.Text && r.Match.Kind == match.Kind
+                    && string.Equals(r.Match.Value, match.Value, StringComparison.Ordinal));
+                if (twin is not null)
+                {
+                    throw new UsageException($"Rule '{twin.Name}' already covers the same adapter and network. Remove it first.");
+                }
 
+                config.Rules.Add(rule);
+            });
             if (c.DryRun)
             {
                 return ManagementCommands.Preview(c, "add rule " + rule.Describe());
             }
 
-            c.RequireAdministrator("Saving a rule");
-            config.Rules.Add(rule);
-            AutomationStore.Save(config);
             var message = $"Rule '{name}' saved. {AgentHint()}";
             var json = CliContext.Ok("ok", message);
             json["rule"] = RuleJson(rule);
@@ -90,26 +90,26 @@ namespace Dzmac.Cli.Commands
         private static int RuleChange(CliContext c, string action)
         {
             var name = Name(c, "rule");
-            var config = AutomationStore.Load();
-            var rule = config.Rules.FirstOrDefault(r => string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase))
-                ?? throw new UsageException($"There is no rule named '{name}'. Run 'omac rule list'.");
+            EditConfig(c, "Changing a rule", config =>
+            {
+                var rule = config.Rules.FirstOrDefault(r => string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase))
+                    ?? throw new UsageException($"There is no rule named '{name}'. Run 'omac rule list'.");
+                name = rule.Name;
+                if (action == "remove")
+                {
+                    config.Rules.Remove(rule);
+                }
+                else
+                {
+                    rule.Enabled = action == "enable";
+                }
+            });
             if (c.DryRun)
             {
-                return ManagementCommands.Preview(c, action + " rule " + rule.Name);
+                return ManagementCommands.Preview(c, action + " rule " + name);
             }
 
-            c.RequireAdministrator("Changing a rule");
-            if (action == "remove")
-            {
-                config.Rules.Remove(rule);
-            }
-            else
-            {
-                rule.Enabled = action == "enable";
-            }
-
-            AutomationStore.Save(config);
-            var message = $"Rule '{rule.Name}' {(action == "remove" ? "removed" : action == "enable" ? "turned on" : "turned off")}.";
+            var message = $"Rule '{name}' {(action == "remove" ? "removed" : action == "enable" ? "turned on" : "turned off")}.";
             c.Result(CliContext.Ok("ok", message), message);
             return ExitCodes.Success;
         }
@@ -197,20 +197,20 @@ namespace Dzmac.Cli.Commands
             }
 
             var schedule = new ScheduleEntry { Name = name, Adapter = spec, AdapterLabel = label, On = trigger, Mode = mode, Force02 = c.Args.Has("02") };
-            var config = AutomationStore.Load();
-            if (config.Schedules.Any(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase)))
+            EditConfig(c, "Saving a schedule", config =>
             {
-                throw new UsageException($"A schedule named '{name}' exists. Remove it first or choose another name.");
-            }
+                if (config.Schedules.Any(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase)))
+                {
+                    throw new UsageException($"A schedule named '{name}' exists. Remove it first or choose another name.");
+                }
 
+                config.Schedules.Add(schedule);
+            });
             if (c.DryRun)
             {
                 return ManagementCommands.Preview(c, "add schedule " + schedule.Describe());
             }
 
-            c.RequireAdministrator("Saving a schedule");
-            config.Schedules.Add(schedule);
-            AutomationStore.Save(config);
             var message = $"Schedule '{name}' saved. {AgentHint()}";
             var json = CliContext.Ok("ok", message);
             json["schedule"] = ScheduleJson(schedule);
@@ -221,26 +221,26 @@ namespace Dzmac.Cli.Commands
         private static int ScheduleChange(CliContext c, string action)
         {
             var name = Name(c, "schedule");
-            var config = AutomationStore.Load();
-            var schedule = config.Schedules.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase))
-                ?? throw new UsageException($"There is no schedule named '{name}'. Run 'omac schedule list'.");
+            EditConfig(c, "Changing a schedule", config =>
+            {
+                var schedule = config.Schedules.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase))
+                    ?? throw new UsageException($"There is no schedule named '{name}'. Run 'omac schedule list'.");
+                name = schedule.Name;
+                if (action == "remove")
+                {
+                    config.Schedules.Remove(schedule);
+                }
+                else
+                {
+                    schedule.Enabled = action == "enable";
+                }
+            });
             if (c.DryRun)
             {
-                return ManagementCommands.Preview(c, action + " schedule " + schedule.Name);
+                return ManagementCommands.Preview(c, action + " schedule " + name);
             }
 
-            c.RequireAdministrator("Changing a schedule");
-            if (action == "remove")
-            {
-                config.Schedules.Remove(schedule);
-            }
-            else
-            {
-                schedule.Enabled = action == "enable";
-            }
-
-            AutomationStore.Save(config);
-            var message = $"Schedule '{schedule.Name}' {(action == "remove" ? "removed" : action == "enable" ? "turned on" : "turned off")}.";
+            var message = $"Schedule '{name}' {(action == "remove" ? "removed" : action == "enable" ? "turned on" : "turned off")}.";
             c.Result(CliContext.Ok("ok", message), message);
             return ExitCodes.Success;
         }
@@ -275,6 +275,9 @@ namespace Dzmac.Cli.Commands
             {
                 case "status":
                     return AgentStatus(c);
+                case "pause":
+                case "resume":
+                    return ChangePause(c, sub);
                 case "install":
                     return AgentInstall(c);
                 case "uninstall":
@@ -287,8 +290,52 @@ namespace Dzmac.Cli.Commands
                 case "run":
                     return AgentRun(c);
                 default:
-                    throw new UsageException("Use status, install, uninstall, start, stop, once or run.");
+                    throw new UsageException("Use status, install, uninstall, start, stop, pause, resume, once or run.");
             }
+        }
+
+        private static int ChangePause(CliContext c, string action)
+        {
+            if (c.Args.Has("event") || c.Args.Has("service"))
+                throw new UsageException("--event and --service cannot be used with pause or resume.");
+
+            var mode = action == "resume" ? PauseMode.None : c.Args.Positional(1, "pause duration").ToLowerInvariant() switch
+            {
+                "1h" => PauseMode.OneHour,
+                "restart" => PauseMode.UntilRestart,
+                "indefinite" => PauseMode.UntilResumed,
+                _ => throw new UsageException("Choose 1h, restart or indefinite."),
+            };
+            if (c.DryRun)
+            {
+                return ManagementCommands.Preview(c, mode switch
+                {
+                    PauseMode.OneHour => "pause rules and schedules for one hour",
+                    PauseMode.UntilRestart => "pause rules and schedules until Windows restarts",
+                    PauseMode.UntilResumed => "pause rules and schedules until resumed",
+                    _ => "resume rules and schedules",
+                });
+            }
+
+            c.RequireAdministrator("Pausing or resuming automation");
+            var status = AutomationPause.Set(mode);
+            var json = CliContext.Ok("ok", status.Description);
+            AddPauseStatus(json, status);
+            c.Result(json, status.Description);
+            return ExitCodes.Success;
+        }
+
+        private static void AddPauseStatus(Dictionary<string, object?> json, PauseStatus status)
+        {
+            json["paused"] = status.IsPaused;
+            json["pauseMode"] = status.Mode switch
+            {
+                PauseMode.OneHour => "1h",
+                PauseMode.UntilRestart => "restart",
+                PauseMode.UntilResumed => "indefinite",
+                _ => "none",
+            };
+            json["pausedUntil"] = status.UntilUtc?.ToString("o", System.Globalization.CultureInfo.InvariantCulture);
         }
 
         private static int AgentStatus(CliContext c)
@@ -309,6 +356,8 @@ namespace Dzmac.Cli.Commands
             }
 
             var json = CliContext.Ok();
+            var pause = AutomationPause.GetStatus();
+            AddPauseStatus(json, pause);
             json["installed"] = resident?.Installed == true;
             json["running"] = resident?.Running == true;
             json["enabled"] = resident?.Enabled == true;
@@ -325,6 +374,7 @@ namespace Dzmac.Cli.Commands
                     ? $"Agent: installed, {(resident.Running ? "running" : "not running")}{(resident.Enabled ? string.Empty : ", disabled")}"
                     : "Agent: not installed (rules and schedules do nothing until you run: omac agent install --yes)",
                 logon?.Installed == true ? "Sign-in task: installed" : "Sign-in task: not installed",
+                pause.Description,
                 $"Rules: {config?.Rules.Count ?? 0}   Schedules: {config?.Schedules.Count ?? 0}",
                 state.LastTickUtc is { } last ? $"Last pass: {last.ToLocalTime():yyyy-MM-dd HH:mm:ss}" + (state.LastMessage is null ? string.Empty : " - " + state.LastMessage) : "Last pass: never",
             };
@@ -483,9 +533,24 @@ namespace Dzmac.Cli.Commands
 
         // --------------------------------------------------------------- helpers
 
+        private static void EditConfig(CliContext c, string operation, Action<AutomationConfig> edit)
+        {
+            if (c.DryRun)
+            {
+                var preview = AutomationStore.Load();
+                edit(preview);
+                preview.Validate();
+                return;
+            }
+
+            c.RequireAdministrator(operation);
+            AutomationStore.Update(edit);
+        }
+
         private static int Report(CliContext c, TickReport report, string nothing)
         {
             var json = report.Failures == 0 ? CliContext.Ok() : CliContext.Error("partial", "Some changes did not work.");
+            json["paused"] = report.Paused;
             json["changes"] = report.Changes;
             json["failures"] = report.Failures;
             json["messages"] = report.Messages.ToList();
@@ -663,6 +728,8 @@ namespace Dzmac.Cli.Commands
             public DateTime UtcNow => _real.UtcNow;
 
             public string BootId => _real.BootId;
+
+            public PauseStatus Pause => _real.Pause;
 
             public DateTime ConfigStamp => _real.ConfigStamp;
 

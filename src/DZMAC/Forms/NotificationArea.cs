@@ -62,6 +62,13 @@ namespace Dzmac.Forms
             RefreshIconVisibility();
         }
 
+        internal void AddAutomationCommands(MenuItem open, MenuItem pause, Action beforePopup)
+        {
+            _menu.MenuItems.Add(1, open);
+            _menu.MenuItems.Add(2, pause);
+            _syncBeforePopup += beforePopup;
+        }
+
         private Action? _syncBeforePopup;
         private NativeWindow? _menuOwner;
 
@@ -89,14 +96,25 @@ namespace Dzmac.Forms
                 return;
             }
 
-            foreach (MenuItem item in _menu.MenuItems)
+            FindCommand(_menu, command)?.PerformClick();
+        }
+
+        // TrackPopupMenuEx returns a leaf ID even when it came from a submenu.
+        internal static MenuItem? FindCommand(Menu menu, int command)
+        {
+            foreach (MenuItem item in menu.MenuItems)
             {
-                if (GetMenuItemID(_menu.Handle, item.Index) == command)
+                if (!item.Enabled || !item.Visible || item.Text == "-") continue;
+                if (item.MenuItems.Count != 0)
                 {
-                    item.PerformClick();
-                    return;
+                    if (FindCommand(item, command) is { } child) return child;
+                }
+                else if (GetMenuItemID(menu.Handle, item.Index) == command)
+                {
+                    return item;
                 }
             }
+            return null;
         }
 
         [DllImport("user32.dll")]

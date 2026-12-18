@@ -94,8 +94,8 @@ namespace Dzmac.Controls
 
             var selected = e.Item.Selected;
             var focused = selected && Focused;
-            var background = focused ? SystemColors.Highlight : selected ? SystemColors.Control : SystemColors.Window;
-            var foreground = focused ? SystemColors.HighlightText : SystemColors.WindowText;
+            var background = focused ? DesktopTheme.Selection : selected ? DesktopTheme.Raised : DesktopTheme.Field;
+            var foreground = focused ? SystemColors.HighlightText : DesktopTheme.IsDark ? DesktopTheme.Text : SystemColors.WindowText;
             using (var fill = new SolidBrush(background))
             {
                 e.Graphics.FillRectangle(fill, area);
@@ -106,26 +106,29 @@ namespace Dzmac.Controls
             {
                 if (selected)
                 {
-                    e.Graphics.FillRectangle(SystemBrushes.Window, area.Left, area.Top, 18, area.Height);
+                    using var gutter = new SolidBrush(DesktopTheme.Field);
+                    e.Graphics.FillRectangle(gutter, area.Left, area.Top, 18, area.Height);
                 }
 
                 var box = new Rectangle(area.Left + 4, area.Top + 2, 13, 13);
                 using (var frame = new Pen(Color.FromArgb(128, 128, 128)))
                 {
-                    e.Graphics.FillRectangle(Brushes.White, box);
+                    using var boxFill = new SolidBrush(DesktopTheme.IsDark ? DesktopTheme.Raised : Color.White);
+                    e.Graphics.FillRectangle(boxFill, box);
                     e.Graphics.DrawRectangle(frame, box.X, box.Y, 12, 12);
                     e.Graphics.DrawRectangle(frame, box.X + 1, box.Y + 1, 10, 10);
                 }
 
                 if (e.Item.Checked)
                 {
+                    using var tick = new SolidBrush(DesktopTheme.IsDark ? DesktopTheme.Accent : Color.Black);
                     for (var row = 0; row < TickRows.Length; row++)
                     {
                         for (var col = 0; col < TickRows[row].Length; col++)
                         {
                             if (TickRows[row][col] == '#')
                             {
-                                e.Graphics.FillRectangle(Brushes.Black, box.X + 3 + col, box.Y + 3 + row, 1, 1);
+                                e.Graphics.FillRectangle(tick, box.X + 3 + col, box.Y + 3 + row, 1, 1);
                             }
                         }
                     }
@@ -201,7 +204,7 @@ namespace Dzmac.Controls
                 }
             }
 
-            using var pen = new Pen(Color.FromArgb(240, 240, 240));
+            using var pen = new Pen(DesktopTheme.Grid);
             var width = ClientSize.Width;
             var height = ClientSize.Height;
             for (var y = top; y < height; y += RowHeight)

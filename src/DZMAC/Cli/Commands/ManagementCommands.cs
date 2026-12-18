@@ -333,7 +333,8 @@ namespace Dzmac.Cli.Commands
                 ["updates"] = prefs.AutomaticUpdatesEnabled, ["tray"] = prefs.ShowTrayIcon,
                 ["animation"] = prefs.AnimateTrayIcon, ["association"] = prefs.CheckFileAssociation,
                 ["kilobytes"] = prefs.ShowSpeedInKBytes,
-                ["all-adapters"] = desktop.AllAdapters, ["check-connection"] = desktop.CheckConnection
+                ["all-adapters"] = desktop.AllAdapters, ["check-connection"] = desktop.CheckConnection,
+                ["dark-mode"] = desktop.DarkMode
             };
             switch (action)
             {
@@ -350,11 +351,13 @@ namespace Dzmac.Cli.Commands
                         throw new UsageException("Choose " + string.Join(", ", fields.Keys) + " and true or false.");
                     fields[key] = enabled;
                     if (key.Equals("all-adapters", StringComparison.OrdinalIgnoreCase) ||
-                        key.Equals("check-connection", StringComparison.OrdinalIgnoreCase))
+                        key.Equals("check-connection", StringComparison.OrdinalIgnoreCase) ||
+                        key.Equals("dark-mode", StringComparison.OrdinalIgnoreCase))
                     {
                         if (c.DryRun) return Preview(c, "Set " + key + " to " + enabled);
                         desktop.AllAdapters = fields["all-adapters"];
                         desktop.CheckConnection = fields["check-connection"];
+                        desktop.DarkMode = fields["dark-mode"];
                         desktop.Save(local);
                         return Done(c, "Saved " + key + ". Reopen OpenMAC to load the change.");
                     }
