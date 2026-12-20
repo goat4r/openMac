@@ -19,19 +19,23 @@ namespace Dzmac.Forms
                 _protectConnection.Checked = !_protectConnection.Checked;
                 SaveDesktopPreferences();
             };
-            return new MenuItem("&Tools", new[]
+            var undo = UndoCommand("gui");
+            var tools = new MenuItem("&Tools", new[]
             {
                 new MenuItem("&Automation...", (_, _) => ShowAutomation()),
                 new MenuItem("-"),
                 new MenuItem("Adapter &details...", (_, _) => AdapterDetails()),
                 new MenuItem("Copy &inspection command", (_, _) => CopyInspection()),
                 new MenuItem("&Change history...", (_, _) => ShowHistory()),
+                undo,
                 new MenuItem("&Restore all...", async (_, _) => await RestoreAllAsync()),
                 new MenuItem("-"), _protectConnection,
                 new MenuItem("Mobile &Hotspot and IPv6 privacy...", (_, _) => ShowNetworkStatus()),
                 new MenuItem("Copy &support info", (_, _) => CopySupport()),
                 new MenuItem("Save support info to &file...", (_, _) => CopySupport(save: true))
             });
+            tools.Popup += (_, _) => RefreshUndo(undo);
+            return tools;
         }
 
         private void SaveDesktopPreferences()
@@ -42,7 +46,8 @@ namespace Dzmac.Forms
                 {
                     AllAdapters = ShowAllAdaptersItem!.Checked,
                     CheckConnection = _protectConnection.Checked,
-                    DarkMode = DesktopTheme.PreferDark
+                    DarkMode = DesktopTheme.PreferDark,
+                    Notifications = _notificationLevel
                 }.Save(_preferencesPath);
             }
             catch (Exception ex) when (ex is System.IO.IOException || ex is UnauthorizedAccessException || ex is System.Security.SecurityException)
@@ -142,26 +147,7 @@ namespace Dzmac.Forms
             catch (Exception ex) { if (!IsDisposed) AppError.Show(ex, this); }
         }
 
-        private void ShowHistory()
-        {
-            using var window = new Form { Icon = Icon, Text = "OpenMAC | Change history", StartPosition = FormStartPosition.CenterParent,
-                ClientSize = new Size(820, 350), MinimizeBox = false, MinimumSize = new Size(540, 230) };
-            var rows = new ListView { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true,
-                GridLines = true, MultiSelect = false, HideSelection = false };
-            var detail = new TextBox { Multiline = true, ReadOnly = true, Dock = DockStyle.Bottom,
-                Height = 64, ScrollBars = ScrollBars.Vertical };
-            foreach (var col in new[] { ("Time", 137), ("Connection", 125), ("Action", 85), ("Previous", 128),
-                ("Live", 128), ("Result", 124), ("Source", 75) }) rows.Columns.Add(col.Item1, col.Item2);
-            foreach (var r in ChangeHistory.Read(500))
-                rows.Items.Add(new ListViewItem(new[] { r.Time.ToString("yyyy-MM-dd HH:mm:ss"), r.Connection,
-                    r.Action, r.Previous ?? "—", r.Live ?? "—", r.Code, r.Source }) { Tag = r.Message });
-            rows.SelectedIndexChanged += (_, _) => detail.Text = rows.SelectedItems.Count > 0 ? rows.SelectedItems[0].Tag as string : "";
-            detail.Text = rows.Items.Count == 0 ? "No changes have been recorded." : "Select a row to read its result.";
-            window.Controls.Add(rows);
-            window.Controls.Add(detail);
-            DesktopTheme.Apply(window);
-            window.ShowDialog(this);
-        }
+        private void ShowHistory() => ShowHistory(null);
 
         private async Task RestoreAllAsync()
         {
