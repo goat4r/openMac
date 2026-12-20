@@ -1432,6 +1432,7 @@ namespace Dzmac.Forms
 
         private void BindSelection()
         {
+            _ = ShowDriverVerdictAsync();
             var hasSelection = _selected is not null;
             if (!hasSelection)
             {
@@ -2329,6 +2330,7 @@ namespace Dzmac.Forms
 
                     return adapters.Select(adapter => new NetworkConnection(adapter, _adminService)).ToList();
                 }, cancellationToken);
+                var showRules = await Task.Run(() => ReadRuleColumn(updatedConnections));
 
                 if (cancellationToken.IsCancellationRequested || IsDisposed)
                 {
@@ -2358,8 +2360,11 @@ namespace Dzmac.Forms
                     NetworkConnections = updatedConnections;
                     RefreshTrafficScope(updatedConnections);
                     ConnectionsGrid.DataSource = NetworkConnections;
+                    ShowRuleColumn(ConnectionsGrid, showRules);
                     ConnectionsGrid.EndUpdate();
                     SizeConnectionColumns();
+                    FitRuleColumn(ConnectionsGrid);
+                    _verdicts.Clear();
                     RestoreSelection(selectedConfigId);
                     BindSelection();
                     MainStatusBar!.Text = $"Loaded {NetworkConnections.Count} adapters.";
@@ -2481,6 +2486,7 @@ namespace Dzmac.Forms
         {
             var hasSelection = _selected is not null && !_selected.Adapter.InspectionOnly && !_selected.Adapter.IsDisabledDevice;
             var enableActions = _selected?.CanConfigure == true && !_isRefreshing;
+            _savedLink.Enabled = hasSelection && enableActions && _selected!.Enabled && !_changingMac && !_applyingPreset;
             _privateNetworkLink.Enabled = enableActions && _selected!.Enabled && _selected.Adapter.IsPhysicalAdapter &&
                 !_savingNetworkRule && !_changingMac && !_applyingPreset && !_changingAdapterState && !_changingIpSettings;
             UpdatePresetNetworkActions();

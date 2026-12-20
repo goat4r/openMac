@@ -59,6 +59,8 @@ namespace Dzmac.Forms
             _tmacListFont = CreateFontW(-11, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 0, 0, "MS Sans Serif");
             ConnectionsGrid.NativeFontHandle = _tmacListFont;
             (ConnectionsGrid as ReferenceAdapterList)?.UseTmacAppearance(_tmacListFont);
+            ConfigureRuleColumn();
+            ConfigureAdapterMenu();
             ConnectionsGrid.BringToFront();
             InfoTabs.BringToFront();
 
@@ -85,6 +87,9 @@ namespace Dzmac.Forms
             };
             _whyLabel.Click += (_, _) => WikiLink_LinkClicked(WikiLink, new LinkLabelLinkClickedEventArgs(WikiLink.Links.Count > 0 ? WikiLink.Links[0] : new LinkLabel.Link()));
             ChangeMacAddressGroup!.Controls.Add(_whyLabel);
+            ChangeMacAddressGroup.Controls.Add(_driverVerdict);
+            ChangeMacAddressGroup.Controls.Add(_savedLink);
+            _savedLink.LinkClicked += (_, _) => ShowSavedAddresses();
             ChangeMacAddressGroup.Controls.Add(_privateNetworkLink);
             _privateNetworkLink.LinkClicked += async (_, _) => await SavePrivateNetworkRuleAsync();
             WikiLink.Visible = false;
@@ -265,6 +270,8 @@ namespace Dzmac.Forms
             _whyLabel!.BringToFront();
             In(ChangeMacButton!, 12, 268, 20, 378, 105, 20);
             In(RestoreMacButton!, 12, 268, 132, 378, 105, 20);
+            In(_savedLink, 12, 268, 265, 346, 84, 16);
+            In(_driverVerdict, 12, 268, 241, 378, 108, 20);
             In(_privateNetworkLink, 12, 268, 20, 400, 329, 16);
             macTextBox!.UseTmacLayout();
 

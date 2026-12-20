@@ -41,6 +41,9 @@ namespace Dzmac.DTO
         [OLVColumn("Speed", DisplayIndex = 4)]
         public string Speed => TrafficDisplay.FormatBitRate(_adapter.Speed);
 
+        internal string RuleSummary { get; set; } = string.Empty;
+        internal string RuleToolTip { get; set; } = string.Empty;
+        internal MacAddress? ObservedMac { get; }
         internal string Name { get; }
         internal string Device { get; }
         internal string DeviceManufacturer { get; }
@@ -93,6 +96,7 @@ namespace Dzmac.DTO
             OriginalVendorDetails = displayVendor?.Details;
             // TMAC reads the address the adapter is using; an override the driver has not applied shows as "Inactive".
             var observed = adapter.ReadObservedMacAddress();
+            ObservedMac = observed;
             var active = observed ?? adapter.ActiveMacAddress ?? adapter.OriginalMacAddress;
             _hasMacChanged = observed is null ? adapter.Changed : !observed.Equals(adapter.OriginalMacAddress);
             var activeVendor = _hasMacChanged ? adapter.LookupVendor(active, allowWildcard: true) : displayVendor;
