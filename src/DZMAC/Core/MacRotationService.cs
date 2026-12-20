@@ -36,6 +36,9 @@ namespace Dzmac.Core
         private const int LiveAddressTimeoutMs = 5000;
         private static readonly string[] LaaPrefixes = { "02", "06", "0A", "0E" };
 
+        internal static string[] AttemptPrefixes(string targetPrefix, bool allowCompatiblePrefixRetry)
+            => allowCompatiblePrefixRetry ? LaaPrefixes : new[] { targetPrefix };
+
         public static (bool Success, string Message) TryRotateMac(NetworkAdapter? adapter, MacAddress? target, bool persistOriginalRecord, IProgress<string>? progress, bool allowCompatiblePrefixRetry = true)
         {
             if (adapter is null)
@@ -72,7 +75,7 @@ namespace Dzmac.Core
             var targetMacText = target.ToString();
             var targetPrefix = targetMacText.Substring(0, 2);
             var suffix = targetMacText.Substring(2);
-            var attemptPrefixes = allowCompatiblePrefixRetry ? LaaPrefixes : new[] { targetPrefix };
+            var attemptPrefixes = AttemptPrefixes(targetPrefix, allowCompatiblePrefixRetry);
 
             foreach (var prefix in attemptPrefixes)
             {
