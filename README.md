@@ -31,6 +31,12 @@ Open **Tools → Automation** to add rules, preview their effect, edit schedules
 
 Choose **Pause automation** in the window or tray for one hour, until Windows restarts or until you resume. This also blocks **Run now**. An operation already in progress can finish or roll back. In a terminal, use `omac agent pause 1h`, `omac agent pause restart`, `omac agent pause indefinite`, `omac agent status` and `omac agent resume`.
 
+The Information tab shows a one-line **driver verdict** for the selected adapter, with the full explanation in a tooltip, and a **Saved…** link for named addresses you reuse (up to 50, kept per user in `%AppData%\OpenMAC\saved-addresses.json`). Right-click an adapter to copy its current or factory address or a ready-made `omac set` command, open it in Automation or see its details. When a rule or schedule exists, a **Rule / next change** column shows what controls each adapter, and a `!` means the driver is still using a different address than the one configured.
+
+Ctrl+R puts a new random address in the address boxes, like the Random button. Ctrl+Shift+R restores the original address after a confirmation. **Tools → Undo last change** (Ctrl+Z) puts the previous address back once it has checked that the adapter and its address are still what the history says. If a Wi-Fi adapter refuses an address that does not start with 02, 06, 0A or 0E, the result window offers one retry with the 02 form of that address. Applying a preset first shows **What will change**; Cancel changes nothing.
+
+The tray icon lists each adapter's address (rule-controlled ones are marked), offers **New random address** for each adapter after asking, and **Undo last change**. It shows a balloon when the background agent changes an address, undoes a change that lost the connection or meets a refusal. Choose **Options → Notifications** for Off, Errors only (the default) or All, and click a balloon to open **Change history**. That window can filter by adapter and source, show only problems, search, reuse a recorded address and export what it shows to CSV.
+
 ## What's in the preview
 
 - The desktop and console can find a disabled device after a refresh and re-enable it. IP-only tunnels appear in Show All Adapters and `omac list --all` for inspection.

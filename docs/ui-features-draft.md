@@ -1,6 +1,6 @@
 # OpenMAC desktop: quality-of-life features (draft)
 
-December 18, 2026. Items 1–4 are implemented in the local 1.3 preview. Sketches below describe the original proposals. The delivered desktop uses Tools → Automation, the tray, and the Information tab. The crescent and sun toggle between light and dark mode. Ctrl+Shift+L and Options → Dark mode do the same. Windows high contrast takes priority.
+December 20, 2026. Items 1–15 are implemented in the local 1.3 preview (1–4 on December 18, 5–15 on December 20; see "Status" at the end for how each one was delivered). Sketches below describe the original proposals. The delivered desktop uses Tools → Automation, the tray, and the Information tab. The crescent and sun toggle between light and dark mode. Ctrl+Shift+L and Options → Dark mode do the same. Windows high contrast takes priority.
 
 The private address shortcut asks before saving a rule for the selected physical adapter and current network. It opens the Agent tab on request. Installing, starting or removing the agent requires a separate confirmation. The pause setting is stored separately from rules and agent history. Changes already in progress can finish or roll back. Use F5 to refresh the Automation window after external changes.
 
@@ -109,9 +109,22 @@ Copy current address, copy factory address, copy as `omac set` command, open in 
 ### 15. Preview before applying a preset  · M
 A short "what will change" list (address, IP, DNS, proxy: current → preset) before Apply.
 
-## Recommended next pass
+## Status (December 20, 2026)
 
-1. Add item 5 with errors-only notifications as the default, plus a direct link to the latest result. Include a driver warning before apply from item 9.
-2. Add a preset preview (item 15) and an undo action (item 8) that checks the adapter and current state before restoring a previous setting.
-3. Verify the layout at 125%, 150% and 200% scaling and under Windows high contrast. Test current-network identification on real Wi-Fi and hot removal with a USB Ethernet adapter.
-4. Keep each VM backing image immutable and start a new overlay for every test run. Check both a Windows restart and a Fast Startup shutdown before shipping.
+| # | Delivered as |
+|---|---|
+| 5 | Options → Notifications: Off, Errors only (default) or All. The tray app watches the history file, shows at most three balloons a minute and opens Change history at the clicked entry. Buttons you press in the window do not notify. |
+| 6 | Tray: New random address per adapter (asks first, Wi-Fi gets an 02- address), Undo last change, and a tooltip with each adapter's address and a rule marker. |
+| 7 | "Rule / next change" column, shown only when a rule or schedule exists. It reads the router from Windows' neighbour cache and never sends a request. A `!` marks an address the driver ignored. |
+| 8 | Tools → Undo last change (Ctrl+Z) and the tray. It checks the adapter, its live address and the newest history entry first, and refuses if anything changed since. |
+| 9 | A one-line verdict near the change buttons with the full explanation in a tooltip. It is probed in the background and cached until the next refresh. |
+| 10 | The result window offers one retry with the 02 form of the refused address, for Wi-Fi adapters only. |
+| 11 | "Saved…" next to the address boxes: up to 50 named unicast addresses in `%AppData%\OpenMAC\saved-addresses.json`. Use only fills the boxes. |
+| 12 | A real Change history window with adapter, source and "only problems" filters, search, "Use this address again" and CSV export that guards against spreadsheet formulas. |
+| 13 | Ctrl+R (new random address in the boxes), Ctrl+Shift+R (restore original, after a confirmation), Ctrl+Z (undo), F5. |
+| 14 | Right-click menu on adapters: copy current or factory address, copy as `omac set` command, open in Automation, adapter details. |
+| 15 | "What will change" before a preset is applied. Cancel changes nothing, and a preset that changes nothing disables Apply. |
+
+Two behaviours go beyond the original sketches: Restore Original and preset applies now use the same connection check as Change Now! (Keep or Undo), and every desktop change first confirms that the selected adapter and its address are still what the window showed.
+
+Still to check on real hardware: layout under Windows high contrast, current-network identification on real Wi-Fi, hot removal of a USB Ethernet adapter, and a Fast Startup shutdown. Keep each VM backing image immutable and start a new overlay for every test run.
