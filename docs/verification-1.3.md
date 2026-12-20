@@ -1,8 +1,37 @@
 # OpenMAC 1.3.0 preview verification
 
-December 18, 2026 · Windows 10 Enterprise evaluation VM · .NET Framework 4.8.1
+December 20, 2026 · Windows 10 Enterprise evaluation VM · .NET Framework 4.8.1
 
 **Local, unsigned preview.** No push, tag, signing request or publication. The installer and ZIP in this folder replace the December 14 preview. The historical checks below refer to earlier packages.
+
+## December 20 desktop additions
+
+Code of commit `ed34a5b`, installed from `OpenMAC.Setup.exe` into the Windows 10 VM over the December 18 install. The VM disk was a fresh overlay on an untouched backing image. Only the spare adapter was changed; the management adapter and the host's adapters kept their addresses.
+
+| Check | Result |
+|---|---|
+| Release build | Zero compiler warnings in the application and the tests. |
+| Automated suite | 525 tests passed in about 16 seconds on an interactive desktop, none failed or skipped. A test-assembly hook now turns exceptions on UI threads into test failures instead of a dialog that hangs the run. |
+| Installed console | All 88 checks passed on the installed copy. |
+| Start-up | The desktop starts in 16 to 27 seconds on a machine whose list contains the kernel-debugger adapter, with no error box and no error event. |
+| Main window | The driver verdict ("Usually works"), the Saved… link and the private-address link sit in free space without moving the classic layout. Ctrl+R filled the address boxes without applying anything. The menus list Undo last change (Ctrl+Z), Random MAC Address (Ctrl+R), Restore Original (Ctrl+Shift+R) and Options → Notifications (Off, Errors only, All). |
+| Rule column | Adding a rule and a schedule from the console and pressing F5 added the "Rule / next change" column (`ui2test · stable \| every 6 h …`). Removing them and refreshing removed it. |
+| Windows and menus | The Change history window opened with its filters, Use this address again and Export CSV. The right-click menu offered all five entries, and the copied `omac set "{GUID}" <address>` line parsed (dry run). The Automation window opened. The Saved addresses dialog opened with two entries, "Use" filled the boxes and closing it raised no error. The preset preview showed the current and new MAC and Cancel changed nothing. |
+| Tray | The tooltip listed each adapter with its address. The menu offered Automation, Pause automation, New random address (one entry per changeable adapter, the kernel-debugger entry excluded), Undo last change and Change history. |
+| Live changes on the spare adapter | Change Now! (Keep prompt, success box), Undo with Ctrl+Z (confirmation, Keep prompt, "using its original address again"), the tray's New random address (confirmation, Keep prompt) and Restore Original with Ctrl+Shift+R (confirmation, Keep prompt, success box) all worked. History recorded each with its source (`gui` change, `gui` undo, `tray` random, `gui` restore). |
+| Shutdown | The VM powered off on an ACPI request in 12 seconds and the overlay's dirty flag was false. |
+
+### Defects found while verifying
+
+- Closing the Saved addresses window resized its list after the columns were gone. A size handler threw and Windows Forms' modal error box hung the test suite on an interactive desktop (the Codex sandbox has no interactive desktop, so it passed there). Fixed in `905a832` with guards in the same pattern in the history and Automation windows, plus regression tests.
+- Starting the desktop app crashed on a computer that has the kernel-debugger adapter, or any adapter disabled in Device Manager: the tray code read `NetworkInterfaceType`, which that pseudo interface does not implement ("The method or operation is not implemented"). Found by installing the build and starting it in the VM. Fixed in `ed34a5b`; adapters are now classified through one safe helper, a failing adapter is skipped with a warning, and a test double that behaves like the real pseudo interface covers the tray, undo, rule column and driver verdict.
+
+### Not exercised
+
+- The Wi-Fi retry dialog (the guest has no Wi-Fi), notification balloons from the background agent, Use this address again and CSV export were covered by unit tests only.
+- The tray tooltip still lists the kernel-debugger adapter as "Unavailable".
+- Two `tray_rules_unavailable` warnings appeared while the console rewrote `automation.json` at the same moment the app read it. The tray keeps its previous rule list until the next 30-second poll.
+- Windows high contrast, real high-DPI displays, real Wi-Fi and USB adapter removal.
 
 ## December 18 desktop build
 
@@ -91,7 +120,7 @@ Use `tools/Test-Installed.ps1`, `tools/Test-DisabledAdapter.ps1` and `tools/Test
 - GitHub Actions and signing were not run. Release URLs are prospective. Regenerate hashes and manifests after signing. Owner approval is required before publishing.
 - The final restart check used an empty rule and schedule list. The separate paused desktop check used an enabled rule.
 - Native Windows menus, prompts and some controls use system colors. Windows high contrast takes precedence. High-DPI layouts and high contrast still need visual checks on target systems.
-- Desktop items 1–4 and the theme switch are implemented. The remaining proposals include notifications, driver warnings, preset previews and undo.
+- All fifteen proposed desktop items and the theme switch are implemented. See the December 20 section for what was and was not exercised.
 
 ## Using the files
 
