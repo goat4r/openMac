@@ -7,7 +7,7 @@ using Dzmac.Forms;
 namespace Dzmac.Tests;
 
 [TestClass]
-public class DesktopAutomationTests
+public class DesktopAutomationTests : WinFormsTest
 {
     private static AdapterObservation Connected() => new AdapterObservation
     {

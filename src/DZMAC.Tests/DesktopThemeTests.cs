@@ -8,7 +8,7 @@ namespace Dzmac.Tests;
 
 [TestClass]
 [DoNotParallelize]
-public class DesktopThemeTests
+public class DesktopThemeTests : WinFormsTest
 {
     [TestMethod]
     public void SavedThemePreservesEarlierDesktopSwitchesAndLeavesLegacyFileAlone()

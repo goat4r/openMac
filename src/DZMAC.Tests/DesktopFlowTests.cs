@@ -11,7 +11,7 @@ namespace Dzmac.Tests;
 
 [TestClass]
 [DoNotParallelize]
-public class DesktopFlowTests
+public class DesktopFlowTests : WinFormsTest
 {
     [STATestMethod]
     public void NativeShortcutsReachOnlyTheirEnabledActionFromAnAddressBox()

@@ -9,7 +9,7 @@ namespace Dzmac.Tests;
 
 [TestClass]
 [DoNotParallelize]
-public class SurfaceLayoutTests
+public class SurfaceLayoutTests : WinFormsTest
 {
     private const string Mac = "02-11-22-33-44-55";
     private readonly string _folder = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
@@ -94,6 +94,42 @@ public class SurfaceLayoutTests
         StringAssert.Contains(entered.Controls.OfType<Label>().Single().Text, Mac);
         StringAssert.Contains(fallback.Controls.OfType<Label>().Single().Text, "00-AA-BB-CC-DD-EE");
         Assert.IsTrue(fallback.Controls.OfType<Button>().Where(b => b.Text is "&Use" or "&Delete" or "&Rename...").All(b => !b.Enabled));
+    }
+
+    [STATestMethod]
+    [DataRow(0)]
+    [DataRow(1)]
+    [DataRow(2)]
+    [DataRow(SavedAddresses.Limit)]
+    public void SavedAddressesResizeAndDisposeWithNativeHandles(int count)
+    {
+        var store = Store();
+        for (var i = 0; i < count; i++) store.Add("Entry " + i, Mac);
+        using var dialog = new SavedAddressesDialog(store, Mac, null);
+        var list = dialog.Controls.OfType<ListView>().Single();
+        // A list created before its parent can lose its scrollbar after its columns are gone.
+        _ = list.Handle;
+        _ = dialog.Handle;
+        dialog.PerformLayout();
+        Assert.AreEqual(count, list.Items.Count);
+        dialog.Width += 60;
+        list.Width += 60;
+        var width = list.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 4;
+        Assert.AreEqual(width * 2 / 3, list.Columns[0].Width);
+        Assert.AreEqual(width / 3, list.Columns[1].Width);
+    }
+
+    [STATestMethod]
+    public void SavedAddressResizeToleratesPartiallyRemovedColumns()
+    {
+        using var dialog = new SavedAddressesDialog(Store(), Mac, null);
+        var list = dialog.Controls.OfType<ListView>().Single();
+        _ = list.Handle;
+        // Reproduce the teardown order even when Windows doesn't remove a scrollbar.
+        list.Columns.RemoveAt(1);
+        list.Width += 10;
+        list.Columns.Clear();
+        list.Width += 10;
     }
 
     [STATestMethod]

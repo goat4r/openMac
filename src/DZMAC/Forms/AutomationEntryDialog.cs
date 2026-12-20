@@ -156,7 +156,9 @@ namespace Dzmac.Forms
             Controls.Add(TmacDialog.Label("Rules for a specific network take priority. Changing an address restarts the connection.", 15, 377, 502, 24));
             void SetNetwork()
             {
-                var spec = _choices[_adapter.SelectedIndex].Spec;
+                var index = _adapter.SelectedIndex;
+                if (index < 0 || index >= _choices.Count) return;
+                var spec = _choices[index].Spec;
                 var networks = _observations.Where(spec.Matches).Where(o => o.Connected).ToList();
                 _currentMatch = networks.Count == 1 ? AutomationEditor.CurrentNetwork(networks[0]) : null;
                 _current.Enabled = _currentMatch != null;

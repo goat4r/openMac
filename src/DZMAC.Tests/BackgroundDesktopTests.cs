@@ -8,7 +8,7 @@ namespace Dzmac.Tests;
 
 [TestClass]
 [DoNotParallelize]
-public class BackgroundDesktopTests
+public class BackgroundDesktopTests : WinFormsTest
 {
     private static DesktopAdapter Wifi() => new DesktopAdapter
     {
@@ -200,6 +200,18 @@ public class BackgroundDesktopTests
         window.Reload(new[] { row }, Array.Empty<DesktopAdapter>());
         window.ReuseSelectedAsync().GetAwaiter().GetResult();
         Assert.AreEqual(1, plans.Count);
+    }
+
+    [STATestMethod]
+    public void HistoryFontChangeToleratesRemovedColumns()
+    {
+        using var window = new HistoryWindow(Array.Empty<ChangeRecord>(), Array.Empty<DesktopAdapter>());
+        var list = Descendants(window).OfType<ListView>().Single();
+        using var font = new Font(list.Font, FontStyle.Bold);
+        list.Columns.RemoveAt(0);
+        list.Font = font;
+        list.Columns.Clear();
+        list.ResetFont();
     }
 
     [STATestMethod]

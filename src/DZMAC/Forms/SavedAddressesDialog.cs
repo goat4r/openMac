@@ -42,6 +42,8 @@ namespace Dzmac.Forms
             _list.Columns.Add("MAC address", 155);
             _list.SizeChanged += (_, _) =>
             {
+                // Removing the scrollbar can resize the list after Dispose has cleared its columns.
+                if (_list.Columns.Count < 2) return;
                 var width = Math.Max(0, _list.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 4);
                 _list.Columns[0].Width = width * 2 / 3;
                 _list.Columns[1].Width = width / 3;

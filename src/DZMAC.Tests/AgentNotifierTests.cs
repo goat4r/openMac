@@ -6,7 +6,7 @@ using Dzmac.Forms;
 namespace Dzmac.Tests;
 
 [TestClass]
-public class AgentNotifierTests
+public class AgentNotifierTests : WinFormsTest
 {
     private static readonly DateTime Start = new DateTime(2026, 3, 1, 11, 0, 0, DateTimeKind.Utc);
 

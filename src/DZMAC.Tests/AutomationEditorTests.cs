@@ -6,7 +6,7 @@ using Dzmac.Forms;
 namespace Dzmac.Tests;
 
 [TestClass]
-public class AutomationEditorTests
+public class AutomationEditorTests : WinFormsTest
 {
     private static readonly DateTime Now = new DateTime(2026, 12, 18, 15, 0, 0, DateTimeKind.Utc);
 
@@ -83,7 +83,37 @@ public class AutomationEditorTests
         Assert.AreEqual("Off", AutomationEditor.Next(schedule, null, Now));
     }
 
-    [TestMethod]
+    [STATestMethod]
+    public void AutomationHistoryFollowsSelectionAcrossClears()
+    {
+        using var dialog = new AutomationDialog(null, showAgent: true);
+        var tabs = dialog.Controls.OfType<TabControl>().Single();
+        var page = tabs.TabPages.Cast<TabPage>().Single(p => p.Text == "Agent");
+        var history = page.Controls.OfType<ListView>().Single();
+        var detail = page.Controls.OfType<TextBox>().Single();
+        _ = history.Handle;
+        _ = dialog.Handle;
+        foreach (var message in new[] { "First", "Second" })
+        {
+            history.Items.Clear();
+            history.Items.Add(new ListViewItem("Entry") { Tag = message }).Selected = true;
+            Assert.AreEqual(message, detail.Text);
+        }
+    }
+
+    [STATestMethod]
+    public void RuleEditorToleratesLosingAndRestoringTheAdapterSelection()
+    {
+        using var dialog = new AutomationEntryDialog(new AutomationConfig(), false, -1, Array.Empty<AdapterObservation>(), null);
+        var adapter = dialog.Controls.OfType<ComboBox>().Single();
+        _ = adapter.Handle;
+        var selected = adapter.SelectedIndex;
+        adapter.SelectedIndex = -1;
+        adapter.SelectedIndex = selected;
+        Assert.IsNotNull(adapter.SelectedItem);
+    }
+
+    [STATestMethod]
     public void EditorsKeepOfflineAdaptersAndHaveSeparateRadioGroups()
     {
         var config = new AutomationConfig();
@@ -104,7 +134,7 @@ public class AutomationEditorTests
         Assert.IsNull(dialog.Rule);
     }
 
-    [TestMethod]
+    [STATestMethod]
     public void ScheduleEditorShowsStoredIntervalWithoutWritingChanges()
     {
         var config = new AutomationConfig();

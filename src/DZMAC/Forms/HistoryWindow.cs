@@ -104,7 +104,7 @@ namespace Dzmac.Forms
         {
             var samples = new[] { "2000-12-31 23:59:59", "Connection", "rollback", "02-AB-CD-EF-EF-AB",
                 "02-AB-CD-EF-EF-AB", "02-AB-CD-EF-EF-AB", "Undo unconfirmed", "Command line" };
-            for (var index = 0; index < samples.Length; index++)
+            for (var index = 0; index < samples.Length && index < _rows.Columns.Count; index++)
             {
                 var column = _rows.Columns[index];
                 var width = Math.Max(TextRenderer.MeasureText(column.Text, _rows.Font).Width,

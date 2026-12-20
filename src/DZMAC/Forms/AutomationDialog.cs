@@ -120,7 +120,7 @@ namespace Dzmac.Forms
             _history.SelectedIndexChanged += (_, _) =>
             {
                 var i = Selected(_history);
-                if (i >= 0) _detail.Text = _history.Items[i].Tag as string;
+                if (i >= 0 && i < _history.Items.Count) _detail.Text = _history.Items[i].Tag as string;
             };
             _install.Click += (_, _) => AgentAction("install");
             _uninstall.Click += (_, _) => AgentAction("remove");
@@ -290,6 +290,7 @@ namespace Dzmac.Forms
         {
             if (_busy || _snapshot == null) return;
             var index = e.Index;
+            if (index < 0 || index >= (schedule ? _snapshot.Config.Schedules.Count : _snapshot.Config.Rules.Count)) return;
             var enabled = e.NewValue == CheckState.Checked;
             // A hidden page may create its native list lazily and replay the saved checks.
             if (enabled == (schedule ? _snapshot.Config.Schedules[index].Enabled : _snapshot.Config.Rules[index].Enabled)) return;
