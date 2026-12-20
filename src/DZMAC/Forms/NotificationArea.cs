@@ -6,7 +6,7 @@ using System.Windows.Forms;
 
 namespace Dzmac.Forms
 {
-    internal sealed class NotificationArea : Component
+    internal sealed partial class NotificationArea : Component
     {
         private const int FrameInterval = 500;
         private readonly Form _window;
@@ -47,6 +47,7 @@ namespace Dzmac.Forms
             _menu.MenuItems.Add("E&xit", (_, _) => _window.Close());
             _syncBeforePopup += UpdateWindowCommand;
             _icon = new NotifyIcon { Icon = _frames[3], Text = Dzmac.Core.AppIdentity.AppTitle };
+            ConfigureBalloons();
             _icon.MouseUp += (_, e) =>
             {
                 if (e.Button == MouseButtons.Left && WindowAcceptsInput)
@@ -131,11 +132,7 @@ namespace Dzmac.Forms
 
         private bool WindowAcceptsInput => _window.IsHandleCreated && IsWindowEnabled(_window.Handle);
 
-        internal void Notify(string message)
-        {
-            if (_icon.Visible && !string.IsNullOrWhiteSpace(message))
-                _icon.ShowBalloonTip(4000, "OpenMAC", message.Length > 220 ? message.Substring(0, 220) + "..." : message, ToolTipIcon.Info);
-        }
+        internal void Notify(string message) => Notify(message, null);
 
         public void SetShowIcon(bool showIcon)
         {
@@ -161,6 +158,7 @@ namespace Dzmac.Forms
             if (disposing)
             {
                 _animationTimer.Dispose();
+                _balloonTimer.Dispose();
                 _icon.Dispose();
                 _menu.Dispose();
                 _menuOwner?.DestroyHandle();

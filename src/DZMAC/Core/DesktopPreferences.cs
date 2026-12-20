@@ -4,6 +4,8 @@ using System.Security;
 
 namespace Dzmac.Core
 {
+    internal enum NotificationLevel { ErrorsOnly, Off, All }
+
     // Keep OpenMAC-only switches outside the legacy binary settings format.
     // Both executables use this path even when installed in different directories.
     internal sealed class DesktopPreferences
@@ -11,6 +13,7 @@ namespace Dzmac.Core
         internal bool AllAdapters { get; set; } = true;
         internal bool CheckConnection { get; set; } = true;
         internal bool DarkMode { get; set; }
+        internal NotificationLevel Notifications { get; set; } = NotificationLevel.ErrorsOnly;
 
         internal static DesktopPreferences Read(string settingsPath, bool allAdapters = true)
         {
@@ -21,12 +24,14 @@ namespace Dzmac.Core
                 if (!File.Exists(path)) return defaults;
                 var text = File.ReadAllLines(path);
                 // Two-line files from older versions retain the original light appearance.
-                if ((text.Length == 2 || text.Length == 3) && bool.TryParse(text[0], out var all) && bool.TryParse(text[1], out var check))
+                if (text.Length is >= 2 and <= 4 && bool.TryParse(text[0], out var all) && bool.TryParse(text[1], out var check))
                 {
                     return new DesktopPreferences
                     {
                         AllAdapters = all, CheckConnection = check,
-                        DarkMode = text.Length == 3 && bool.TryParse(text[2], out var dark) && dark
+                        DarkMode = text.Length >= 3 && bool.TryParse(text[2], out var dark) && dark,
+                        Notifications = text.Length == 4 && Enum.TryParse<NotificationLevel>(text[3], out var level)
+                            && Enum.IsDefined(typeof(NotificationLevel), level) ? level : NotificationLevel.ErrorsOnly
                     };
                 }
                 Diagnostics.Warning("preferences_invalid", "Invalid desktop preferences. Using defaults.");
@@ -45,7 +50,7 @@ namespace Dzmac.Core
             var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                File.WriteAllLines(temp, new[] { AllAdapters.ToString(), CheckConnection.ToString(), DarkMode.ToString() });
+                File.WriteAllLines(temp, new[] { AllAdapters.ToString(), CheckConnection.ToString(), DarkMode.ToString(), Notifications.ToString() });
                 if (File.Exists(path)) File.Replace(temp, path, null);
                 else File.Move(temp, path);
             }

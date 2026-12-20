@@ -99,7 +99,10 @@ namespace Dzmac.Core
         }
 
         /// <summary>The newest records first, at most <paramref name="count"/>.</summary>
-        public static IReadOnlyList<ChangeRecord> Read(int count = 200)
+        public static IReadOnlyList<ChangeRecord> Read(int count = 200) => ReadAfter(null, count);
+
+        // The newest line seen on the previous poll is a boundary even if the clock has moved.
+        internal static IReadOnlyList<ChangeRecord> ReadAfter(ChangeRecord? previous, int count = int.MaxValue)
         {
             try
             {
@@ -113,6 +116,7 @@ namespace Dzmac.Core
                     .Reverse()
                     .Select(line => TryParse(serializer, line))
                     .Where(record => record is not null)
+                    .TakeWhile(record => previous == null || !HistoryFilter.Same(record!, previous))
                     .Take(count)
                     .ToList()!;
             }

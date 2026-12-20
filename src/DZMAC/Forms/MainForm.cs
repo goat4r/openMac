@@ -660,6 +660,7 @@ namespace Dzmac.Forms
             _notificationArea = new NotificationArea(this, _preferences.ShowTrayIcon, _preferences.AnimateTrayIcon, trayCommands);
             components.Add(_notificationArea);
             ConfigureAutomationTray();
+            ConfigureBackgroundNotifications();
 
             _showTrayIconItem = new ToolStripMenuItem("System Tray &Icon")
             {
@@ -2363,6 +2364,7 @@ namespace Dzmac.Forms
                     RestoreSelection(selectedConfigId);
                     BindSelection();
                     MainStatusBar!.Text = $"Loaded {NetworkConnections.Count} adapters.";
+                    RefreshTrayAdapters();
                 });
             }
             catch (OperationCanceledException)
