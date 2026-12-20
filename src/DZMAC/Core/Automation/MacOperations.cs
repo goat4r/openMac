@@ -51,6 +51,7 @@ namespace Dzmac.Core.Automation
         public MacAddress? Previous { get; set; }
         public MacAddress? Requested { get; set; }
         public MacAddress? Live { get; set; }
+        internal AdapterKind? RefusalKind { get; set; }
 
         /// <summary>Success with a note the user should read (prefix retry, takes effect on restart, unconfirmed).</summary>
         public string? Note { get; set; }
@@ -151,15 +152,17 @@ namespace Dzmac.Core.Automation
                 }
 
                 var code = MapErrorCode(message);
+                AdapterKind? refusalKind = null;
                 if (code == MacResultCodes.NotApplied || code == MacResultCodes.HardwareLocked)
                 {
                     var probe = AdapterCapabilities.Probe(adapter);
+                    refusalKind = probe?.Kind;
                     if (probe?.WindowsRandomAddresses == true)
                         message += " Windows random hardware addresses are enabled on this interface.";
                     else if (probe?.Support is MacChangeSupport.Unlikely or MacChangeSupport.Unsupported)
                         message += " Driver assessment: " + probe.Summary;
                 }
-                return new MacOperationResult { Success = false, Code = code, Message = message, Live = live };
+                return new MacOperationResult { Success = false, Code = code, Message = message, Live = live, RefusalKind = refusalKind };
             }
             catch (Exception ex) when (ex is UnauthorizedAccessException || ex is System.Security.SecurityException)
             {

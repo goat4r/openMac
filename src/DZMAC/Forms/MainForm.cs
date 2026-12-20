@@ -149,6 +149,7 @@ namespace Dzmac.Forms
             _presetDeleteButton!.Click += PresetDeleteButton_Click;
             _presetApplyButton!.Click += PresetApplyButton_Click;
             ConfigureReferencePalette();
+            ConfigureMacShortcuts();
             if (!string.IsNullOrWhiteSpace(startupPresetPath) && System.IO.File.Exists(startupPresetPath)
                 && LoadPresetFileIfExists(startupPresetPath, mustExist: true))
             {
@@ -212,7 +213,7 @@ namespace Dzmac.Forms
 
         private async void ChangeMacButton_Click(object sender, EventArgs e)
         {
-            if (_selected is null || _selected.Adapter.InspectionOnly || _selected.Adapter.IsDisabledDevice)
+            if (ActionInProgress || _selected is not { Enabled: true, CanConfigure: true } || _selected.Adapter.IsDisabledDevice)
             {
                 return;
             }
@@ -233,41 +234,35 @@ namespace Dzmac.Forms
             var persistent = PersistentAddressCheckBox!.Checked;
             var allowPrefixRetry = ZeroTwoCheckBox!.Checked;
             var options = new MacChangeOptions { Restart = autoRestart, Persistent = persistent, AllowPrefixRetry = allowPrefixRetry, Source = "gui" };
-            await RunMacOperationAsync(selected, TmacMacChange.ChangingCell, () =>
-            {
-                var result = ConnectionRecovery.Apply(selected.Adapter, target, options, protect ? 30 : 0, ConfirmChange);
-                return result.Success
-                    ? MacOperationOutcome.Succeeded(result.Note is null
-                        ? TmacMacChange.ChangeSuccessText
-                        : TmacMacChange.ChangeSuccessText + Environment.NewLine + Environment.NewLine + result.Note)
-                    : MacOperationOutcome.Failed(result.Message);
-            }, TmacMacChange.ChangedCell, TmacMacChange.ChangeFailedCell, TmacMacChange.ChangeSuccessTitle, TmacMacChange.ChangeFailedTitle);
+            await ChangeAddressAsync(selected, target, options, protect);
         }
 
         /// <summary>The result of Change Now! or Restore Original as the user sees it.</summary>
         private readonly struct MacOperationOutcome
         {
-            private MacOperationOutcome(bool success, string message, MessageBoxIcon icon)
+            private MacOperationOutcome(bool success, string message, MessageBoxIcon icon, WifiRetryPlan? retry = null)
             {
                 Success = success;
                 Message = message;
                 Icon = icon;
+                Retry = retry;
             }
 
             public bool Success { get; }
             public string Message { get; }
             public MessageBoxIcon Icon { get; }
+            public WifiRetryPlan? Retry { get; }
 
             public static MacOperationOutcome Succeeded(string message) => new MacOperationOutcome(true, message, MessageBoxIcon.Information);
             public static MacOperationOutcome Warning(string message) => new MacOperationOutcome(false, message, MessageBoxIcon.Warning);
-            public static MacOperationOutcome Failed(string message) => new MacOperationOutcome(false, message, MessageBoxIcon.Exclamation);
+            public static MacOperationOutcome Failed(string message, WifiRetryPlan? retry = null) => new MacOperationOutcome(false, message, MessageBoxIcon.Exclamation, retry);
         }
 
         /// <summary>
         ///     Change Now! and Restore Original: the row's Link Status shows the progress text, the MAC field and vendor are
         ///     cleared, the list is refreshed, and the result box appears after the connection is back.
         /// </summary>
-        private async Task RunMacOperationAsync(NetworkConnection selected, string startCell, Func<MacOperationOutcome> operation,
+        private async Task<(NetworkConnection Connection, MacAddress Target)?> RunMacOperationAsync(NetworkConnection selected, string startCell, Func<MacOperationOutcome> operation,
             string successCell, string failureCell, string successTitle, string failureTitle)
         {
             _changingMac = true;
@@ -278,7 +273,7 @@ namespace Dzmac.Forms
             var wasUp = IsLinkUp(selected.ConfigId);
             try
             {
-                var outcome = await Task.Run(operation);
+                var outcome = await Task.Run(() => RunForCurrentAdapter(selected, operation));
                 _clearingMacBoxes = true;
                 try
                 {
@@ -293,18 +288,18 @@ namespace Dzmac.Forms
                 VendorComboBox!.SelectedItem = null;
                 VendorComboBox.Text = string.Empty;
                 SetLinkStatusCell(selected, outcome.Success ? successCell : failureCell);
-                _changingMac = false;
                 refreshed = true;
                 await WaitForLinkAsync(selected.ConfigId, wasUp);
                 await RefreshConnectionsBackground();
                 UseWaitCursor = false;
                 _notificationArea.Notify(outcome.Message);
-                _ = MessageBox.Show(this, outcome.Message, outcome.Success ? successTitle : failureTitle, MessageBoxButtons.OK, outcome.Icon);
+                return ShowMacResult(selected, outcome, outcome.Success ? successTitle : failureTitle);
             }
             catch (Exception ex)
             {
                 UseWaitCursor = false;
                 AppError.Show(ex, this);
+                return null;
             }
             finally
             {
@@ -1154,18 +1149,21 @@ namespace Dzmac.Forms
 
         private async void RestoreMacButton_Click(object sender, EventArgs e)
         {
-            if (_selected is null)
+            if (ActionInProgress || _selected is not { Enabled: true, CanConfigure: true } || _selected.Adapter.IsDisabledDevice)
             {
                 return;
             }
 
             var selected = _selected;
+            if (sender is MenuItem && MessageBox.Show(this, $"Restore the original address for {selected.Name}?",
+                "Restore Original", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            var protect = _protectConnection.Checked;
             var autoRestart = AutoStartCheckBox!.Checked;
             var options = new MacChangeOptions { Restart = autoRestart, Source = "gui" };
             await RunMacOperationAsync(selected, TmacMacChange.ChangingCell, () =>
             {
                 // Reports what the connection actually uses, not what the registry write or restart call returned.
-                var result = MacOperations.Restore(selected.Adapter, options, _adminService);
+                var result = ConnectionRecovery.Restore(selected.Adapter, options, _adminService, protect ? 30 : 0, ConfirmChange);
                 return result.Code switch
                 {
                     MacResultCodes.Ok => MacOperationOutcome.Succeeded(TmacMacChange.RestoreSuccessText),
@@ -1658,7 +1656,7 @@ namespace Dzmac.Forms
         }
 
         /// <summary>
-        ///     Presets tab Apply: no confirmation; the row shows "Applying Preset..."; success shows
+        ///     After confirmation the row shows "Applying Preset..."; success shows
         ///     "Preset '&lt;name&gt;' was applied successfully." titled "Preset Applied" (VA 0x44DD58-0x44DDA4).
         ///     Errors go to the generic error box.
         /// </summary>
@@ -1666,15 +1664,17 @@ namespace Dzmac.Forms
         {
             var preset = GetSelectedPreset();
             var connection = _selected;
-            if (preset is null || connection is null || !CanEditLiveIp)
+            if (preset is null || connection is null || !CanEditLiveIp || ActionInProgress ||
+                !connection.Enabled || connection.Adapter.IsDisabledDevice)
             {
                 return;
             }
 
+            var plan = ConfirmPreset(preset, connection);
+            if (plan is null) return;
             if (preset.MacMode != TpfMacMode.Excluded && SupportInfo.HotspotWarning() is string warning &&
                 MessageBox.Show(this, warning + " Continue?", "Mobile Hotspot",
                     MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
-            var autoRestart = AutoStartCheckBox!.Checked;
             _applyingPreset = true;
             UseWaitCursor = true;
             SetLinkStatusCell(connection, TmacMacChange.ApplyingPresetCell);
@@ -1683,30 +1683,8 @@ namespace Dzmac.Forms
             var wasUp = IsLinkUp(connection.ConfigId);
             try
             {
-                var mac = preset.MacMode == TpfMacMode.Excluded ? null : CreatePresetMac(preset);
-                var allowPrefixRetry = ZeroTwoCheckBox!.Checked;
-                string? macNote = null;
-                await Task.Run(() =>
-                {
-                    if (mac is not null)
-                    {
-                        macNote = ApplyPresetMac(connection, mac, autoRestart, allowPrefixRetry);
-                    }
-
-                    var hasNetworkSettings = preset.NativeRecord is not null || preset.Ipv4 is { Enabled: true }
-                        || preset.EditedNativeIpv4 is not null || preset.EditedIpv6 is not null || preset.EditedProxy is not null;
-                    if (hasNetworkSettings)
-                    {
-                        try
-                        {
-                            NetworkPresetSettings.FromPreset(preset).Apply(connection.Adapter);
-                        }
-                        catch (System.IO.InvalidDataException) when (mac is not null)
-                        {
-                            // A MAC-only preset has no network settings to apply.
-                        }
-                    }
-                });
+                var (completed, macNote) = await Task.Run(() => RunForCurrentAdapter(connection, () => ApplyPreset(connection, plan)));
+                if (!completed) return;
                 // TMAC refreshes the connection list before it reports success (VM, December 7): the row already shows
                 // the new address behind "Preset Applied".
                 _applyingPreset = false;
@@ -1736,28 +1714,13 @@ namespace Dzmac.Forms
         }
 
         /// <summary>
-        ///     Applies a preset's MAC: "" restores the original address, anything else is changed and verified like
-        ///     Change Now!. Without "Automatically restart" only the stored override changes. Returns a note for the
-        ///     result box, or null; throws <see cref="AppException"/> when the adapter did not take the address.
+        ///     Applies a preset's MAC: a null target restores the original address, anything else is changed and verified like
+        ///     Change Now!. Without "Automatically restart" only the stored override changes.
         /// </summary>
-        private string? ApplyPresetMac(NetworkConnection connection, string mac, bool autoRestart, bool allowPrefixRetry)
-        {
-            var options = new MacChangeOptions { Restart = autoRestart, AllowPrefixRetry = allowPrefixRetry, Source = "preset", Action = "preset" };
-            var result = mac.Length == 0
-                ? MacOperations.Restore(connection.Adapter, options, _adminService)
-                : MacOperations.Change(connection.Adapter, new MacAddress(mac.Replace(":", string.Empty).Replace("-", string.Empty)), options);
-            if (result.Code == MacResultCodes.StillChanged)
-            {
-                return result.Message;
-            }
-
-            if (!result.Success)
-            {
-                throw new AppException(result.Message);
-            }
-
-            return result.Note;
-        }
+        private MacOperationResult ApplyPresetMac(NetworkConnection connection, PresetApplyPlan plan)
+            => plan.Target is null
+                ? ConnectionRecovery.Restore(connection.Adapter, plan.Options, _adminService, plan.CheckSeconds, ConfirmChange)
+                : ConnectionRecovery.Apply(connection.Adapter, plan.Target, plan.Options, plan.CheckSeconds, ConfirmChange);
 
         /// <summary>The address a preset's MAC selection writes: "" for Use Original, else 12 hex digits.</summary>
         private string CreatePresetMac(TpfPreset preset)

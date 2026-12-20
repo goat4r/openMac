@@ -52,8 +52,16 @@ namespace Dzmac.Core.Automation
 
         internal static MacOperationResult Apply(NetworkAdapter adapter, MacAddress target,
             MacChangeOptions options, int seconds, Func<int, bool?>? confirm = null)
+            => Run(adapter, options, seconds, confirm, () => MacOperations.Change(adapter, target, options));
+
+        internal static MacOperationResult Restore(NetworkAdapter adapter, MacChangeOptions options,
+            AdapterAdminService admin, int seconds, Func<int, bool?> confirm)
+            => Run(adapter, options, seconds, confirm, () => MacOperations.Restore(adapter, options, admin));
+
+        private static MacOperationResult Run(NetworkAdapter adapter, MacChangeOptions options,
+            int seconds, Func<int, bool?>? confirm, Func<MacOperationResult> change)
         {
-            if (seconds == 0 || !options.Restart) return MacOperations.Change(adapter, target, options);
+            if (seconds == 0 || !options.Restart) return change();
             var id = adapter.ConfigId;
             var previous = adapter.ActiveMacAddress;
             var wasConnected = Connected(id);
@@ -62,7 +70,7 @@ namespace Dzmac.Core.Automation
             IPAddress? gateway = null;
             if (wasConnected && IPAddress.TryParse(adapter.GetIpv4Gateways().FirstOrDefault(), out var candidate)
                 && Connected(id, candidate)) gateway = candidate;
-            var result = MacOperations.Change(adapter, target, options);
+            var result = change();
             if (!result.Success) return result;
 
             if (dhcp && !Connected(id, requireV4: true))

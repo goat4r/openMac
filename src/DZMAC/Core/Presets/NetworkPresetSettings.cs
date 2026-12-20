@@ -14,7 +14,7 @@ namespace Dzmac.Core.Presets
         private readonly MacAddress? _customMac;
 
         private NetworkPresetSettings(TpfNativeIpv4Settings? ipv4, TpfIpv6Settings? ipv6, TpfProxySettings? proxy,
-            TpfMacMode macMode, string? customMac)
+            TpfMacMode macMode, string? customMac, bool allowEmpty)
         {
             RestoreOriginalMac = macMode == TpfMacMode.Original;
             MacMode = macMode;
@@ -33,7 +33,7 @@ namespace Dzmac.Core.Presets
                 _customMac = new MacAddress(normalized);
             }
 
-            if (macMode == TpfMacMode.Excluded && _ipv4 is null && _ipv6 is null && _proxy is null)
+            if (!allowEmpty && macMode == TpfMacMode.Excluded && _ipv4 is null && _ipv6 is null && _proxy is null)
             {
                 throw new InvalidDataException("The selected preset has no supported settings to apply.");
             }
@@ -51,6 +51,7 @@ namespace Dzmac.Core.Presets
         internal TpfNativeIpv4Settings? Ipv4 => _ipv4;
         internal TpfIpv6Settings? Ipv6 => _ipv6;
         internal TpfProxySettings? Proxy => _proxy;
+        internal string ProxyEndpoint => _proxyEndpoint;
         internal bool RestoreOriginalMac { get; }
         internal TpfMacMode MacMode { get; }
 
@@ -84,17 +85,17 @@ namespace Dzmac.Core.Presets
         // The window applies a preset's MAC selection separately, so this path carries only its network settings.
         public static NetworkPresetSettings FromPreset(TpfPreset preset) => FromPreset(preset, TpfMacMode.Excluded);
 
-        internal static NetworkPresetSettings FromPreset(TpfPreset preset, TpfMacMode macMode)
+        internal static NetworkPresetSettings FromPreset(TpfPreset preset, TpfMacMode macMode, bool allowEmpty = false)
         {
             if (preset.NativeRecord is TmacTpfSourceRecord native)
             {
                 return new NetworkPresetSettings(preset.EditedNativeIpv4 ?? TmacTpfLayout.ReadIpv4(native),
                     preset.EditedIpv6 ?? TmacTpfLayout.ReadIpv6(native),
-                    preset.EditedProxy ?? TmacTpfLayout.ReadProxy(native), macMode, preset.CustomMac);
+                    preset.EditedProxy ?? TmacTpfLayout.ReadProxy(native), macMode, preset.CustomMac, allowEmpty);
             }
 
             return new NetworkPresetSettings(preset.EditedNativeIpv4 ?? FromCompactIpv4(preset.Ipv4),
-                preset.EditedIpv6, preset.EditedProxy, macMode, preset.CustomMac);
+                preset.EditedIpv6, preset.EditedProxy, macMode, preset.CustomMac, allowEmpty);
         }
 
         internal MacAddress? CreateMacTarget(Func<string> randomOui)
@@ -202,18 +203,24 @@ namespace Dzmac.Core.Presets
             }
         }
 
+        internal static (string Address, string Mask)[]? StaticAddresses(TpfNativeIpv4Settings settings)
+            => !settings.UseDhcp && settings.Addresses is { Length: > 0 } ? settings.Addresses : null;
+
+        internal static (string Address, int Metric)[]? StaticGateways(TpfNativeIpv4Settings settings)
+            => !settings.UseDhcp && settings.Gateways is { Length: > 0 } ? settings.Gateways : null;
+
         private static void ApplyIpv4(NetworkAdapter adapter, TpfNativeIpv4Settings settings)
         {
             if (settings.UseDhcp && !adapter.TryDhcpEnable())
             {
                 throw new InvalidOperationException(Resources.CliEnableDhcpFailed);
             }
-            if (!settings.UseDhcp && settings.Addresses is { Length: > 0 } addresses
+            if (StaticAddresses(settings) is { } addresses
                 && !adapter.TrySetIPv4Addresses(addresses.Select(entry => entry.Address).ToArray(), addresses.Select(entry => entry.Mask).ToArray()))
             {
                 throw new InvalidOperationException(Resources.CliSetIpv4Failed);
             }
-            if (!settings.UseDhcp && settings.Gateways is { Length: > 0 } gateways
+            if (StaticGateways(settings) is { } gateways
                 && !adapter.TrySetIPv4Gateways(gateways.Select(entry => entry.Address).ToArray(), gateways.Select(entry => entry.Metric).ToArray()))
             {
                 throw new InvalidOperationException(Resources.CliSetGatewayFailed);
