@@ -81,7 +81,7 @@ namespace Dzmac.Forms
             while (menu.MenuItems.Count != 0) menu.MenuItems[0].Dispose();
             foreach (var adapter in adapters)
             {
-                if (!adapter.CanRandomize || !stillCurrent(adapter)) continue;
+                if (!adapter.CanRandomize || !adapter.CheckCurrent(stillCurrent)) continue;
                 var text = adapter.Name.Replace("&", "&&") + "  " + adapter.Address;
                 menu.MenuItems.Add(text, async (_, _) => await choose(adapter));
             }

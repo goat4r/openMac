@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net.NetworkInformation;
 using Microsoft.Win32;
 
 namespace Dzmac.Core
@@ -132,6 +133,13 @@ namespace Dzmac.Core
             public bool EarlierRefusal { get; set; }
             public bool EarlierSuccess { get; set; }
         }
+
+        internal static ProbeInput FromInterface(NetworkInterface nic) => new ProbeInput
+        {
+            Description = nic.Description,
+            // The kernel debugger and disabled devices have no .NET interface type.
+            IfType = nic is KernelDebugNetworkInterface ? null : (int)nic.NetworkInterfaceType
+        };
 
         /// <summary>The decision, separated from the registry reads so it can be tested.</summary>
         internal static AdapterCapability Evaluate(ProbeInput input)

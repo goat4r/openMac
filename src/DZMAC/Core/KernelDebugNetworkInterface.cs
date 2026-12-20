@@ -10,14 +10,14 @@ namespace Dzmac.Core
 {
     // .NET Framework omits some interfaces with no IP stack. Windows still exposes
     // a native interface row and a Network Connections entry for the kernel debugger.
-    internal sealed class KernelDebugNetworkInterface : NetworkInterface
+    internal class KernelDebugNetworkInterface : NetworkInterface
     {
         private const string NetworkClass = @"SYSTEM\CurrentControlSet\Control\Network\{4D36E972-E325-11CE-BFC1-08002BE10318}";
         private const string PnpRoot = @"ROOT\KDNIC";
         private readonly PhysicalAddress _address;
 
-        private KernelDebugNetworkInterface(Guid id, string name, string description, string manufacturer,
-            string instance, InterfaceRow row, bool isDisabledDevice)
+        protected KernelDebugNetworkInterface(Guid id, string name, string description, string manufacturer,
+            string instance, InterfaceRow row, bool isDisabledDevice, bool? deviceStarted)
         {
             IsDisabledDevice = isDisabledDevice;
             Id = id.ToString("B");
@@ -25,7 +25,7 @@ namespace Dzmac.Core
             Description = description;
             Manufacturer = manufacturer;
             Instance = instance;
-            DeviceStarted = ReadDeviceStarted(instance);
+            DeviceStarted = deviceStarted;
             Index = row.Index;
             AdministrativeStatus = isDisabledDevice ? 2u : row.AdminStatus;
             // TMAC shows a disabled connection at 0 bps.
@@ -109,7 +109,7 @@ namespace Dzmac.Core
                     using var device = Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Enum\{instance}");
                     var description = device?.GetValue("FriendlyName") as string ?? driver?.GetValue("DriverDesc") as string ?? string.Empty;
                     result.Add(new KernelDebugNetworkInterface(id, name, description,
-                        driver?.GetValue("ProviderName") as string ?? string.Empty, instance, row, isDisabled));
+                        driver?.GetValue("ProviderName") as string ?? string.Empty, instance, row, isDisabled, ReadDeviceStarted(instance)));
                     alreadyListed.Add(id);
                 }
             }
@@ -122,7 +122,7 @@ namespace Dzmac.Core
 
         // Fixed, pointer-free MIB_IF_ROW2 layout in netioapi.h is the same on x86 and x64.
         [StructLayout(LayoutKind.Explicit, Size = 1352)]
-        private struct InterfaceRow
+        protected struct InterfaceRow
         {
             [FieldOffset(0)] public ulong Luid;
             [FieldOffset(8)] public uint Index;

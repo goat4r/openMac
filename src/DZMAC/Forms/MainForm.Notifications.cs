@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using Dzmac.Core;
 using Dzmac.Core.Automation;
+using Dzmac.DTO;
 
 namespace Dzmac.Forms
 {
@@ -132,10 +133,26 @@ namespace Dzmac.Forms
 
         private void RefreshTrayAdapters()
         {
-            _trayAdapters = NetworkConnections!.Select(c =>
-                DesktopAdapter.Read(c.Adapter, c.Enabled, c.Adapter.ReadObservedMacAddress())).ToArray();
+            _trayAdapters = ReadTrayAdapters(NetworkConnections!);
             UpdateTrayTooltip();
             RefreshToolsUndo(UndoHistory());
+        }
+
+        internal static IReadOnlyList<DesktopAdapter> ReadTrayAdapters(IEnumerable<NetworkConnection> connections)
+        {
+            var adapters = new List<DesktopAdapter>();
+            foreach (var row in connections)
+            {
+                try
+                {
+                    adapters.Add(DesktopAdapter.Read(row.Adapter, row.Enabled, row.Adapter.ReadObservedMacAddress()));
+                }
+                catch (Exception ex)
+                {
+                    Diagnostics.Warning("tray_adapter_read_failed", null, ("adapter", row.Name), ("exception", ex.GetType().Name));
+                }
+            }
+            return adapters;
         }
 
         private void UpdateTrayTooltip() =>

@@ -180,7 +180,7 @@ namespace Dzmac.Core
         /// <param name="vendorManager">Proide this parameter if there is a need to query vendor name from registry MAC value</param>
         /// <returns>Instances of <see cref="NetworkAdapter"/>.</returns>
         public static IEnumerable<NetworkAdapter> GetNetworkAdapters(VendorList? vendorManager = null, bool physicalOnly = false,
-            bool windowsConnectionsOnly = false, bool includeIpOnly = false, bool includeDisabled = false)
+            bool windowsConnectionsOnly = false, bool includeIpOnly = false, bool includeDisabled = false, Guid? onlyId = null)
         {
             Diagnostics.Info("adapter_discovery_started", ("vendorManagerProvided", vendorManager is not null));
             var networkInterfaces = GetAll();
@@ -196,6 +196,10 @@ namespace Dzmac.Core
                     .Where(row => row.IsDisabledDevice || (windowsConnectionsOnly && !physicalOnly));
                 networkInterfaces = networkInterfaces.Concat(missing).ToArray();
             }
+            // Revalidating a single desktop action must not read addresses or IP properties of unrelated interfaces.
+            if (onlyId is Guid target)
+                networkInterfaces = networkInterfaces.Where(nic => Guid.TryParse(nic.Id, out var id) && id == target).ToArray();
+
             var hardwareIdsByConfigId = GetPnpDeviceIdsByConfigId();
             var classificationByConfigId = AdapterClassificationResolver.BuildByConfigIdMap(hardwareIdsByConfigId);
             Diagnostics.Debug("adapter_discovery_raw_count", ("totalDiscovered", networkInterfaces.Length));

@@ -12,18 +12,16 @@ namespace Dzmac.Core.Automation
         internal static AdapterObservation Observe(NetworkInterface nic, MacAddress? live, bool needsSsid, bool needsGateway)
         {
             var up = nic.OperationalStatus == OperationalStatus.Up;
-            var ssid = up && needsSsid && nic.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 && Guid.TryParse(nic.Id, out var id)
+            var input = AdapterCapabilities.FromInterface(nic);
+            var ssid = up && needsSsid && input.IfType == (int)NetworkInterfaceType.Wireless80211 && Guid.TryParse(nic.Id, out var id)
                 ? NetworkIdentityReader.CurrentSsid(id) : null;
             return new AdapterObservation
             {
                 Id = nic.Id,
-                Kind = AdapterCapabilities.Classify(new AdapterCapabilities.ProbeInput
-                {
-                    Description = nic.Description, IfType = (int)nic.NetworkInterfaceType
-                }),
+                Kind = AdapterCapabilities.Classify(input),
                 Connected = up,
                 Live = live,
-                Identity = new NetworkIdentity(ssid, up && needsGateway ? CachedGateway(nic) : null)
+                Identity = new NetworkIdentity(ssid, up && needsGateway && !NetworkAdapter.IsIpOnly(nic) ? CachedGateway(nic) : null)
             };
         }
 

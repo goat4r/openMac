@@ -16,28 +16,37 @@ namespace Dzmac.Core
             using var gate = OperationLock.Acquire(TimeSpan.Zero);
             if (gate == null) return Failure(MacResultCodes.Busy, UndoPlanner.Busy);
 
-            foreach (var adapter in NetworkAdapterFactory.GetNetworkAdapters())
+            NetworkAdapter? adapter = null;
+            DesktopAdapter current;
+            try
             {
-                using (adapter)
-                {
-                    if (!Guid.TryParse(adapter.ConfigId, out var id) || id != plan.Adapter.Id) continue;
-                    var capability = AdapterCapabilities.Probe(adapter);
-                    var history = plan.Undoing == null ? Array.Empty<ChangeRecord>() : ChangeHistory.Read(int.MaxValue);
-                    var enabled = adapter.AdministrativeStatus is uint status ? status == 1 : adapter.Enabled;
-                    var current = DesktopAdapter.Read(adapter, enabled, adapter.GetLiveLinkAddress(), capability);
-                    if (plan.Validate(current, history) is { } reason) return Failure(MacResultCodes.InvalidInput, reason);
-
-                    var options = new MacChangeOptions { Action = plan.Action, Source = source };
-                    if (!plan.Restore)
-                        return ConnectionRecovery.Apply(adapter, plan.Target, options, protect ? 30 : 0, confirm);
-
-                    var admin = new AdapterAdminService();
-                    return Restore(plan, source, protect, confirm, () => Connected(id),
-                        () => Reset(adapter, admin, plan.Target),
-                        previous => MacOperations.Change(adapter, previous, new MacChangeOptions { Source = source, Action = "rollback" }));
-                }
+                adapter = NetworkAdapterFactory.GetNetworkAdapters(onlyId: plan.Adapter.Id).FirstOrDefault();
+                if (adapter == null) return Failure(MacResultCodes.NotFound, UndoPlanner.Missing);
+                var capability = AdapterCapabilities.Probe(adapter);
+                var enabled = adapter.AdministrativeStatus is uint status ? status == 1 : adapter.Enabled;
+                current = DesktopAdapter.Read(adapter, enabled, adapter.GetLiveLinkAddress(), capability);
             }
-            return Failure(MacResultCodes.NotFound, UndoPlanner.Missing);
+            catch (Exception ex)
+            {
+                adapter?.Dispose();
+                Diagnostics.Warning("desktop_adapter_read_failed", null, ("adapter", plan.Adapter.Name), ("exception", ex.GetType().Name));
+                return Failure(MacResultCodes.NotFound, UndoPlanner.Missing);
+            }
+
+            using (adapter)
+            {
+                var history = plan.Undoing == null ? Array.Empty<ChangeRecord>() : ChangeHistory.Read(int.MaxValue);
+                if (plan.Validate(current, history) is { } reason) return Failure(MacResultCodes.InvalidInput, reason);
+
+                var options = new MacChangeOptions { Action = plan.Action, Source = source };
+                if (!plan.Restore)
+                    return ConnectionRecovery.Apply(adapter, plan.Target, options, protect ? 30 : 0, confirm);
+
+                var admin = new AdapterAdminService();
+                return Restore(plan, source, protect, confirm, () => Connected(current.Id),
+                    () => Reset(adapter, admin, plan.Target),
+                    previous => MacOperations.Change(adapter, previous, new MacChangeOptions { Source = source, Action = "rollback" }));
+            }
         }
 
         internal static string ResultText(DesktopAdapter adapter, MacOperationResult result)

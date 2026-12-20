@@ -37,10 +37,7 @@ namespace Dzmac.Core
         internal static DesktopAdapter Read(NetworkAdapter adapter, bool enabled, MacAddress? current, AdapterCapability? capability = null)
         {
             Guid.TryParse(adapter.ConfigId, out var id);
-            var observed = AdapterCapabilities.Evaluate(new AdapterCapabilities.ProbeInput
-            {
-                Description = adapter.DeviceDescription, IfType = (int)adapter.TrafficInterface.NetworkInterfaceType
-            });
+            var observed = AdapterCapabilities.Evaluate(AdapterCapabilities.FromInterface(adapter.TrafficInterface));
             return new DesktopAdapter
             {
                 Id = id, Name = adapter.Name, Current = current, Original = adapter.OriginalMacAddress,
@@ -49,6 +46,16 @@ namespace Dzmac.Core
                 Kind = capability == null || capability.Kind == AdapterKind.Other ? observed.Kind : capability.Kind,
                 Support = observed.Support == MacChangeSupport.Unsupported ? observed.Support : capability?.Support ?? observed.Support
             };
+        }
+
+        internal bool CheckCurrent(Func<DesktopAdapter, bool> check)
+        {
+            try { return check(this); }
+            catch (Exception ex)
+            {
+                Diagnostics.Warning("desktop_adapter_check_failed", null, ("adapter", Name), ("exception", ex.GetType().Name));
+                return false;
+            }
         }
     }
 
@@ -146,7 +153,7 @@ namespace Dzmac.Core
             var expected = NetworkAdapter.ParseStoredAddress(row.Live ?? row.Requested);
             if (row.Code is "pending_restart" or "unconfirmed" && row.Live == null)
                 return (null, "OpenMAC couldn't confirm the last address. Open Change history to review it.");
-            if (expected is null || !Equals(expected, adapter.Current) || stillCurrent?.Invoke(adapter) == false)
+            if (expected is null || !Equals(expected, adapter.Current) || stillCurrent != null && !adapter.CheckCurrent(stillCurrent))
                 return (null, Changed);
             var previous = NetworkAdapter.ParseStoredAddress(row.Previous);
             var restore = string.IsNullOrWhiteSpace(row.Previous) || previous is not null && Equals(previous, adapter.Original);
