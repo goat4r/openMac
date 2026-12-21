@@ -494,7 +494,7 @@ namespace Dzmac.Forms
                     Item("&Open Preset", OpenPresetItem, Shortcut.CtrlO), Item("&Save Preset", SavePresetItem, Shortcut.CtrlS),
                     Item("Save Preset &As", SavePresetAsItem), Sep(),
                     Item("&Import Preset", ImportPresetItem), Item("&Export Preset", ExportPresetItem), Sep(),
-                    Item("Associate With &Preset Files (.tpf)", AssociateItem), Sep(),
+                    Item("Associate With &Preset Files (.tpf )", AssociateItem), Sep(),
                     Item("E&xit", ExitItem, Shortcut.CtrlQ)),
                 Sub("&Action", ActionMenu,
                     Item("&Refresh", RefreshItem, Shortcut.F5), Sep(),

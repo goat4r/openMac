@@ -636,7 +636,7 @@ namespace Dzmac.Forms
             this.ChangeMacButton.Name = "ChangeMacButton";
             this.ChangeMacButton.Size = new System.Drawing.Size(88, 23);
             this.ChangeMacButton.TabIndex = 7;
-            this.ChangeMacButton.Text = "&Change Now!";
+            this.ChangeMacButton.Text = "&Change Now !";
             this.ChangeMacButton.UseVisualStyleBackColor = true;
             this.ChangeMacButton.Click += new System.EventHandler(this.ChangeMacButton_Click);
             // 
@@ -1203,7 +1203,7 @@ namespace Dzmac.Forms
             // 
             this.AssociateItem.Name = "AssociateItem";
             this.AssociateItem.Size = new System.Drawing.Size(240, 22);
-            this.AssociateItem.Text = "Associate With &Preset Files (.tpf)";
+            this.AssociateItem.Text = "Associate With &Preset Files (.tpf )";
             this.AssociateItem.Click += new System.EventHandler(this.AssociateItem_Click);
             // 
             // toolStripSeparator3
