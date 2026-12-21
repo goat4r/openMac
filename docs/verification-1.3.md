@@ -40,6 +40,17 @@ Small things the VM pass turned up, each rechecked in the guest with the install
 - New controls have accessible names, the Saved link's tab order is fixed and tray menu mnemonics no longer collide. The wording pass changed two of TMAC's own strings ("Change Now !" and "(.tpf )"); they were restored.
 - Final build: 532 tests pass, the installed console passed all 88 checks, the app started in 24 seconds and the guest log had no errors or warnings from that run.
 
+### Installer artwork
+
+The setup wizard's header still carried a mark taken from the TMAC installer (`installer/Artwork/TmacHeaderMark.bmp`, added on December 4). It is removed. `installer/Build-WizardHeader.ps1` now draws every wizard picture at build time from OpenMAC's own application icon: the blue header on the welcome and finish pages, a white banner on the licence, folder, options and progress pages (it replaces WiX's red disc), and the side picture on the repair page. The pictures are stored at 24 bits per pixel because an 8-bit version banded badly on the icon gradient, so the setup grew from 3.15 MB to 3.63 MB.
+
+| Check | Result |
+|---|---|
+| Package contents | The three pictures stored in the MSI (`OpenMacWizardHeader`, `WixUI_Bmp_Banner`, `WixUI_Bmp_Dialog`) match the files the build produced, byte for byte. `OpenMAC.Setup.exe` and the ZIP match `SHA256SUMS.txt`, and `omac.exe version --json` from the extracted ZIP reports 1.3.0. |
+| Wizard in the VM | A fresh overlay showed the new header on the welcome and finish pages and the new banner on the licence, folder, options and progress pages. Running the same setup again showed the repair page with the new side picture. Cancelling closed the wizard without an interrupted page. |
+| Install | A first-time install through the wizard (header-only build) and an upgrade over it to the final build both finished. The installed console passed all 88 checks after each. The desktop app then started in 11 seconds with the OpenMAC icon and nothing logged as an error or warning. |
+| Safety | No adapter address was changed in the guest, and the host's Wi-Fi address matched the baseline. The VM powered off in 12 seconds with a clean disk. All 532 unit tests pass. |
+
 ### Not exercised
 
 - The Wi-Fi retry dialog (the guest has no Wi-Fi) was covered by unit tests only.

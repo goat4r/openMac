@@ -107,6 +107,8 @@
     </InstallExecuteSequence>
     <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize" Sequence="execute" />
     <WixVariable Id="WixUILicenseRtf" Value="LicenseNotice.rtf" />
+    <WixVariable Id="WixUIBannerBmp" Value="$(var.OpenMacBanner)" />
+    <WixVariable Id="WixUIDialogBmp" Value="$(var.OpenMacDialog)" />
     <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
     <UIRef Id="OpenMacShortcutOptions" />
     <UIRef Id="OpenMacRemovalUI" />

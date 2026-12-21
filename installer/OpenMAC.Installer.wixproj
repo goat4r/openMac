@@ -75,8 +75,10 @@
     </MeasureOpenMacPayload>
     <PropertyGroup>
       <_OpenMacHeader>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)','$(IntermediateOutputPath)','OpenMacWizardHeader.bmp'))</_OpenMacHeader>
-      <DefineConstants>$(DefineConstants);OpenMacSizeKiB=$(_OpenMacSizeKiB);OpenMacHeader=$(_OpenMacHeader);OpenMacHelpPage=$(_OpenMacHelpPage);OpenMacRemoveLauncher=$(_OpenMacRemoveLauncher)</DefineConstants>
+      <_OpenMacBanner>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)','$(IntermediateOutputPath)','OpenMacWizardBanner.bmp'))</_OpenMacBanner>
+      <_OpenMacDialog>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)','$(IntermediateOutputPath)','OpenMacWizardDialog.bmp'))</_OpenMacDialog>
+      <DefineConstants>$(DefineConstants);OpenMacSizeKiB=$(_OpenMacSizeKiB);OpenMacHeader=$(_OpenMacHeader);OpenMacBanner=$(_OpenMacBanner);OpenMacDialog=$(_OpenMacDialog);OpenMacHelpPage=$(_OpenMacHelpPage);OpenMacRemoveLauncher=$(_OpenMacRemoveLauncher)</DefineConstants>
     </PropertyGroup>
-    <Exec Command="powershell.exe -NoProfile -NonInteractive -File &quot;$(MSBuildProjectDirectory)\Build-WizardHeader.ps1&quot; -Application &quot;$(_AppFilesDirectory)\OpenMAC.exe&quot; -Output &quot;$(_OpenMacHeader)&quot;" />
+    <Exec Command="powershell.exe -NoProfile -NonInteractive -File &quot;$(MSBuildProjectDirectory)\Build-WizardHeader.ps1&quot; -Application &quot;$(_AppFilesDirectory)\OpenMAC.exe&quot; -Output &quot;$(_OpenMacHeader)&quot; -BannerOutput &quot;$(_OpenMacBanner)&quot; -DialogOutput &quot;$(_OpenMacDialog)&quot;" />
   </Target>
 </Project>
