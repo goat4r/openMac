@@ -638,18 +638,18 @@ namespace Dzmac.Forms
             var trayCommands = new ToolStripItem[]
             {
                 new ToolStripSeparator(),
-                new ToolStripMenuItem("Change &history...", null, (_, _) => ShowHistory()),
+                new ToolStripMenuItem("&Change history...", null, (_, _) => ShowHistory()),
                 new ToolStripMenuItem("&Restore all...", null, async (_, _) => await RestoreAllAsync()),
-                new ToolStripMenuItem("Copy &support info", null, (_, _) => CopySupport()),
+                new ToolStripMenuItem("Copy support in&fo", null, (_, _) => CopySupport()),
                 new ToolStripSeparator(),
-                new ToolStripMenuItem("Check For Software &Updates", null, CheckUpdateItem_Click),
+                new ToolStripMenuItem("Check For Software Up&dates", null, CheckUpdateItem_Click),
                 new ToolStripSeparator(),
-                new ToolStripMenuItem("OpenMAC &Releases", null, BlogItem_Click),
+                new ToolStripMenuItem("OpenMAC R&eleases", null, BlogItem_Click),
                 new ToolStripMenuItem("OpenMAC &Website", null, WebsiteItem_Click),
                 new ToolStripMenuItem("Report An &Issue", null, (_, _) => VisitUrl(AppIdentity.IssuesUrl)),
                 new ToolStripSeparator(),
-                new ToolStripMenuItem("&Help Topics", null, HelpTopicsItem_Click),
-                new ToolStripMenuItem("&About OpenMAC", null, AboutItem_Click),
+                new ToolStripMenuItem("Help &Topics", null, HelpTopicsItem_Click),
+                new ToolStripMenuItem("A&bout OpenMAC", null, AboutItem_Click),
                 new ToolStripSeparator(),
             };
             _notificationArea = new NotificationArea(this, _preferences.ShowTrayIcon, _preferences.AnimateTrayIcon, trayCommands);
@@ -984,17 +984,13 @@ namespace Dzmac.Forms
             }
         }
 
-        private void MainForm_Resize(object sender, EventArgs e) => SizeConnectionColumns();
+        private void MainForm_Resize(object sender, EventArgs e) => SizeConnectionColumns(ConnectionsGrid, DeviceDpi / 96.0);
 
-        private void SizeConnectionColumns()
+        internal static void SizeConnectionColumns(DataListView? grid, double scale)
         {
-            if (ConnectionsGrid is null)
-            {
-                return;
-            }
+            if (grid is null) return;
 
-            var scale = DeviceDpi / 96.0;
-            foreach (OLVColumn column in ConnectionsGrid.Columns)
+            foreach (OLVColumn column in grid.Columns)
             {
                 // TMAC's list (VM, December 7): 200, 63, 117, 133, 63 px; Changed centred, Link Status and Speed right-aligned.
                 var (width, align) = column.AspectName switch
@@ -1004,12 +1000,14 @@ namespace Dzmac.Forms
                     nameof(NetworkConnection.MacAddress) => (117, HorizontalAlignment.Left),
                     nameof(NetworkConnection.LinkStatus) => (133, HorizontalAlignment.Right),
                     nameof(NetworkConnection.Speed) => (63, HorizontalAlignment.Right),
+                    nameof(NetworkConnection.RuleSummary) => (128, HorizontalAlignment.Left),
                     _ => (column.Width, column.TextAlign),
                 };
                 column.Width = (int)Math.Round(width * scale);
                 column.TextAlign = align;
                 column.HeaderTextAlign = align;
             }
+            FitRuleColumn(grid, scale);
         }
 
         private void LoadingProgressTimer_Tick(object sender, EventArgs e)
@@ -2326,8 +2324,7 @@ namespace Dzmac.Forms
                     ConnectionsGrid.DataSource = NetworkConnections;
                     ShowRuleColumn(ConnectionsGrid, showRules);
                     ConnectionsGrid.EndUpdate();
-                    SizeConnectionColumns();
-                    FitRuleColumn(ConnectionsGrid);
+                    SizeConnectionColumns(ConnectionsGrid, DeviceDpi / 96.0);
                     _verdicts.Clear();
                     RestoreSelection(selectedConfigId);
                     BindSelection();

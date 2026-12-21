@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Drawing;
 using System.Windows.Forms;
 using Dzmac.Core;
@@ -76,7 +77,7 @@ public class BackgroundDesktopTests : WinFormsTest
         MainForm.PopulateRandomMenu(menu, adapters, true, a => a != stale, Choose);
         Assert.IsTrue(menu.Enabled);
         Assert.AreEqual(1, menu.MenuItems.Count);
-        Assert.AreEqual("A&&B  02-AA-BB-CC-DD-EE", menu.MenuItems[0].Text);
+        Assert.AreEqual("A&&B 02-AA-BB-CC-DD-EE", menu.MenuItems[0].Text);
         menu.MenuItems[0].PerformClick();
         Assert.AreSame(wifi, chosen);
         MainForm.PopulateRandomMenu(menu, adapters, false, _ => true, Choose);
@@ -117,6 +118,86 @@ public class BackgroundDesktopTests : WinFormsTest
         Assert.AreEqual(AppIdentity.AppTitle, TrayActions.Tooltip(Array.Empty<DesktopAdapter>(), rules));
     }
 
+    [TestMethod]
+    public void TooltipSkipsMissingAndUnknownAddressesBeforeApplyingTheLengthLimit()
+    {
+        var missing = Wifi();
+        missing.Name = new string('W', 140);
+        missing.Current = null;
+        var unknown = Wifi();
+        unknown.Current = NetworkAdapter.UnknownMacAddress;
+        var rules = new[] { new AddressRule { Name = "Home", Adapter = AdapterSpec.Parse("kind:wifi") } };
+
+        Assert.AreEqual(AppIdentity.AppTitle, TrayActions.Tooltip(new[] { missing, unknown }, rules));
+        Assert.AreEqual("Wi-Fi 02-AA-BB-CC-DD-EE (rule)", TrayActions.Tooltip(new[] { missing, Wifi(), unknown }, rules));
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task TrayRulesRetryALockedFileAndWarnOnlyIfItStaysLocked(bool release)
+    {
+        var original = AutomationStore.Folder;
+        var folder = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+        using var log = new StringWriter();
+        using var listener = new TextWriterTraceListener(log);
+        try
+        {
+            AutomationStore.Folder = folder.FullName;
+            var config = new AutomationConfig();
+            config.Rules.Add(new AddressRule { Name = "Updated" });
+            File.WriteAllText(AutomationStore.ConfigPath, config.ToJson());
+            var previous = new[] { new AddressRule { Name = "Previous" } };
+
+            using var writer = File.Open(AutomationStore.ConfigPath, FileMode.Open, FileAccess.Write, FileShare.None);
+            Trace.Listeners.Add(listener);
+            var read = TrayActions.LoadRulesAsync(previous);
+            // The first read has failed and the retry delay has yielded.
+            Assert.IsFalse(read.IsCompleted);
+            if (release) writer.Dispose();
+            var rules = await read;
+
+            var warnings = log.ToString().Split(new[] { "Event: tray_rules_unavailable" }, StringSplitOptions.None).Length - 1;
+            Assert.AreEqual(release ? 0 : 1, warnings);
+            if (release) Assert.AreEqual("Updated", rules.Single().Name);
+            else
+            {
+                Assert.AreSame(previous, rules);
+                StringAssert.Contains(log.ToString(), nameof(IOException));
+            }
+        }
+        finally
+        {
+            Trace.Listeners.Remove(listener);
+            AutomationStore.Folder = original;
+            folder.Delete(true);
+        }
+    }
+
+    [STATestMethod]
+    public void TrayMenuRefreshContainsAnUnexpectedFailureAndRecoversOnNextPopup()
+    {
+        IEnumerable<DesktopAdapter> FailingInventory()
+        {
+            yield return Wifi();
+            throw new InvalidOperationException();
+        }
+
+        using var menu = new MenuItem();
+        using var log = new StringWriter();
+        using var listener = new TextWriterTraceListener(log);
+        Trace.Listeners.Add(listener);
+        try { MainForm.PopulateRandomMenu(menu, FailingInventory(), true, _ => true, _ => Task.CompletedTask); }
+        finally { Trace.Listeners.Remove(listener); }
+
+        Assert.IsFalse(menu.Enabled);
+        StringAssert.Contains(log.ToString(), "tray_random_menu_failed");
+        StringAssert.Contains(log.ToString(), nameof(InvalidOperationException));
+        MainForm.PopulateRandomMenu(menu, new[] { Wifi() }, true, _ => true, _ => Task.CompletedTask);
+        Assert.IsTrue(menu.Enabled);
+        Assert.AreEqual(1, menu.MenuItems.Count);
+    }
+
     [STATestMethod]
     public void FrameworkTooltipFitsTheNativeBufferAndShortensWithoutSplittingPairs()
     {
@@ -153,6 +234,11 @@ public class BackgroundDesktopTests : WinFormsTest
         var source = (ComboBox)window.Controls.Find("Source", true).Single();
         var problems = Descendants(window).OfType<CheckBox>().Single();
         var reuse = Descendants(window).OfType<Button>().Single(b => b.Text.Contains("again"));
+        Assert.AreEqual("Change history", list.AccessibleName);
+        Assert.AreEqual("Change details", detail.AccessibleName);
+        Assert.AreEqual("Search change history", search.AccessibleName);
+        Assert.AreEqual("Adapter", adapter.AccessibleName);
+        Assert.AreEqual("Source", source.AccessibleName);
         Assert.AreEqual(8, list.Columns.Count);
         Assert.AreEqual("Requested", list.Columns[4].Text);
         Assert.AreEqual("Result", list.Columns[6].Text);

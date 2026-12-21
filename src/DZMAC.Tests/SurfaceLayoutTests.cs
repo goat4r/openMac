@@ -91,8 +91,8 @@ public class SurfaceLayoutTests : WinFormsTest
         Assert.IsFalse(Save(noAddress).Enabled);
         Assert.IsFalse(Save(incomplete).Enabled);
         Assert.IsTrue(Save(entered).Enabled);
-        StringAssert.Contains(entered.Controls.OfType<Label>().Single().Text, Mac);
-        StringAssert.Contains(fallback.Controls.OfType<Label>().Single().Text, "00-AA-BB-CC-DD-EE");
+        Assert.AreEqual("In the MAC boxes: " + Mac, entered.Controls.OfType<Label>().Single().Text);
+        Assert.AreEqual("On the adapter: 00-AA-BB-CC-DD-EE", fallback.Controls.OfType<Label>().Single().Text);
         Assert.IsTrue(fallback.Controls.OfType<Button>().Where(b => b.Text is "&Use" or "&Delete" or "&Rename...").All(b => !b.Enabled));
     }
 
@@ -175,15 +175,131 @@ public class SurfaceLayoutTests : WinFormsTest
         internal void SizeColumns() => OnResize(EventArgs.Empty);
     }
 
-    [STATestMethod]
-    public void MainControlsUseFreeSpaceAndTheOptionalColumnRestoresClassicWidths()
+    private HiddenMainForm CreateMainForm()
     {
         var path = Path.Combine(_folder, "test.set");
         new TmacSettings(false, false, false, false, false).Save(path);
+        return new HiddenMainForm(path);
+    }
+
+    [STATestMethod]
+    public void UsingASavedAddressClearsBothKindsOfVendorWithoutCommittingASelection()
+    {
         var previous = DesktopTheme.PreferDark;
         try
         {
-            using var form = new HiddenMainForm(path);
+            using var form = CreateMainForm();
+            var boxes = form.Controls.Find("macTextBox", true).Single();
+            var vendor = (ComboBox)form.Controls.Find("VendorComboBox", true).Single();
+            _ = vendor.Handle;
+            var entry = new Vendor("FCB10D", "Previous vendor");
+            vendor.Items.Add(entry);
+            var commits = 0;
+            vendor.SelectionChangeCommitted += (_, _) => commits++;
+
+            foreach (var selected in new[] { true, false })
+            {
+                if (selected) vendor.SelectedIndex = 0;
+                else vendor.Text = "Random vendor";
+                boxes.Controls.OfType<TextBox>().First().Text = "AA";
+                Assert.AreEqual(selected ? entry.ComboText : "Random vendor", vendor.Text);
+
+                form.UseSavedAddress(Mac);
+                Assert.AreEqual(Mac, boxes.Text);
+                Assert.IsNull(vendor.SelectedItem);
+                Assert.AreEqual(string.Empty, vendor.Text);
+                Assert.AreEqual(0, commits);
+            }
+        }
+        finally { DesktopTheme.PreferDark = previous; }
+    }
+
+    [STATestMethod]
+    public void MainAndTrayMenuMnemonicsAreUniqueWithinEachSubmenu()
+    {
+        static void Check(Menu parent)
+        {
+            var keys = new HashSet<char>();
+            foreach (MenuItem item in parent.MenuItems)
+            {
+                var key = char.ToUpperInvariant(item.Mnemonic);
+                if (key != '\0') Assert.IsTrue(keys.Add(key), $"Duplicate {key} in {item.Text}");
+                Check(item);
+            }
+        }
+
+        var previous = DesktopTheme.PreferDark;
+        try
+        {
+            using var form = CreateMainForm();
+            Check(form.Menu!);
+            const BindingFlags fields = BindingFlags.NonPublic | BindingFlags.Instance;
+            var area = typeof(MainForm).GetField("_notificationArea", fields)!.GetValue(form);
+            var tray = (ContextMenu)typeof(NotificationArea).GetField("_menu", fields)!.GetValue(area)!;
+            Check(tray);
+            // The first command changes from Show Window to Hide Window when restored.
+            Assert.IsFalse(tray.MenuItems.Cast<MenuItem>().Skip(1).Any(item => char.ToUpperInvariant(item.Mnemonic) == 'H'));
+        }
+        finally { DesktopTheme.PreferDark = previous; }
+    }
+
+    [STATestMethod]
+    public void RuleColumnFitsAtEveryScaleWithAndWithoutAScrollbar()
+    {
+        var previous = DesktopTheme.PreferDark;
+        try
+        {
+            using var form = CreateMainForm();
+            var grid = form.Controls.OfType<ReferenceAdapterList>().Single();
+            _ = grid.Handle;
+            grid.DataSource = new List<NetworkConnection>();
+            int[] Widths() => grid.Columns.Cast<ColumnHeader>().Select(c => c.Width).ToArray();
+            foreach (var scale in new[] { 1.0, 1.25, 1.5, 2.0 })
+            foreach (var width in new[] { 597, 580 })
+            {
+                int Px(int pixels) => (int)Math.Round(pixels * scale);
+                var context = $"scale={scale}, width={width}";
+                grid.ClientSize = new Size(Px(width), Px(97));
+                MainForm.SizeConnectionColumns(grid, scale);
+                var classic = Widths();
+                CollectionAssert.AreEqual(new[] { 200, 63, 117, 133, 63 }.Select(Px).ToArray(), classic, context);
+                MainForm.ShowRuleColumn(grid, true);
+                MainForm.SizeConnectionColumns(grid, scale);
+                var visible = Widths();
+                Assert.IsTrue(visible.Sum() <= grid.ClientSize.Width, context);
+                Assert.IsTrue(visible[0] >= Px(130), context);
+                Assert.IsTrue(visible[3] >= Px(84) && visible[3] < classic[3], context);
+                Assert.IsTrue(visible[5] >= Px(114) && visible[5] < Px(128), context);
+                foreach (var i in new[] { 1, 2, 4 }) Assert.AreEqual(classic[i], visible[i], context);
+                using var font = new Font(grid.Font.FontFamily, grid.Font.Size * (float)scale, grid.Font.Style);
+                foreach (ColumnHeader column in grid.Columns)
+                    Assert.IsTrue(TextRenderer.MeasureText(column.Text, font).Width <= column.Width, context + " " + column.Text);
+                MainForm.SizeConnectionColumns(grid, scale);
+                CollectionAssert.AreEqual(visible, Widths(), context);
+                MainForm.ShowRuleColumn(grid, false);
+                MainForm.SizeConnectionColumns(grid, scale);
+                CollectionAssert.AreEqual(classic, Widths(), context);
+            }
+            grid.DataSource = null;
+        }
+        finally { DesktopTheme.PreferDark = previous; }
+    }
+
+    [STATestMethod]
+    public void MainControlsUseFreeSpaceAndTheOptionalColumnRestoresClassicWidths()
+    {
+        var previous = DesktopTheme.PreferDark;
+        try
+        {
+            using var form = CreateMainForm();
+            var saved = form.Controls.Find("SavedAddressesLink", true).Single();
+            var verdict = form.Controls.Find("DriverVerdict", true).Single();
+            Assert.AreEqual("Saved addresses", saved.AccessibleName);
+            Assert.AreEqual("Driver support", verdict.AccessibleName);
+            Assert.IsTrue(saved.TabStop);
+            Assert.IsFalse(verdict.TabStop);
+            Assert.IsTrue(form.Controls.Find("PersistentAddressCheckBox", true).Single().TabIndex < saved.TabIndex);
+            Assert.IsTrue(saved.TabIndex < form.Controls.Find("ZeroTwoCheckBox", true).Single().TabIndex);
             foreach (var name in new[] { "SavedAddressesLink", "DriverVerdict" })
             {
                 var added = form.Controls.Find(name, true).Single();
@@ -209,6 +325,7 @@ public class SurfaceLayoutTests : WinFormsTest
             Assert.AreEqual(6, grid.AllColumns.Count);
             foreach (var i in new[] { 1, 2, 4 }) Assert.AreEqual(classic[i], visible[i]);
             Assert.AreEqual("Rule / next change", grid.Columns[5].Text);
+            Assert.IsTrue(visible[0] >= 130);
             Assert.IsTrue(visible.Sum() <= grid.ClientSize.Width);
             DesktopTheme.PreferDark = true;
             DesktopTheme.Apply(form);

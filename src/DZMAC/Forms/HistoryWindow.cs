@@ -13,15 +13,16 @@ namespace Dzmac.Forms
         private readonly ComboBox _adapter = Choice("Adapter");
         private readonly ComboBox _source = Choice("Source");
         private readonly CheckBox _problems = new CheckBox { Text = "Only &problems", AutoSize = true, Anchor = AnchorStyles.Left };
-        private readonly TextBox _search = new TextBox { Name = "Search", Dock = DockStyle.Fill };
+        private readonly TextBox _search = new TextBox { Name = "Search", AccessibleName = "Search change history", Dock = DockStyle.Fill };
         private readonly ListView _rows = new ListView
         {
-            View = View.Details, Dock = DockStyle.Fill, FullRowSelect = true, GridLines = true,
+            AccessibleName = "Change history", View = View.Details, Dock = DockStyle.Fill, FullRowSelect = true, GridLines = true,
             MultiSelect = false, HideSelection = false, HeaderStyle = ColumnHeaderStyle.Nonclickable
         };
         private readonly TextBox _detail = new TextBox
         {
-            Name = "Message", Multiline = true, ReadOnly = true, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Vertical
+            Name = "Message", AccessibleName = "Change details", Multiline = true, ReadOnly = true,
+            Dock = DockStyle.Fill, ScrollBars = ScrollBars.Vertical
         };
         private readonly Button _reuse = Command("&Use this address again");
         private readonly Button _export = Command("&Export CSV...");
@@ -115,7 +116,7 @@ namespace Dzmac.Forms
 
         private static ComboBox Choice(string name) => new ComboBox
         {
-            Name = name, DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill
+            Name = name, AccessibleName = name, DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill
         };
 
         private static Label Caption(string text) => new Label { Text = text, Anchor = AnchorStyles.Left, AutoSize = true };

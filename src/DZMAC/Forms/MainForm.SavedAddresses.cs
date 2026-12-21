@@ -9,9 +9,16 @@ namespace Dzmac.Forms
         private readonly LinkLabel _savedLink = new LinkLabel
         {
             Name = "SavedAddressesLink", Text = "Saved…", AccessibleName = "Saved addresses",
-            AutoSize = false, TabStop = true, Enabled = false
+            AutoSize = false, TabStop = true, TabIndex = 5, Enabled = false
         };
         private readonly SavedAddresses _savedAddresses = new SavedAddresses();
+
+        internal void UseSavedAddress(string address)
+        {
+            macTextBox!.Text = address;
+            VendorComboBox!.SelectedItem = null;
+            VendorComboBox.Text = string.Empty;
+        }
 
         private void ShowSavedAddresses()
         {
@@ -26,7 +33,7 @@ namespace Dzmac.Forms
                 using var dialog = new SavedAddressesDialog(_savedAddresses, macTextBox!.Text, row.ObservedMac);
                 if (dialog.ShowDialog(this) == DialogResult.OK && dialog.SelectedAddress is { } address &&
                     row == _selected && _savedLink.Enabled)
-                    macTextBox.Text = address;
+                    UseSavedAddress(address);
             }
             catch (Exception ex) { AppError.Show(ex, this); }
         }

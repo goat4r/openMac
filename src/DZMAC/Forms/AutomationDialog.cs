@@ -218,16 +218,17 @@ namespace Dzmac.Forms
             var running = task?.Running == true;
             var state = !available ? "Task Scheduler unavailable" : !installed ? "Not installed" : running ? "Running" :
                 task!.Enabled ? "Stopped" : "Disabled in Task Scheduler";
-            var lastCheck = data.State.LastTickUtc?.ToLocalTime().ToString("g") ?? "Never";
-            _taskStatus.Text = "Agent     " + state + "       Sign-in task     " +
+            var lastCheck = "Last check: " + (data.State.LastTickUtc?.ToLocalTime().ToString("g") ?? "Never");
+            _taskStatus.Text = $"Agent: {state} · Sign-in task: " +
                 (signIn == null ? "Unavailable" : !signIn.Installed ? "Not installed" : signIn.Enabled ? "Enabled" : "Disabled");
-            _lastCheck.Text = "Last check     " + lastCheck + "      " + data.State.LastMessage;
+            var message = data.State.LastMessage?.Trim();
+            _lastCheck.Text = string.IsNullOrEmpty(message) ? lastCheck : $"{lastCheck} · {message}";
             _lamp.BackColor = data.Pause.IsPaused ? Color.DarkOrange : running ? Color.SeaGreen : SystemColors.GrayText;
-            _status.Text = "Agent     " + state + "       Last check     " + lastCheck;
+            _status.Text = $"Agent: {state} · {lastCheck}";
             var rules = data.Config.Rules.Count(r => r.Enabled);
             var schedules = data.Config.Schedules.Count(s => s.Enabled);
             _note.Text = data.Pause.IsPaused ? data.Pause.Description :
-                $"{rules} {(rules == 1 ? "rule" : "rules")} enabled      {schedules} {(schedules == 1 ? "schedule" : "schedules")} enabled";
+                $"{rules} {(rules == 1 ? "rule" : "rules")} enabled · {schedules} {(schedules == 1 ? "schedule" : "schedules")} enabled";
             _pause.Text = data.Pause.IsPaused ? "&Resume automation..." : "&Pause automation...";
             _install.Enabled = available && (!installed || signIn?.Installed != true);
             _install.Text = installed ? "&Repair..." : "&Install...";

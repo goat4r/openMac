@@ -43,7 +43,7 @@ namespace Dzmac.Forms
                 status, new MenuItem("-"),
                 Option("For &1 hour", PauseMode.OneHour),
                 Option("Until Windows &restarts", PauseMode.UntilRestart),
-                Option("Until I &resume", PauseMode.UntilResumed),
+                Option("Until I re&sume", PauseMode.UntilResumed),
                 new MenuItem("-"), Option("Resume &now", PauseMode.None)
             });
             _notificationArea.AddAutomationCommands(new MenuItem("&Automation...", (_, _) => ShowAutomation()), pause, () =>
@@ -59,7 +59,7 @@ namespace Dzmac.Forms
                 catch (Exception ex)
                 {
                     status.Text = "Pause status unavailable";
-                    Diagnostics.Warning("tray_pause_status_failed", ex.Message);
+                    Diagnostics.Warning("tray_pause_status_failed", null, ("exception", ex.GetType().Name));
                 }
 
                 foreach (MenuItem entry in pause.MenuItems)

@@ -33,7 +33,7 @@ namespace Dzmac.Forms
             var fromBoxes = boxes != "-----" && boxes.Length > 0;
             _address = MacAddress.UnicastText(fromBoxes ? boxes : live?.ToString());
             _previewText = _address == null ? "Enter a valid address in the six MAC boxes."
-                : (fromBoxes ? "In the MAC boxes     " : "On the adapter     ") + _address;
+                : (fromBoxes ? "In the MAC boxes: " : "On the adapter: ") + _address;
             _save.Click += (_, _) => EditName(-1, _address!);
             var close = TmacDialog.Button("Close", 406, 238, 86);
             close.DialogResult = DialogResult.Cancel;

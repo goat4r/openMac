@@ -357,7 +357,9 @@ namespace Dzmac.Forms
                     HorizontalAlignment.Center => 0x1u,
                     _ => 0x0u,
                 };
-                if (args.Header is OLVColumn { AspectName: nameof(DTO.NetworkConnection.RuleSummary) })
+                if (Columns.ContainsKey(nameof(DTO.NetworkConnection.RuleSummary)) && args.Header is OLVColumn
+                    { AspectName: nameof(DTO.NetworkConnection.RuleSummary) or nameof(DTO.NetworkConnection.LinkStatus)
+                        or nameof(DTO.NetworkConnection.ConnectionName) })
                     align |= 0x8000 /* DT_END_ELLIPSIS */;
                 DrawTextW(hdc, args.SubItem.Text, -1, ref rect, align | 0x4 /* VCENTER */ | 0x20 /* SINGLELINE */ | 0x800 /* NOPREFIX */);
                 SelectObject(hdc, old);

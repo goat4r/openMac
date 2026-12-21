@@ -13,7 +13,7 @@ namespace Dzmac.Forms
     internal partial class MainForm
     {
         private readonly AgentNotifier _notifier = new AgentNotifier(DateTime.UtcNow);
-        private ChangeRecord? _lastRead = ChangeHistory.Read(1).FirstOrDefault();
+        private ChangeRecord? _lastRead;
         private NotificationLevel _notificationLevel;
         private FileSystemWatcher? _historyWatcher;
         private bool _readingHistory;
@@ -23,6 +23,7 @@ namespace Dzmac.Forms
 
         private void ConfigureBackgroundNotifications()
         {
+            TryRefresh("history_cursor_failed", () => _lastRead = ChangeHistory.Read(1).FirstOrDefault());
             _notificationLevel = DesktopPreferences.Read(_preferencesPath).Notifications;
             ConfigureQuickActions();
             Load += (_, _) =>
@@ -66,19 +67,20 @@ namespace Dzmac.Forms
         {
             if (_historyWatcher != null || !Directory.Exists(ChangeHistory.Folder)) return;
             var watcher = new FileSystemWatcher(ChangeHistory.Folder, "*.json*") { SynchronizingObject = this };
-            void Changed(object sender, FileSystemEventArgs e)
+            void Changed(object sender, FileSystemEventArgs e) => TryRefresh("history_change_failed", () =>
             {
                 if (string.Equals(e.FullPath, ChangeHistory.HistoryPath, StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(e.FullPath, AutomationStore.ConfigPath, StringComparison.OrdinalIgnoreCase)) PollHistory();
-            }
+            });
             watcher.Created += Changed;
             watcher.Changed += Changed;
             watcher.Deleted += Changed;
             watcher.Renamed += Changed;
-            watcher.Error += (_, _) =>
+            watcher.Error += (_, e) =>
             {
-                watcher.Dispose();
                 _historyWatcher = null;
+                Diagnostics.Warning("history_watch_failed", null, ("exception", e.GetException()?.GetType().Name));
+                TryRefresh("history_watch_dispose_failed", watcher.Dispose);
             };
             try
             {
@@ -104,38 +106,45 @@ namespace Dzmac.Forms
             _readingHistory = true;
             try
             {
-                try { WatchHistory(); }
-                catch (Exception ex) { Diagnostics.Warning("history_watch_failed", ex.Message); }
+                TryRefresh("history_watch_failed", WatchHistory);
                 do
                 {
                     _readAgain = false;
-                    var history = await Task.Run(() => ChangeHistory.ReadAfter(_lastRead));
+                    var (history, rules) = await Task.Run(async () =>
+                        (ChangeHistory.ReadAfter(_lastRead), await TrayActions.LoadRulesAsync(_trayRules)));
                     if (IsDisposed || Disposing) return;
-                    try { _trayRules = AutomationStore.Load().Rules; }
-                    catch (Exception ex) { Diagnostics.Warning("tray_rules_unavailable", ex.Message); }
+                    _trayRules = rules;
                     UpdateTrayTooltip();
                     if (history.Count > 0)
                     {
                         _lastRead = history[0];
-                        RefreshToolsUndo(UndoHistory());
+                        RefreshToolsUndo();
                     }
                     foreach (var notice in _notifier.Collect(history, _notificationLevel, DateTime.UtcNow,
                         row => TrayActions.RuleName(row, _trayAdapters, _trayRules)))
                     {
-                        _notificationArea.Notify(notice.Text, () => ShowHistory(notice.Record));
+                        TryRefresh("history_balloon_failed", () =>
+                            _notificationArea.Notify(notice.Text, () => ShowHistory(notice.Record)));
                     }
                     if (_notifier.ExternalChange && !AddressBusy) await RefreshConnectionsBackground();
                 } while (_readAgain && !IsDisposed && !Disposing);
             }
-            catch (Exception ex) { Diagnostics.Warning("history_notification_failed", ex.Message); }
+            catch (Exception ex) { Diagnostics.Warning("history_notification_failed", null, ("exception", ex.GetType().Name)); }
             finally { _readingHistory = false; }
+        }
+
+        private static void TryRefresh(string eventName, Action refresh)
+        {
+            try { refresh(); }
+            catch (Exception ex) { Diagnostics.Warning(eventName, null, ("exception", ex.GetType().Name)); }
         }
 
         private void RefreshTrayAdapters()
         {
-            _trayAdapters = ReadTrayAdapters(NetworkConnections!);
+            _trayAdapters = Array.Empty<DesktopAdapter>();
+            TryRefresh("tray_adapters_refresh_failed", () => _trayAdapters = ReadTrayAdapters(NetworkConnections!));
             UpdateTrayTooltip();
-            RefreshToolsUndo(UndoHistory());
+            RefreshToolsUndo();
         }
 
         internal static IReadOnlyList<DesktopAdapter> ReadTrayAdapters(IEnumerable<NetworkConnection> connections)
@@ -156,6 +165,6 @@ namespace Dzmac.Forms
         }
 
         private void UpdateTrayTooltip() =>
-            _notificationArea.SetTooltip(TrayActions.Tooltip(_trayAdapters, _trayRules));
+            TryRefresh("tray_tooltip_failed", () => _notificationArea.SetTooltip(TrayActions.Tooltip(_trayAdapters, _trayRules)));
     }
 }

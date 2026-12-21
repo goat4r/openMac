@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Dzmac.Core.Automation;
 
 namespace Dzmac.Core
@@ -34,9 +35,28 @@ namespace Dzmac.Core
 
         internal static string Tooltip(IEnumerable<DesktopAdapter> adapters, IEnumerable<AddressRule> rules)
         {
-            var lines = adapters.Select(a => $"{a.Name} {a.Address}" + (Covering(a, rules).Any() ? " (rule)" : ""));
+            var lines = adapters.Where(a => a.Current is { } current && !current.Equals(NetworkAdapter.UnknownMacAddress))
+                .Select(a => $"{a.Name} {a.Address}" + (Covering(a, rules).Any() ? " (rule)" : ""));
             var text = string.Join("\r\n", lines);
             return Truncate(text.Length == 0 ? AppIdentity.AppTitle : text, 127);
+        }
+
+        // Run on the history worker. A console edit can briefly lock automation.json.
+        internal static async Task<IReadOnlyList<AddressRule>> LoadRulesAsync(IReadOnlyList<AddressRule> previous)
+        {
+            for (var attempt = 1; ; attempt++)
+            {
+                try { return AutomationStore.Load().Rules; }
+                catch (Exception ex)
+                {
+                    if (attempt == 3)
+                    {
+                        Diagnostics.Warning("tray_rules_unavailable", null, ("exception", ex.GetType().Name));
+                        return previous;
+                    }
+                    await Task.Delay(250).ConfigureAwait(false);
+                }
+            }
         }
 
         internal static string Truncate(string text, int limit)

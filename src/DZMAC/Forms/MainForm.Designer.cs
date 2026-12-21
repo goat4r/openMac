@@ -615,7 +615,7 @@ namespace Dzmac.Forms
             this.WikiLink.Location = new System.Drawing.Point(222, 100);
             this.WikiLink.Name = "WikiLink";
             this.WikiLink.Size = new System.Drawing.Size(42, 14);
-            this.WikiLink.TabIndex = 8;
+            this.WikiLink.TabIndex = 9;
             this.WikiLink.TabStop = true;
             this.WikiLink.Text = "Why?";
             this.WikiLink.LinkClicked += new System.Windows.Forms.LinkLabelLinkClickedEventHandler(this.WikiLink_LinkClicked);
@@ -625,7 +625,7 @@ namespace Dzmac.Forms
             this.RestoreMacButton.Location = new System.Drawing.Point(103, 119);
             this.RestoreMacButton.Name = "RestoreMacButton";
             this.RestoreMacButton.Size = new System.Drawing.Size(96, 23);
-            this.RestoreMacButton.TabIndex = 7;
+            this.RestoreMacButton.TabIndex = 8;
             this.RestoreMacButton.Text = "Restore &Original";
             this.RestoreMacButton.UseVisualStyleBackColor = true;
             this.RestoreMacButton.Click += new System.EventHandler(this.RestoreMacButton_Click);
@@ -635,8 +635,8 @@ namespace Dzmac.Forms
             this.ChangeMacButton.Location = new System.Drawing.Point(8, 119);
             this.ChangeMacButton.Name = "ChangeMacButton";
             this.ChangeMacButton.Size = new System.Drawing.Size(88, 23);
-            this.ChangeMacButton.TabIndex = 6;
-            this.ChangeMacButton.Text = "&Change Now !";
+            this.ChangeMacButton.TabIndex = 7;
+            this.ChangeMacButton.Text = "&Change Now!";
             this.ChangeMacButton.UseVisualStyleBackColor = true;
             this.ChangeMacButton.Click += new System.EventHandler(this.ChangeMacButton_Click);
             // 
@@ -645,7 +645,7 @@ namespace Dzmac.Forms
             this.ZeroTwoCheckBox.Location = new System.Drawing.Point(8, 98);
             this.ZeroTwoCheckBox.Name = "ZeroTwoCheckBox";
             this.ZeroTwoCheckBox.Size = new System.Drawing.Size(217, 17);
-            this.ZeroTwoCheckBox.TabIndex = 5;
+            this.ZeroTwoCheckBox.TabIndex = 6;
             this.ZeroTwoCheckBox.Text = "Use \'02\' as first octet of MAC address";
             this.ZeroTwoCheckBox.UseVisualStyleBackColor = true;
             this.ZeroTwoCheckBox.CheckedChanged += new System.EventHandler(this.ZeroTwoCheckBox_CheckedChanged);
@@ -1203,7 +1203,7 @@ namespace Dzmac.Forms
             // 
             this.AssociateItem.Name = "AssociateItem";
             this.AssociateItem.Size = new System.Drawing.Size(240, 22);
-            this.AssociateItem.Text = "Associate With &Preset Files (.tpf )";
+            this.AssociateItem.Text = "Associate With &Preset Files (.tpf)";
             this.AssociateItem.Click += new System.EventHandler(this.AssociateItem_Click);
             // 
             // toolStripSeparator3

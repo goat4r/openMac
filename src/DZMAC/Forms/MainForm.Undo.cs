@@ -30,10 +30,12 @@ namespace Dzmac.Forms
             return item;
         }
 
-        private void RefreshToolsUndo(IReadOnlyList<ChangeRecord> history)
+        private void RefreshToolsUndo() => TryRefresh("tools_undo_refresh_failed", () =>
         {
-            if (_toolsUndo != null) SetUndoPlan(_toolsUndo, history, _changingMac || _changingAdapterState || _changingIpSettings || _applyingPreset);
-        }
+            if (_toolsUndo == null) return;
+            _toolsUndo.Enabled = false;
+            SetUndoPlan(_toolsUndo, UndoHistory(), _changingMac || _changingAdapterState || _changingIpSettings || _applyingPreset);
+        });
 
         private bool StillCurrent(DesktopAdapter shown)
         {
@@ -50,18 +52,19 @@ namespace Dzmac.Forms
             return recent.Count < batch || UndoPlanner.Latest(recent) != null ? recent : ChangeHistory.Read(int.MaxValue);
         }
 
-        private void RefreshUndo(MenuItem item)
+        private void RefreshUndo(MenuItem item) => TryRefresh("undo_menu_refresh_failed", () =>
         {
+            item.Enabled = false;
             using var gate = OperationLock.Acquire(TimeSpan.Zero);
             SetUndoPlan(item, UndoHistory(), AddressBusy || gate == null, StillCurrent);
-        }
+        });
 
         private void SetUndoPlan(MenuItem item, IReadOnlyList<ChangeRecord> history, bool busy, Func<DesktopAdapter, bool>? stillCurrent = null)
         {
             var (plan, reason) = UndoPlanner.Plan(history, _trayAdapters, busy, stillCurrent);
             item.Tag = plan;
             item.Enabled = plan != null;
-            item.Text = reason == UndoPlanner.Changed ? "&Undo last change (address changed, see Change history)" : "&Undo last change";
+            item.Text = reason == UndoPlanner.Changed ? "&Undo last change (address changed — see Change history)" : "&Undo last change";
         }
 
         private void ConfigureQuickActions()
@@ -76,17 +79,18 @@ namespace Dzmac.Forms
         }
 
         internal static void PopulateRandomMenu(MenuItem menu, IEnumerable<DesktopAdapter> adapters, bool available,
-            Func<DesktopAdapter, bool> stillCurrent, Func<DesktopAdapter, Task> choose)
+            Func<DesktopAdapter, bool> stillCurrent, Func<DesktopAdapter, Task> choose) => TryRefresh("tray_random_menu_failed", () =>
         {
+            menu.Enabled = false;
             while (menu.MenuItems.Count != 0) menu.MenuItems[0].Dispose();
             foreach (var adapter in adapters)
             {
                 if (!adapter.CanRandomize || !adapter.CheckCurrent(stillCurrent)) continue;
-                var text = adapter.Name.Replace("&", "&&") + "  " + adapter.Address;
+                var text = adapter.Name.Replace("&", "&&") + " " + adapter.Address;
                 menu.MenuItems.Add(text, async (_, _) => await choose(adapter));
             }
             menu.Enabled = available && menu.MenuItems.Count > 0;
-        }
+        });
 
         private async Task RandomFromTrayAsync(DesktopAdapter adapter)
         {
@@ -125,8 +129,11 @@ namespace Dzmac.Forms
                     if (IsDisposed) return;
                     if (result.Success && source == "tray")
                     {
-                        var record = UndoPlanner.FindResult(plan, source, ChangeHistory.Read(int.MaxValue));
-                        _notificationArea.Notify(result.Message, () => ShowHistory(record));
+                        TryRefresh("tray_result_notification_failed", () =>
+                        {
+                            var record = UndoPlanner.FindResult(plan, source, ChangeHistory.Read(int.MaxValue));
+                            _notificationArea.Notify(result.Message, () => ShowHistory(record));
+                        });
                     }
                     else
                     {

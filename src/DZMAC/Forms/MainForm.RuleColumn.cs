@@ -22,7 +22,6 @@ namespace Dzmac.Forms
                     if (e.Column?.AspectName == nameof(NetworkConnection.LinkStatus)) e.Text = row.LinkStatus;
                 }
             };
-            Resize += (_, _) => FitRuleColumn(ConnectionsGrid);
         }
 
         private static bool ReadRuleColumn(IEnumerable<NetworkConnection> rows)
@@ -54,8 +53,10 @@ namespace Dzmac.Forms
             // A hidden column still appears in ObjectListView's header menu.
             if (show)
             {
+                // The native column header exposes Text as its accessible name.
                 grid.AllColumns.Add(new OLVColumn("Rule / next change", nameof(NetworkConnection.RuleSummary))
                 {
+                    Name = nameof(NetworkConnection.RuleSummary),
                     AspectGetter = model => model is NetworkConnection { Enabled: true } row ? row.RuleSummary : string.Empty,
                     LastDisplayIndex = grid.AllColumns.Count, IsEditable = false, Hideable = false, Sortable = false
                 });
@@ -65,21 +66,25 @@ namespace Dzmac.Forms
             column?.Dispose();
         }
 
-        private static void FitRuleColumn(DataListView grid)
+        private static void FitRuleColumn(DataListView grid, double scale)
         {
-            var columns = grid.Columns.Cast<OLVColumn>().ToArray();
-            var rule = columns.FirstOrDefault(c => c.AspectName == nameof(NetworkConnection.RuleSummary));
-            if (rule == null) return;
+            if (!grid.Columns.ContainsKey(nameof(NetworkConnection.RuleSummary))) return;
 
-            // SizeConnectionColumns scales unknown columns on every resize. Start from the same width each time.
-            rule.Width = 128;
-            var excess = columns.Sum(c => c.Width) - grid.ClientSize.Width + 2;
-            foreach (var aspect in new[] { nameof(NetworkConnection.ConnectionName), nameof(NetworkConnection.LinkStatus) })
+            // Leave room for the headers, including when a vertical scrollbar takes part of the list.
+            int Px(int width) => (int)Math.Round(width * scale);
+            var columns = grid.Columns.Cast<OLVColumn>().ToArray();
+            var excess = columns.Sum(c => c.Width) - grid.ClientSize.Width + Px(2);
+            foreach (var (aspect, minimum) in new[]
+            {
+                (nameof(NetworkConnection.LinkStatus), 84),
+                (nameof(NetworkConnection.RuleSummary), 114),
+                (nameof(NetworkConnection.ConnectionName), 130)
+            })
             {
                 if (excess <= 0) break;
                 var column = columns.FirstOrDefault(c => c.AspectName == aspect);
                 if (column == null) continue;
-                var reduction = Math.Min(excess, Math.Max(0, column.Width - 96));
+                var reduction = Math.Min(excess, Math.Max(0, column.Width - Px(minimum)));
                 column.Width -= reduction;
                 excess -= reduction;
             }
