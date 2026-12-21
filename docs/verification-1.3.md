@@ -19,6 +19,8 @@ Code of commit `ed34a5b`, installed from `OpenMAC.Setup.exe` into the Windows 10
 | Windows and menus | The Change history window opened with its filters, Use this address again and Export CSV. The right-click menu offered all five entries, and the copied `omac set "{GUID}" <address>` line parsed (dry run). The Automation window opened. The Saved addresses dialog opened with two entries, "Use" filled the boxes and closing it raised no error. The preset preview showed the current and new MAC and Cancel changed nothing. |
 | Tray | The tooltip listed each adapter with its address. The menu offered Automation, Pause automation, New random address (one entry per changeable adapter, the kernel-debugger entry excluded), Undo last change and Change history. |
 | Live changes on the spare adapter | Change Now! (Keep prompt, success box), Undo with Ctrl+Z (confirmation, Keep prompt, "using its original address again"), the tray's New random address (confirmation, Keep prompt) and Restore Original with Ctrl+Shift+R (confirmation, Keep prompt, success box) all worked. History recorded each with its source (`gui` change, `gui` undo, `tray` random, `gui` restore). |
+| History window | Use this address again asked for confirmation, showed the Keep prompt and applied the recorded address. Export CSV wrote a UTF-8 file with a byte-order mark, CRLF line endings, ISO 8601 times and correctly quoted fields. |
+| Background agent | With Options → Notifications set to All, the agent was installed and a rule gave the spare adapter a fixed address. The SYSTEM agent applied it in 31 seconds, the history recorded a `rule` change, the desktop showed the balloon "Ethernet 4 now uses its ui2note address." and the list refreshed itself. The agent and rule were removed afterwards. |
 | Shutdown | The VM powered off on an ACPI request in 12 seconds and the overlay's dirty flag was false. |
 
 ### Defects found while verifying
@@ -26,11 +28,21 @@ Code of commit `ed34a5b`, installed from `OpenMAC.Setup.exe` into the Windows 10
 - Closing the Saved addresses window resized its list after the columns were gone. A size handler threw and Windows Forms' modal error box hung the test suite on an interactive desktop (the Codex sandbox has no interactive desktop, so it passed there). Fixed in `905a832` with guards in the same pattern in the history and Automation windows, plus regression tests.
 - Starting the desktop app crashed on a computer that has the kernel-debugger adapter, or any adapter disabled in Device Manager: the tray code read `NetworkInterfaceType`, which that pseudo interface does not implement ("The method or operation is not implemented"). Found by installing the build and starting it in the VM. Fixed in `ed34a5b`; adapters are now classified through one safe helper, a failing adapter is skipped with a warning, and a test double that behaves like the real pseudo interface covers the tray, undo, rule column and driver verdict.
 
+### Polish pass (`ff4382b`, `89c13e9`)
+
+Small things the VM pass turned up, each rechecked in the guest with the installed build:
+
+- The tray tooltip lists only adapters that have an address, so the kernel-debugger line is gone (`Ethernet 5 …` and `Ethernet 4 … (rule)`).
+- Rewriting `automation.json` from the console while the app is open no longer logs `tray_rules_unavailable`; the app retries the read. The guest log showed no warnings after the rule edits.
+- Choosing Use in Saved addresses clears the vendor name left over from a previous random address.
+- With a rule or schedule present, the list takes space from Link Status and the Rule column first, so Network Connections stays readable (the first header read "Network Conne…" before). Removing the rule and schedule and refreshing restored the classic widths exactly.
+- Tray, tooltip, undo and notification refreshes log a warning and carry on instead of showing an error box.
+- New controls have accessible names, the Saved link's tab order is fixed and tray menu mnemonics no longer collide. The wording pass changed two of TMAC's own strings ("Change Now !" and "(.tpf )"); they were restored.
+- Final build: 532 tests pass, the installed console passed all 88 checks, the app started in 24 seconds and the guest log had no errors or warnings from that run.
+
 ### Not exercised
 
-- The Wi-Fi retry dialog (the guest has no Wi-Fi), notification balloons from the background agent, Use this address again and CSV export were covered by unit tests only.
-- The tray tooltip still lists the kernel-debugger adapter as "Unavailable".
-- Two `tray_rules_unavailable` warnings appeared while the console rewrote `automation.json` at the same moment the app read it. The tray keeps its previous rule list until the next 30-second poll.
+- The Wi-Fi retry dialog (the guest has no Wi-Fi) was covered by unit tests only.
 - Windows high contrast, real high-DPI displays, real Wi-Fi and USB adapter removal.
 
 ## December 18 desktop build
