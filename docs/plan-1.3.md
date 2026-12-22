@@ -87,7 +87,7 @@ installer build, then ask the owner before pushing to `main` and publishing v1.3
 
 ## Current preview scope
 
-The December 21 build passed 534 automated tests and 88 installed console cases. Notifications, undo, the preset preview, saved addresses, the change history window and the tray's random address were added on December 20. Tools → Automation manages rules, schedules, pause and the agent. The Information tab can save a stable rule. The desktop has a persistent light/dark switch. Separate VM checks covered disabled adapters, IP-only tunnels, link recovery and cached WinGet and Scoop packages. The console can now create and edit network presets, manage individual IP addresses, gateways and DNS entries, sample traffic, and share the adapter filter and connection preferences with the desktop. The support export includes recent Windows event metadata. The hotspot check consults the Windows tethering API before using Wi-Fi Direct as a fallback. Recovery waits for the requested interval and verifies the live address after undo.
+The December 21 build passed 569 automated tests and 88 installed console cases. Notifications, undo, the preset preview, saved addresses, the change history window and the tray's random address were added on December 20. Tools → Automation manages rules, schedules, pause and the agent. The Information tab can save a stable rule. The desktop has a persistent light/dark switch. Separate VM checks covered disabled adapters, IP-only tunnels, link recovery and cached WinGet and Scoop packages. The console can now create and edit network presets, manage individual IP addresses, gateways and DNS entries, sample traffic, and share the adapter filter and connection preferences with the desktop. The support export includes recent Windows event metadata. The hotspot check consults the Windows tethering API before using Wi-Fi Direct as a fallback. Recovery waits for the requested interval and verifies the live address after undo.
 
 | Original request | Preview behavior |
 |---|---|
@@ -96,7 +96,7 @@ The December 21 build passed 534 automated tests and 88 installed console cases.
 | User interface and scripting | Classic desktop, tray history, restore and support, a console with JSON results, and an inspection command on the clipboard |
 | Diagnostics | Driver and address information, event metadata, IPv6 privacy status and Mobile Hotspot status |
 | Automation | Per-network rules (Wi-Fi name, router or any network; fixed, stable per network, random per connection or factory), schedules (boot, sign-in, every 15 minutes to 365 days) and an opt-in SYSTEM agent with recovery, backoff and a change cap. Computer name and DHCPv6 identifier changes with restore, IPv6 privacy hardening and experimental hotspot address sync |
-| Exclusions | No option to start with Windows. The desktop offers no choice of random style outside rules and schedules. Hotspot sync is unverified on real Wi-Fi hardware |
+| Exclusions | No option to start with Windows. Hotspot sync is unverified on real Wi-Fi hardware |
 | Distribution | Unsigned local preview. Signing needs owner configuration. Publishing requires approval |
 
 See [the verification record](verification-1.3.md) for test details and limitations.

@@ -4,6 +4,21 @@ December 20, 2026 · Windows 10 Enterprise evaluation VM · .NET Framework 4.8.1
 
 **Local, unsigned preview.** No push, tag, signing request or publication. The installer and ZIP in this folder replace the December 14 preview. The historical checks below refer to earlier packages.
 
+## December 21 theme gaps and random address style
+
+This closes the gaps listed under "Not themed" and "Known difference" in the next section. Written by gpt-6.3-astra (Codex, xhigh) as four tasks, reviewed and merged locally up to `4ce24a5`, then packaged and installed in the Windows 10 VM on a fresh overlay.
+
+| Check | Result |
+|---|---|
+| Automated suite | 569 tests passed, no compiler warnings. |
+| Installed build | Setup exit 0, all 88 console checks passed, no error or warning event at the final start-up. |
+| Dark mode | The main, adapter, IP list and tray menus, message boxes, Keep prompt, IP entry, preset editor, rule editor and Change history with its scroll bar follow the theme. The menu bar keeps its spacing after switching. |
+| Ordinary light mode | Menus and message boxes are Windows' own, as before. |
+| Random address style | Any vendor and Private address were applied to the spare adapter and read back from Windows. Same vendor drew an address with the adapter's own prefix. The choice survived a restart of the app. Undo and `omac restore` put the original address back. |
+| Flaws found in the first VM look | The adapter list flashed white during a change, button captions were cut off, and greyed-out check boxes, drop-down text and links were too dark. Fixed; captions, links and the rule editor were looked at again. The list is covered by a test, because the short busy moment was not caught again on screen. |
+| Not looked at | Brand styles applied to an adapter, the Wi-Fi refused window, the schedule editor, dragging a themed scroll bar by hand, screen readers, and the installed app on a PC with dark Windows colours. |
+| Safety | Only the spare adapter was changed and it was restored. The VM shut down cleanly. The host's Wi-Fi address was the usual one. |
+
 ## December 21 light and dark mode fix
 
 On a PC whose Windows colours are themed black, light mode came out black with unreadable links. Light mode now uses its own light colours in that case. With ordinary Windows colours it is left native, as before. Dark mode now also draws the main menu bar and its menus, the selected rows in dialog lists and the drop-down buttons, and on Windows 10 the title bar changes as soon as the mode is switched.
