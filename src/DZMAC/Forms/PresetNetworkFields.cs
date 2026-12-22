@@ -418,7 +418,7 @@ namespace Dzmac.Forms
             {
                 var noun = _setting == IpSetting.Address ? "IP" : _caption;
                 // A native popup like TMAC's (see MainForm.IpContext): shown when the right button is released.
-                var menu = new ContextMenu();
+                var menu = new ThemedContextMenu();
                 var add = new MenuItem($"&Add {noun}", (_, _) => Add());
                 var remove = new MenuItem($"&Remove {noun}", (_, _) => Remove());
                 var copy = new MenuItem($"&Copy {noun}", (_, _) => IpListViewLayout.CopySelection(_list));

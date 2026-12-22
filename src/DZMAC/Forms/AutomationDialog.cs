@@ -387,7 +387,7 @@ namespace Dzmac.Forms
                 if (mode == PauseMode.None && !Confirm("Resume rules and schedules? The agent may restart matching connections.")) return;
                 Reload(() => AutomationPause.Set(mode));
             }) { Tag = mode };
-            var menu = new ContextMenu(new[]
+            var menu = new ThemedContextMenu(new[]
             {
                 Option("Pause for &1 hour", PauseMode.OneHour),
                 Option("Pause until Windows &restarts", PauseMode.UntilRestart),

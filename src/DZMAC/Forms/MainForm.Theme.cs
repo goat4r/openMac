@@ -58,6 +58,7 @@ namespace Dzmac.Forms
             SystemColorsChanged += (_, _) => RefreshTheme();
             // Notifications joins the Options menu while the window loads, after this constructor code.
             Shown += (_, _) => menu.Apply(this);
+            MenuStart += (_, _) => menu.Apply();
             RefreshTheme();
         }
 

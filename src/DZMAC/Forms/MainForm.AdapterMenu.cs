@@ -9,7 +9,7 @@ namespace Dzmac.Forms
     {
         private void ConfigureAdapterMenu()
         {
-            var menu = new ContextMenu();
+            var menu = new ThemedContextMenu();
             components!.Add(menu);
             NetworkConnection? target = null;
             AdapterMenu? values = null;

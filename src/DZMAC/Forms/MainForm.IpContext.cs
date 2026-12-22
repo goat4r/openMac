@@ -35,7 +35,7 @@ namespace Dzmac.Forms
 
             // TMAC pops up a native menu (VB6 PopupMenu) at the cursor when the right button is released: Add, Remove, a
             // separator and Copy, without shortcut text (VM, December 7). A right click on an empty row keeps the selection.
-            var menu = new ContextMenu();
+            var menu = new ThemedContextMenu();
             var add = new MenuItem($"&Add {noun}", async (_, _) => await EditIpEntryAsync(list, setting, IpEdit.Add, ipv6));
             var remove = new MenuItem($"&Remove {noun}", async (_, _) => await EditIpEntryAsync(list, setting, IpEdit.Remove, ipv6));
             var copy = new MenuItem($"&Copy {noun}", (_, _) => IpListViewLayout.CopySelection(list));
