@@ -47,7 +47,8 @@ namespace Dzmac.Forms
                     AllAdapters = ShowAllAdaptersItem!.Checked,
                     CheckConnection = _protectConnection.Checked,
                     DarkMode = DesktopTheme.PreferDark,
-                    Notifications = _notificationLevel
+                    Notifications = _notificationLevel,
+                    RandomStyle = _randomStyle
                 }.Save(_preferencesPath);
             }
             catch (Exception ex) when (ex is System.IO.IOException || ex is UnauthorizedAccessException || ex is System.Security.SecurityException)

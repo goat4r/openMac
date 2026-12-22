@@ -1077,10 +1077,6 @@ namespace Dzmac.Forms
             AutoStartCheckBox!.Enabled = persistent;
         }
 
-        /// <summary>
-        ///     cmdRandomMAC (VA 0x475D39-0x475EB4): a random address under a random vendor OUI. With "Use '02'" the first octet
-        ///     becomes a literal 02. The vendor shown is the one drawn, and Change Now! is enabled.
-        /// </summary>
         private void RandomMacButton_Click(object sender, EventArgs e)
         {
             if (_selected is null || _selected.Adapter.InspectionOnly || _selected.Adapter.IsDisabledDevice)
@@ -1088,20 +1084,7 @@ namespace Dzmac.Forms
                 return;
             }
 
-            try
-            {
-                var randomVendor = _vm.GetRandom();
-                var random = _selected.GetRandom(randomVendor.Oui).ToString();
-                var address = new MacAddress(TmacMacChange.ApplyFirstOctet02(random, ZeroTwoCheckBox!.Checked));
-                VendorComboBox!.SelectedItem = null;
-                VendorComboBox.Text = randomVendor.ComboText;
-                macTextBox!.Text = address.ToString(MacAddress.MacDelimiter.Colon);
-                ChangeMacButton!.Enabled = true;
-            }
-            catch (Exception ex)
-            {
-                AppError.Show(ex, this);
-            }
+            FillRandomAddress(_selected, _vm, new MessageBoxPrompt(this));
         }
 
         private async void RefreshItem_Click(object sender, EventArgs e) => await RefreshConnectionsBackground();
@@ -1483,6 +1466,7 @@ namespace Dzmac.Forms
             ShowAllAdaptersItem!.Checked = options.AllAdapters;
             _protectConnection.Checked = options.CheckConnection;
             DesktopTheme.PreferDark = options.DarkMode;
+            _randomStyle = options.RandomStyle;
         }
 
         private void ConfigureV1Surface()

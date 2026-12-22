@@ -15,6 +15,8 @@ namespace Dzmac.Forms
             var action = _tmacMenu!.MenuItems.Cast<MenuItem>().Single(item => ReferenceEquals(item.Tag, ActionMenu));
             AddMacShortcuts(action, macTextBox!, RandomMacButton!, RandomMacButton_Click,
                 RestoreMacButton!, RestoreMacButton_Click, () => ActionInProgress);
+            var random = action.MenuItems.Cast<MenuItem>().Single(item => item.Shortcut == Shortcut.CtrlR);
+            action.MenuItems.Add(random.Index + 1, RandomStyleMenu());
         }
 
         internal static void AddMacShortcuts(MenuItem menu, MacTextBox address, Button random, EventHandler onRandom,
