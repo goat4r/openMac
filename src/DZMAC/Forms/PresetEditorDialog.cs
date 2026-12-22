@@ -211,6 +211,8 @@ namespace Dzmac.Forms
         private ContextMenuStrip CreateGridMenu(DataGridView grid, string noun)
         {
             var menu = new ContextMenuStrip();
+            ThemedMenu.Attach(menu);
+            grid.Disposed += (_, _) => menu.Dispose();
             var addItem = new ToolStripMenuItem($"Add {noun}");
             var removeItem = new ToolStripMenuItem($"Remove {noun}");
             var copyItem = new ToolStripMenuItem($"Copy {noun}");

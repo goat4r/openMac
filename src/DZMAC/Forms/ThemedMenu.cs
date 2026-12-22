@@ -1,48 +1,116 @@
 using System;
-using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace Dzmac.Forms
 {
+    // Apply after Popup handlers have finished changing visibility and rebuilding items.
+    internal sealed class ThemedContextMenu : ContextMenu
+    {
+        private readonly ThemedMenu _theme;
+
+        internal ThemedContextMenu(params MenuItem[] items) : base(items) => _theme = new ThemedMenu(this);
+
+        protected override void OnPopup(EventArgs e)
+        {
+            base.OnPopup(e);
+            _theme.Apply();
+        }
+
+        // TrackPopupMenuEx bypasses ContextMenu.Show.
+        internal void PrepareForPopup() => OnPopup(EventArgs.Empty);
+    }
+
     // Win32 menus always use the Windows menu colours. Draw them only while a palette is in use, so the ordinary light
     // window keeps its native menu.
     internal sealed class ThemedMenu
     {
         private const int CheckWidth = 22;
         private const int ArrowWidth = 16;
-        private readonly MainMenu _menu;
-        private readonly HashSet<MenuItem> _known = new HashSet<MenuItem>();
-        private readonly BarLine _line = new BarLine();
+        private readonly Menu _menu;
+        private readonly BarLine? _line;
+        private int _barAdjustment;
         private IntPtr _brush;
+        private int _brushColor;
 
-        internal ThemedMenu(MainMenu menu)
+        internal ThemedMenu(Menu menu)
         {
             _menu = menu;
+            if (menu is MainMenu) _line = new BarLine();
             menu.Disposed += (_, _) => FreeBrush();
         }
 
-        internal void Apply(Form form)
+        internal void Apply(Form? form = null)
         {
             var styled = DesktopTheme.IsStyled;
-            foreach (MenuItem item in _menu.MenuItems) Prepare(item, styled);
+            var bar = _menu as MainMenu;
+            var entering = styled && bar != null && bar.MenuItems.Cast<MenuItem>().Any(item => !item.OwnerDraw);
+            if (entering) MeasureBarAdjustment();
 
-            var old = _brush;
-            _brush = styled ? CreateSolidBrush(ColorTranslator.ToWin32(DesktopTheme.Surface)) : IntPtr.Zero;
+            // Changing OwnerDraw redraws an attached bar after each item. Windows measures only the
+            // first change and adds padding again to the other items' cached native widths.
+            if (entering && bar?.GetForm() is { IsHandleCreated: true } owner && owner.Menu == bar)
+            {
+                owner.SuspendLayout();
+                try
+                {
+                    owner.Menu = null;
+                    Prepare(_menu, styled);
+                }
+                finally
+                {
+                    owner.Menu = bar;
+                    owner.ResumeLayout(false);
+                }
+            }
+            else Prepare(_menu, styled);
+
+            ApplyBackground(styled);
+            if (form == null || !form.IsHandleCreated || _line == null) return;
+            _line.Attach(form.Handle);
+            DrawMenuBar(form.Handle);
+            _line.Draw();
+        }
+
+        // Depending on the Windows theme, a native heading and an owner-drawn one can have different
+        // margins. Compare the same caption both ways on a hidden bar before sizing the real one.
+        private void MeasureBarAdjustment()
+        {
+            _barAdjustment = 0;
+            var item = new MenuItem("M");
+            using var bar = new MainMenu(new[] { item });
+            using var window = new Form { Menu = bar };
+            if (!GetMenuItemRect(window.Handle, bar.Handle, 0, out var native)) return;
+            item.MeasureItem += Measure;
+            item.OwnerDraw = true;
+            if (GetMenuItemRect(window.Handle, bar.Handle, 0, out var drawn))
+                _barAdjustment = (native.Right - native.Left) - (drawn.Right - drawn.Left);
+        }
+
+        private void ApplyBackground(bool styled)
+        {
+            if (!styled && _brush == IntPtr.Zero) return;
+            var color = ColorTranslator.ToWin32(DesktopTheme.Surface);
+            var next = IntPtr.Zero;
+            if (styled) next = _brush != IntPtr.Zero && _brushColor == color ? _brush : CreateSolidBrush(color);
             var info = new MenuInfo
             {
                 Size = Marshal.SizeOf(typeof(MenuInfo)),
                 Mask = 0x2 | unchecked((int)0x80000000), // MIM_BACKGROUND | MIM_APPLYTOSUBMENUS
-                Background = _brush
+                Background = next
             };
-            SetMenuInfo(_menu.Handle, ref info);
-            if (old != IntPtr.Zero) DeleteObject(old);
-            if (!form.IsHandleCreated) return;
-            _line.Attach(form.Handle);
-            DrawMenuBar(form.Handle);
-            _line.Draw();
+            // Reapply even an unchanged brush. A popup handler may have replaced a submenu handle.
+            if (!SetMenuInfo(_menu.Handle, ref info))
+            {
+                if (next != _brush && next != IntPtr.Zero) DeleteObject(next);
+                return;
+            }
+            if (next != _brush) FreeBrush();
+            _brush = next;
+            _brushColor = color;
         }
 
         // Windows draws a light line between the menu bar and the window contents. It is outside every control.
@@ -81,6 +149,7 @@ namespace Dzmac.Forms
         [StructLayout(LayoutKind.Sequential)]
         private struct Rect { public int Left, Top, Right, Bottom; }
 
+        [DllImport("user32.dll")] private static extern bool GetMenuItemRect(IntPtr window, IntPtr menu, int position, out Rect rect);
         [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect rect);
         [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr window, out Rect rect);
         [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr window, ref Point point);
@@ -89,18 +158,38 @@ namespace Dzmac.Forms
         [DllImport("user32.dll")] private static extern IntPtr GetWindowDC(IntPtr window);
         [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr window, IntPtr hdc);
 
-        private void Prepare(MenuItem item, bool styled)
+        private void Prepare(Menu menu, bool styled)
         {
-            if (_known.Add(item))
+            foreach (MenuItem item in menu.MenuItems)
             {
-                item.MeasureItem += Measure;
-                item.DrawItem += Draw;
+                // The tray rebuilds its adapter submenu each time. Keep the handlers on the items
+                // themselves so a replaced item can be collected immediately.
+                if (styled && !item.OwnerDraw)
+                {
+                    item.MeasureItem += Measure;
+                    item.DrawItem += Draw;
+                    item.Popup += RefreshSubmenu;
+                    item.OwnerDraw = true;
+                }
+                else if (!styled && item.OwnerDraw)
+                {
+                    item.OwnerDraw = false;
+                    item.MeasureItem -= Measure;
+                    item.DrawItem -= Draw;
+                    item.Popup -= RefreshSubmenu;
+                }
+                Prepare(item, styled);
             }
-            if (item.OwnerDraw != styled) item.OwnerDraw = styled;
-            foreach (MenuItem child in item.MenuItems) Prepare(child, styled);
         }
 
-        private bool OnBar(MenuItem item) => item.Parent == _menu;
+        private void RefreshSubmenu(object sender, EventArgs e)
+        {
+            var styled = DesktopTheme.IsStyled;
+            Prepare((MenuItem)sender, styled);
+            ApplyBackground(styled);
+        }
+
+        private static bool OnBar(MenuItem item) => item.Parent is MainMenu;
 
         internal static string ShortcutText(MenuItem item) => item.ShowShortcut && item.Shortcut != Shortcut.None
             ? TypeDescriptor.GetConverter(typeof(Keys)).ConvertToString((Keys)(int)item.Shortcut) : string.Empty;
@@ -108,7 +197,6 @@ namespace Dzmac.Forms
         private void Measure(object sender, MeasureItemEventArgs e)
         {
             var item = (MenuItem)sender;
-            var font = SystemInformation.MenuFont;
             if (item.Text == "-")
             {
                 e.ItemHeight = 7;
@@ -116,10 +204,11 @@ namespace Dzmac.Forms
                 return;
             }
 
+            using var font = SystemInformation.MenuFont;
             var size = TextRenderer.MeasureText(e.Graphics, item.Text, font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
             if (OnBar(item))
             {
-                e.ItemWidth = size.Width;
+                e.ItemWidth = size.Width + _barAdjustment;
                 e.ItemHeight = SystemInformation.MenuHeight;
                 return;
             }
@@ -131,7 +220,7 @@ namespace Dzmac.Forms
             e.ItemHeight = Math.Max(size.Height + 6, 22);
         }
 
-        private void Draw(object sender, DrawItemEventArgs e)
+        private static void Draw(object sender, DrawItemEventArgs e)
         {
             var item = (MenuItem)sender;
             Paint(e.Graphics, e.Bounds, item, e.State, OnBar(item));
@@ -158,7 +247,7 @@ namespace Dzmac.Forms
             }
 
             var ink = enabled ? DesktopTheme.Text : DesktopTheme.Muted;
-            var font = SystemInformation.MenuFont;
+            using var font = SystemInformation.MenuFont;
             var flags = TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding;
             if ((state & DrawItemState.NoAccelerator) != 0) flags |= TextFormatFlags.HidePrefix;
             if (bar)
@@ -180,6 +269,55 @@ namespace Dzmac.Forms
             using var font = new Font("Segoe UI Symbol", 9f);
             TextRenderer.DrawText(g, glyph, font, area, ink,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+        }
+
+        internal static void Attach(ContextMenuStrip menu)
+        {
+            var mode = menu.RenderMode;
+            var renderer = new PopupRenderer();
+            menu.Opening += (_, _) =>
+            {
+                if (DesktopTheme.IsStyled)
+                {
+                    if (menu.Renderer != renderer) menu.Renderer = renderer;
+                }
+                else if (menu.Renderer == renderer) menu.RenderMode = mode;
+            };
+        }
+
+        private sealed class PopupRenderer : ToolStripRenderer
+        {
+            protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
+            {
+                using var face = new SolidBrush(DesktopTheme.Surface);
+                e.Graphics.FillRectangle(face, e.AffectedBounds);
+            }
+
+            protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+                => ControlPaint.DrawBorder(e.Graphics, e.ToolStrip.ClientRectangle, DesktopTheme.Edge, ButtonBorderStyle.Solid);
+
+            protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+            {
+                using var face = new SolidBrush(e.Item.Selected && e.Item.Enabled ? DesktopTheme.Hover : DesktopTheme.Surface);
+                e.Graphics.FillRectangle(face, new Rectangle(Point.Empty, e.Item.Size));
+            }
+
+            protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+                => TextRenderer.DrawText(e.Graphics, e.Text, e.TextFont, e.TextRectangle,
+                    e.Item.Enabled ? DesktopTheme.Text : DesktopTheme.Muted, e.TextFormat);
+
+            protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
+            {
+                using var line = new Pen(DesktopTheme.Edge);
+                var y = e.Item.Height / 2;
+                e.Graphics.DrawLine(line, CheckWidth, y, e.Item.Width - 4, y);
+            }
+
+            protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
+            {
+                e.ArrowColor = e.Item.Enabled ? DesktopTheme.Text : DesktopTheme.Muted;
+                base.OnRenderArrow(e);
+            }
         }
 
         private void FreeBrush()

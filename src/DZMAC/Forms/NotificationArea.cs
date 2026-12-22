@@ -13,7 +13,7 @@ namespace Dzmac.Forms
         private readonly NotifyIcon _icon;
         // TMAC's frmTray pops up a native menu; a ContextMenu draws it the same way (Windows Forms' ContextMenuStrip
         // draws its own).
-        private readonly ContextMenu _menu = new ContextMenu();
+        private readonly ThemedContextMenu _menu = new ThemedContextMenu();
         private readonly MenuItem _toggleWindow = new MenuItem();
         private readonly Timer _animationTimer = new Timer { Interval = FrameInterval };
         // Picture1(0) is the partial mark. Picture1(3) is the complete, stationary mark.
@@ -71,7 +71,19 @@ namespace Dzmac.Forms
         }
 
         private Action? _syncBeforePopup;
-        private NativeWindow? _menuOwner;
+        private MenuOwner? _menuOwner;
+
+        // Control dispatches WM_MEASUREITEM, WM_DRAWITEM and menu mnemonics to the WinForms
+        // MenuItems. It must still be a hidden top-level window for SetForegroundWindow.
+        internal sealed class MenuOwner : Control
+        {
+            internal MenuOwner(ContextMenu menu)
+            {
+                Visible = false;
+                SetTopLevel(true);
+                ContextMenu = menu;
+            }
+        }
 
         /// <summary>
         ///     VB6 PopupMenu: left-aligned at the cursor, so near the screen edge Windows moves it left and above the cursor
@@ -80,13 +92,9 @@ namespace Dzmac.Forms
         /// </summary>
         private void ShowMenu()
         {
-            if (_menuOwner is null)
-            {
-                _menuOwner = new NativeWindow();
-                _menuOwner.CreateHandle(new CreateParams());
-            }
-
+            _menuOwner ??= new MenuOwner(_menu);
             _syncBeforePopup?.Invoke();
+            _menu.PrepareForPopup();
             var position = Cursor.Position;
             SetForegroundWindow(_menuOwner.Handle);
             var command = TrackPopupMenuEx(_menu.Handle, 0x0100 /* TPM_RETURNCMD */ | 0x0002 /* TPM_RIGHTBUTTON */,
@@ -160,8 +168,8 @@ namespace Dzmac.Forms
                 _animationTimer.Dispose();
                 _balloonTimer.Dispose();
                 _icon.Dispose();
+                _menuOwner?.Dispose();
                 _menu.Dispose();
-                _menuOwner?.DestroyHandle();
                 foreach (var frame in _frames)
                 {
                     frame.Dispose();
