@@ -223,7 +223,7 @@ namespace Dzmac.Forms
                 (signIn == null ? "Unavailable" : !signIn.Installed ? "Not installed" : signIn.Enabled ? "Enabled" : "Disabled");
             var message = data.State.LastMessage?.Trim();
             _lastCheck.Text = string.IsNullOrEmpty(message) ? lastCheck : $"{lastCheck} · {message}";
-            _lamp.BackColor = data.Pause.IsPaused ? Color.DarkOrange : running ? Color.SeaGreen : SystemColors.GrayText;
+            _lamp.BackColor = data.Pause.IsPaused ? Color.DarkOrange : running ? Color.SeaGreen : DesktopTheme.Muted;
             _status.Text = $"Agent: {state} · {lastCheck}";
             var rules = data.Config.Rules.Count(r => r.Enabled);
             var schedules = data.Config.Schedules.Count(s => s.Enabled);

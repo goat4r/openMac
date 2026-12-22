@@ -388,8 +388,8 @@ namespace Dzmac.Forms
             {
                 Option.Enabled = enabled;
                 _list.Enabled = enabled && Option.Checked;
-                _list.GridLines = _list.Enabled && !DesktopTheme.IsDark;
-                _list.BackColor = DesktopTheme.IsDark ? (_list.Enabled ? DesktopTheme.Field : DesktopTheme.Surface)
+                _list.GridLines = _list.Enabled && !DesktopTheme.IsStyled;
+                _list.BackColor = DesktopTheme.IsStyled ? (_list.Enabled ? DesktopTheme.Field : DesktopTheme.Surface)
                     : SystemInformation.HighContrast
                     ? (_list.Enabled ? SystemColors.Window : SystemColors.Control)
                     : (_list.Enabled ? Color.White : Color.FromArgb(240, 240, 240));

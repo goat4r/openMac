@@ -4,6 +4,17 @@ December 20, 2026 · Windows 10 Enterprise evaluation VM · .NET Framework 4.8.1
 
 **Local, unsigned preview.** No push, tag, signing request or publication. The installer and ZIP in this folder replace the December 14 preview. The historical checks below refer to earlier packages.
 
+## December 21 light and dark mode fix
+
+On a PC whose Windows colours are themed black, light mode came out black with unreadable links. Light mode now uses its own light colours in that case. With ordinary Windows colours it is left native, as before. Dark mode now also draws the menus, the selected rows in dialog lists and the drop-down buttons, and on Windows 10 the title bar changes as soon as the mode is switched.
+
+| Check | Result |
+|---|---|
+| Automated suite | 534 tests passed. The two new ones cover light mode on dark Windows colours and the menu drawing. |
+| Installed build in the VM | Setup exit 0, all 88 console checks passed, no error or warning event at start-up. Light mode looked native. Dark mode was checked on the three tabs, the Options menu and its Notifications submenu. |
+| Dark Windows colours | Checked only with off-screen renders on the build PC, not with the installed app. |
+| Known difference | The menu bar names sit further apart after switching to dark than when the app starts in dark mode. |
+
 ## December 20 desktop additions
 
 Code of commit `ed34a5b`, installed from `OpenMAC.Setup.exe` into the Windows 10 VM over the December 18 install. The VM disk was a fresh overlay on an untouched backing image. Only the spare adapter was changed; the management adapter and the host's adapters kept their addresses.

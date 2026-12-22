@@ -301,7 +301,7 @@ namespace Dzmac.Forms
             var selected = args.Item.Selected;
             var focused = selected && Focused;
             var background = focused ? DesktopTheme.Selection : selected ? DesktopTheme.Raised : DesktopTheme.Field;
-            var foreground = focused ? SystemColors.HighlightText : DesktopTheme.IsDark ? DesktopTheme.Text : SystemColors.WindowText;
+            var foreground = focused ? DesktopTheme.SelectionText : DesktopTheme.FieldText;
             using (var fill = new SolidBrush(background))
             {
                 args.Graphics.FillRectangle(fill, area);

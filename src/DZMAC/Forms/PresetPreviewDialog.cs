@@ -57,7 +57,7 @@ namespace Dzmac.Forms
                 var index = table.Rows.Add(row.Setting, row.Now, row.After);
                 var style = table.Rows[index].DefaultCellStyle;
                 style.BackColor = style.SelectionBackColor = row.Changed ? DesktopTheme.Selection : DesktopTheme.Field;
-                style.ForeColor = style.SelectionForeColor = row.Changed ? SystemColors.HighlightText : DesktopTheme.Text;
+                style.ForeColor = style.SelectionForeColor = row.Changed ? DesktopTheme.SelectionText : DesktopTheme.Text;
             }
 
             var apply = TmacDialog.Button("&Apply", 444, 356, 100, 30);

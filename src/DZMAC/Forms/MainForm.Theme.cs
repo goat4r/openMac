@@ -29,9 +29,11 @@ namespace Dzmac.Forms
                 break;
             }
 
+            var menu = new ThemedMenu(_tmacMenu);
             void RefreshTheme()
             {
                 DesktopTheme.Apply(this);
+                menu.Apply(this);
                 var dark = DesktopTheme.IsDark;
                 option.Checked = dark;
                 toggle.Enabled = option.Enabled = !SystemInformation.HighContrast;
@@ -54,6 +56,8 @@ namespace Dzmac.Forms
             toggle.Click += ToggleTheme;
             option.Click += ToggleTheme;
             SystemColorsChanged += (_, _) => RefreshTheme();
+            // Notifications joins the Options menu while the window loads, after this constructor code.
+            Shown += (_, _) => menu.Apply(this);
             RefreshTheme();
         }
 
@@ -84,7 +88,7 @@ namespace Dzmac.Forms
             protected override void OnPaint(PaintEventArgs e)
             {
                 var dark = DesktopTheme.IsDark;
-                var face = Enabled && _hover ? (dark ? DesktopTheme.Raised : SystemColors.ControlLight) : DesktopTheme.Surface;
+                var face = Enabled && _hover ? (dark ? DesktopTheme.Raised : DesktopTheme.Hover) : DesktopTheme.Surface;
                 var ink = Enabled ? DesktopTheme.Text : DesktopTheme.Muted;
                 var g = e.Graphics;
                 g.Clear(face);

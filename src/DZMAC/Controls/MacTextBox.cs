@@ -73,7 +73,7 @@ namespace Dzmac.Controls
             }
 
             // TMAC's separators stay black when the field is disabled (preset editor, VM December 7).
-            using var pen = new Pen(DesktopTheme.IsDark ? DesktopTheme.Text : SystemColors.WindowText);
+            using var pen = new Pen(DesktopTheme.FieldText);
             foreach (var (x, width) in TmacSeparators)
             {
                 e.Graphics.DrawLine(pen, x, 8, x + width - 1, 8);

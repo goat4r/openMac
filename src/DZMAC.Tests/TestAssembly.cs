@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Windows.Forms;
+using Dzmac.Forms;
 
 namespace Dzmac.Tests;
 
@@ -11,6 +12,8 @@ public sealed class TestAssembly
     [AssemblyInitialize]
     public static void Initialize(TestContext context)
     {
+        // The computer running the tests may itself use dark Windows colours.
+        DesktopTheme.WindowsColorsAreDark = () => false;
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
         Application.ThreadException += (_, e) => Record(e.Exception);
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Record(e.ExceptionObject);
