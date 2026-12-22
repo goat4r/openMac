@@ -6,13 +6,15 @@ December 20, 2026 · Windows 10 Enterprise evaluation VM · .NET Framework 4.8.1
 
 ## December 21 light and dark mode fix
 
-On a PC whose Windows colours are themed black, light mode came out black with unreadable links. Light mode now uses its own light colours in that case. With ordinary Windows colours it is left native, as before. Dark mode now also draws the menus, the selected rows in dialog lists and the drop-down buttons, and on Windows 10 the title bar changes as soon as the mode is switched.
+On a PC whose Windows colours are themed black, light mode came out black with unreadable links. Light mode now uses its own light colours in that case. With ordinary Windows colours it is left native, as before. Dark mode now also draws the main menu bar and its menus, the selected rows in dialog lists and the drop-down buttons, and on Windows 10 the title bar changes as soon as the mode is switched.
 
 | Check | Result |
 |---|---|
 | Automated suite | 534 tests passed. The two new ones cover light mode on dark Windows colours and the menu drawing. |
 | Installed build in the VM | Setup exit 0, all 88 console checks passed, no error or warning event at start-up. Light mode looked native. Dark mode was checked on the three tabs, the Options menu and its Notifications submenu. |
 | Dark Windows colours | Checked only with off-screen renders on the build PC, not with the installed app. |
+| Not themed | Right-click menus, the tray menu, message boxes and scroll bars keep Windows' own colours in both modes. |
+| Not looked at | Preset editor, rule and schedule editor, IP entry, Wi-Fi refused and Keep prompt windows. They use the same theme code. |
 | Known difference | The menu bar names sit further apart after switching to dark than when the app starts in dark mode. |
 
 ## December 20 desktop additions
