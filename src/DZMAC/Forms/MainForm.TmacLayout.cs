@@ -82,7 +82,7 @@ namespace Dzmac.Forms
             // TMAC's "Why?" is a label in its raster font, blue and underlined.
             _whyLabel = new Label
             {
-                Text = WikiLink!.Text, ForeColor = Color.Blue, Cursor = Cursors.Hand, FlatStyle = FlatStyle.System,
+                Text = WikiLink!.Text, ForeColor = SystemInformation.HighContrast ? SystemColors.HotTrack : Color.Blue, Cursor = Cursors.Hand, FlatStyle = FlatStyle.System,
                 AutoSize = false, UseMnemonic = false,
             };
             _whyLabel.Click += (_, _) => WikiLink_LinkClicked(WikiLink, new LinkLabelLinkClickedEventArgs(WikiLink.Links.Count > 0 ? WikiLink.Links[0] : new LinkLabel.Link()));

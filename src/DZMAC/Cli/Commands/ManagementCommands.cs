@@ -154,18 +154,35 @@ namespace Dzmac.Cli.Commands
 
         public static int Cleanup(CliContext c)
         {
+            if (c.Args.Positionals.Count == 0) return ListRemoved(c);
             if (!Guid.TryParse(c.Args.Positional(0, "configuration GUID"), out var id) || id == Guid.Empty)
-                throw new UsageException("Supply the exact configuration GUID from show.");
+                throw new UsageException("Supply the exact configuration GUID. Run 'omac cleanup' to list removed adapters.");
             if (!c.DryRun && !c.Args.Yes) throw new UsageException("Confirm permanent cleanup with --yes.");
-            using var adapter = AdapterSelector.Resolve(id.ToString("B"), c.Vendors);
-            if (!Guid.TryParse(adapter.ConfigId, out var current) || current != id || adapter.Enabled ||
-                adapter.TrafficInterface.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.NotPresent)
+            var removed = RemovedAdapters.Find(id);
+            if (removed == null)
+            {
+                // Reports an unknown, disabled or inspection-only adapter in its own words. Anything else is connected.
+                using var adapter = AdapterSelector.Resolve(id.ToString("B"), c.Vendors);
                 throw new InvalidOperationException("Only a physically removed adapter can be cleaned up.");
-            if (c.DryRun) return Preview(c, "Remove registry information for " + adapter.Name);
+            }
+            if (c.DryRun) return Preview(c, "Remove registry information for " + removed.Name);
             c.RequireAdministrator("Removing adapter registry information");
-            var result = new AdapterAdminService().DeleteAdapterFromRegistry(adapter);
-            if (!result.IsSuccess) throw new InvalidOperationException(result.Message);
-            return Done(c, "Removed registry information for " + adapter.Name);
+            RemovedAdapters.Remove(removed);
+            return Done(c, "Removed registry information for " + removed.Name);
+        }
+
+        private static int ListRemoved(CliContext c)
+        {
+            var removed = RemovedAdapters.List();
+            var json = CliContext.Ok();
+            json["adapters"] = removed.Select(adapter => new
+            {
+                name = adapter.Name, device = adapter.Description,
+                configId = adapter.Id.ToString("B").ToUpperInvariant(), instanceId = adapter.InstanceId
+            }).ToArray();
+            c.Result(json, removed.Count == 0 ? new[] { "No removed adapters have stored records." }
+                : removed.Select(adapter => $"{adapter.Id.ToString("B").ToUpperInvariant()}  {adapter.Name}  ({adapter.Description})").ToArray());
+            return 0;
         }
 
         public static int Proxy(CliContext c)

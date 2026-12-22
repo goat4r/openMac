@@ -24,7 +24,9 @@ namespace Dzmac.Controls
         public TmacIpAddressBox()
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
-            BackColor = Color.White;
+            // High contrast supplies the text colour, so it has to supply the background too.
+            var paper = SystemInformation.HighContrast ? SystemColors.Window : Color.White;
+            BackColor = paper;
             Size = new Size(131, 22);
             Tag = Forms.TmacDialog.OwnFont;
             _octets = new[] { 4, 36, 68, 100 }.Select((left, index) => new TextBox
@@ -35,7 +37,7 @@ namespace Dzmac.Controls
                 TextAlign = HorizontalAlignment.Center,
                 MaxLength = 3,
                 Font = _boxFont,
-                BackColor = Color.White,
+                BackColor = paper,
                 TabIndex = index,
                 Tag = Forms.TmacDialog.OwnFont,
             }).ToArray();

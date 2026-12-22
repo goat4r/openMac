@@ -213,6 +213,69 @@ public class ManagementTests
     }
 
     [TestMethod]
+    public void CleanupFindsRemovedAdaptersThatWindowsNoLongerLists()
+    {
+        var (records, gone, remove) = (RemovedAdapters.ReadRecords, RemovedAdapters.IsGone, RemovedAdapters.RemoveDevice);
+        var elevated = CliContext.IsElevatedCheck;
+        var absent = new RemovedAdapter(Guid.NewGuid(), "Ethernet 6", "Lab NIC #3", @"PCI\VEN_8086&DEV_10D3\1");
+        var present = new RemovedAdapter(Guid.NewGuid(), "Ethernet 5", "Lab NIC #2", @"PCI\VEN_8086&DEV_10D3\2");
+        var stored = new List<RemovedAdapter> { absent, present };
+        var calls = new List<string>();
+        var error = 0;
+        try
+        {
+            RemovedAdapters.ReadRecords = () => stored.ToArray();
+            RemovedAdapters.IsGone = instance => instance == absent.InstanceId;
+            RemovedAdapters.RemoveDevice = instance =>
+            {
+                calls.Add(instance);
+                if (error == 0) stored.RemoveAll(row => row.InstanceId == instance);
+                return error;
+            };
+            CliContext.IsElevatedCheck = () => true;
+
+            var list = Run(0, "cleanup");
+            StringAssert.Contains(list, absent.Id.ToString("B").ToUpperInvariant());
+            Assert.IsFalse(list.Contains("Ethernet 5"), "A connected adapter is not offered.");
+            StringAssert.Contains(Run(0, "cleanup", absent.Id.ToString(), "--dry-run"), "Ethernet 6");
+            Run(3, "cleanup", present.Id.ToString(), "--yes");
+            Assert.AreEqual(0, calls.Count);
+
+            CliContext.IsElevatedCheck = () => false;
+            Run(5, "cleanup", absent.Id.ToString(), "--yes");
+            CliContext.IsElevatedCheck = () => true;
+            error = 5;
+            Run(1, "cleanup", absent.Id.ToString(), "--yes");
+            Assert.AreEqual(2, stored.Count);
+            error = 0;
+            Run(0, "cleanup", absent.Id.ToString(), "--yes");
+            CollectionAssert.AreEqual(new[] { absent.InstanceId, absent.InstanceId }, calls);
+            Assert.AreSame(present, stored.Single());
+
+            // Plugged back in between listing and removal.
+            stored.Add(absent);
+            RemovedAdapters.IsGone = _ => false;
+            Assert.ThrowsException<InvalidOperationException>(() => RemovedAdapters.Remove(absent));
+            Assert.AreEqual(2, calls.Count);
+        }
+        finally
+        {
+            (RemovedAdapters.ReadRecords, RemovedAdapters.IsGone, RemovedAdapters.RemoveDevice) = (records, gone, remove);
+            CliContext.IsElevatedCheck = elevated;
+        }
+    }
+
+    [TestMethod]
+    public void ConnectedAdaptersAreNeverListedAsRemoved()
+    {
+        // Reads this computer's own records without changing them.
+        var removed = RemovedAdapters.List().Select(adapter => adapter.Id).ToArray();
+        foreach (var nic in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+            if (Guid.TryParse(nic.Id, out var id) && nic.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up)
+                CollectionAssert.DoesNotContain(removed, id, nic.Name);
+    }
+
+    [TestMethod]
     public void DesktopPreferencesRoundTripIndependentlyOfLegacySettings()
     {
         var dir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"))).FullName;

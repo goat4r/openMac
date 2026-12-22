@@ -25,7 +25,7 @@ function Test-Verb([string]$line,[int]$expected=0){
 }
 foreach($line in 'dhcp 1 disable --dry-run','dhcp 1 disable --ipv6 --dry-run','preset associate --dry-run','restart 1 --timeout 10 --dry-run','version','--version','help','list','list --physical','show 1','dhcp 1','ip 1','gateway 1','dns 1','ip 1 --ipv6','dhcp 1 --ipv6','gateway 1 --ipv6','dns 1 --ipv6','proxy show','settings show','settings export preferences.set','settings import preferences.set --dry-run','preset list','preset export copy.tpf','preset list --file copy.tpf','vendor status','vendor lookup 00000C','vendor search Nokia --count 3','vendor update --dry-run','history --count 1','history clear --dry-run','support-info --output support.txt','report --output report.txt','hotspot status','privacy status','update check --dry-run','ip 1 192.0.2.3/255.255.255.0 --dry-run','dns 1 192.0.2.1 --dry-run','gateway 1 192.0.2.1/1 --dry-run','dhcp 1 renew --dry-run','proxy set 192.0.2.1:8080 --dry-run','restore-all --dry-run','restart 1 --dry-run'){Test-Verb $line}
 foreach($line in @(
-    'help preset', 'traffic 1 --count 2', 'list --all', 'gui --dry-run', 'gui copy.tpf --dry-run',
+    'help preset', 'traffic 1 --count 2', 'list --all', 'cleanup', 'gui --dry-run', 'gui copy.tpf --dry-run',
     'help gui', 'support-info', 'update download --dry-run', 'update install --dry-run',
     'settings set start-with-windows true --dry-run', 'settings set start-with-windows false --dry-run',
     'agent status', 'rule list', 'schedule list', 'settings set dark-mode true --dry-run',

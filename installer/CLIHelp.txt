@@ -52,9 +52,9 @@ Network configuration:
 Adapter tools:
   traffic <connection> [--count <samples>]
       Sample receive and transmit rates at one-second intervals.
-  cleanup <config-guid> --yes
-      Remove registry information for a physically absent adapter.
-      Reinstalling the driver may be necessary.
+  cleanup [<config-guid> --yes]
+      List physically removed adapters that Windows still remembers, or remove
+      the stored records of one.
 
 Maintenance:
   settings [show|set <key> <true|false>|import <file>|export <file>]
@@ -186,9 +186,10 @@ Working with the console
 
     Traffic returns 1 to 120 samples with byte counters, rates in bytes per
     second and UTC timestamps. The default is one sample.
-    Cleanup requires the exact configuration GUID and checks that the device
-    is absent and disabled. An unplugged cable is insufficient. Inspect with
-    --dry-run first. Deleting registry data can require driver reinstallation.
+    Run cleanup alone to list removed adapters with their GUIDs. Removal needs
+    the exact GUID and checks that the device is no longer connected. An
+    unplugged cable is insufficient. Inspect with --dry-run first. Windows
+    sets the adapter up as new if you connect it again.
 
     Create, edit, import, rename and remove need --output with a new
     file path. Use --file to select the input instead of the default preset.

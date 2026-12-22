@@ -66,7 +66,7 @@ namespace Dzmac.Cli.Commands
                     "Legacy CPF import reads network settings only.", ManagementCommands.Preset));
             Group("Adapter tools",
                 ("traffic", "traffic <connection> [--count <samples>]", "Sample receive and transmit rates at one-second intervals.", ManagementCommands.Traffic),
-                ("cleanup", "cleanup <config-guid> --yes", "Remove registry information for a physically absent adapter.\nReinstalling the driver may be necessary.", ManagementCommands.Cleanup));
+                ("cleanup", "cleanup [<config-guid> --yes]", "List physically removed adapters that Windows still remembers, or remove\nthe stored records of one.", ManagementCommands.Cleanup));
             Group("Maintenance",
                 ("settings", "settings [show|set <key> <true|false>|import <file>|export <file>]", "Read or change updates, tray, animation, association, kilobytes,\nall-adapters, check-connection, dark-mode or start-with-windows.", ManagementCommands.Settings),
                 ("vendor", "vendor [status|lookup <prefix>|search <name>|update] [--count N]", "Search the IEEE vendor list or refresh it.", ManagementCommands.Vendor),

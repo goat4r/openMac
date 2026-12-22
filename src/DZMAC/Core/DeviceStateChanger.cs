@@ -79,7 +79,25 @@ namespace Dzmac.Core
         private const int ErrorNoMoreItems = 259;
         private const int ErrorNotFound = 1168;
 
+        private delegate bool DeviceAction(IntPtr set, ref SpDevinfoData data);
+
         private static int ChangeStateNative(string instanceId, uint stateChange, uint scope)
+            => WithDevice(instanceId, (IntPtr set, ref SpDevinfoData data) =>
+            {
+                var parameters = BuildParams(stateChange, scope);
+                return SetupDiSetClassInstallParamsW(set, ref data, ref parameters, Marshal.SizeOf(typeof(SpPropChangeParams)))
+                    && SetupDiChangeState(set, ref data);
+            });
+
+        /// <summary>Uninstalls a device with DIF_REMOVE, as Device Manager does. Returns a Win32 error, 0 on success.</summary>
+        internal static int RemoveDeviceNative(string instanceId)
+        {
+            const uint difRemove = 0x05;
+            return WithDevice(instanceId, (IntPtr set, ref SpDevinfoData data) => SetupDiCallClassInstaller(difRemove, set, ref data));
+        }
+
+        // No DIGCF_PRESENT: the set also holds devices that are no longer connected.
+        private static int WithDevice(string instanceId, DeviceAction action)
         {
             var classGuid = NetClass;
             var set = SetupDiGetClassDevsW(ref classGuid, IntPtr.Zero, IntPtr.Zero, 0);
@@ -106,9 +124,7 @@ namespace Dzmac.Core
                         continue;
                     }
 
-                    var parameters = BuildParams(stateChange, scope);
-                    if (!SetupDiSetClassInstallParamsW(set, ref data, ref parameters, Marshal.SizeOf(typeof(SpPropChangeParams)))
-                        || !SetupDiChangeState(set, ref data))
+                    if (!action(set, ref data))
                     {
                         var error = Marshal.GetLastWin32Error();
                         return error == 0 ? -1 : error;
@@ -141,6 +157,10 @@ namespace Dzmac.Core
         [DllImport("setupapi.dll", SetLastError = true, ExactSpelling = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool SetupDiChangeState(IntPtr set, ref SpDevinfoData data);
+
+        [DllImport("setupapi.dll", SetLastError = true, ExactSpelling = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetupDiCallClassInstaller(uint function, IntPtr set, ref SpDevinfoData data);
 
         [DllImport("setupapi.dll", SetLastError = true, ExactSpelling = true)]
         [return: MarshalAs(UnmanagedType.Bool)]

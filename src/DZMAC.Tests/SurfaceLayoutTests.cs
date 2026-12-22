@@ -243,6 +243,70 @@ public class SurfaceLayoutTests : WinFormsTest
         finally { DesktopTheme.PreferDark = previous; }
     }
 
+    // Meaningful in both ordinary and high contrast colours. Run the suite with Windows high contrast on as well.
+    [STATestMethod]
+    public void LinksAddressesAndTrafficStayReadableInTheWindowsColours()
+    {
+        static double Luminance(Color color)
+        {
+            static double Channel(byte value)
+            {
+                var part = value / 255.0;
+                return part <= 0.03928 ? part / 12.92 : Math.Pow((part + 0.055) / 1.055, 2.4);
+            }
+
+            return 0.2126 * Channel(color.R) + 0.7152 * Channel(color.G) + 0.0722 * Channel(color.B);
+        }
+
+        static void Readable(Color ink, Color paper, string what)
+        {
+            var (a, b) = (Luminance(ink), Luminance(paper));
+            var ratio = (Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05);
+            Assert.IsTrue(ratio >= 3, $"{what}: contrast {ratio:0.0} between {ink} and {paper}");
+        }
+
+        const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+        var previous = DesktopTheme.PreferDark;
+        var windows = DesktopTheme.WindowsColorsAreDark;
+        var failures = new List<string>();
+        void Try(Action check)
+        {
+            try { check(); }
+            catch (AssertFailedException ex) { failures.Add(ex.Message); }
+        }
+
+        try
+        {
+            // Use this computer's real colours, as the app does: dark ones without high contrast get the light palette.
+            DesktopTheme.WindowsColorsAreDark = DesktopTheme.ReadWindowsColors;
+            DesktopTheme.PreferDark = false;
+            using var form = CreateMainForm();
+            var why = (Label)typeof(MainForm).GetField("_whyLabel", fields)!.GetValue(form)!;
+            Try(() => Readable(why.ForeColor, why.BackColor, "Why? link"));
+
+            using var dialog = new Form();
+            var address = new Dzmac.Controls.TmacIpAddressBox();
+            dialog.Controls.Add(address);
+            DesktopTheme.Apply(dialog);
+            foreach (var box in address.Controls.OfType<TextBox>().Take(1))
+                Try(() => Readable(box.ForeColor, box.BackColor, "IP address digits"));
+            Try(() => Readable(address.ForeColor, address.BackColor, "IP address dots"));
+
+            var traffic = (Control)typeof(MainForm).GetField("_trafficView", fields)!.GetValue(form)!;
+            using var image = new Bitmap(traffic.Width, traffic.Height);
+            traffic.DrawToBitmap(image, new Rectangle(Point.Empty, traffic.Size));
+            if (SystemInformation.HighContrast)
+                Try(() => Assert.AreEqual(SystemColors.Window.ToArgb(), image.GetPixel(3, 3).ToArgb(), "Traffic totals ignore the high contrast background"));
+        }
+        finally
+        {
+            DesktopTheme.PreferDark = previous;
+            DesktopTheme.WindowsColorsAreDark = windows;
+        }
+
+        Assert.AreEqual(0, failures.Count, string.Join(Environment.NewLine, failures));
+    }
+
     [STATestMethod]
     public void ThemeSwitchPreservesThePopulatedVendorHandle()
     {

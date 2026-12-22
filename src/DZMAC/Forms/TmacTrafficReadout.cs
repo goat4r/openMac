@@ -48,8 +48,9 @@ namespace Dzmac.Forms
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            g.Clear(DesktopTheme.IsDark ? DesktopTheme.Field : Color.FromArgb(248, 248, 248));
-            using (var grid = new Pen(DesktopTheme.Grid))
+            var contrast = SystemInformation.HighContrast;
+            g.Clear(contrast ? SystemColors.Window : DesktopTheme.IsDark ? DesktopTheme.Field : Color.FromArgb(248, 248, 248));
+            using (var grid = new Pen(contrast ? SystemColors.GrayText : DesktopTheme.Grid))
             {
                 for (var y = 1; y < Height - 1; y += 14)
                 {
@@ -59,7 +60,7 @@ namespace Dzmac.Forms
                 g.DrawLine(grid, 54, 1, 54, Height - 2);
             }
 
-            using (var border = new Pen(Color.FromArgb(100, 100, 100)))
+            using (var border = new Pen(contrast ? SystemColors.WindowText : Color.FromArgb(100, 100, 100)))
             {
                 g.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
             }
@@ -69,8 +70,8 @@ namespace Dzmac.Forms
             {
                 var old = SelectObject(hdc, NativeFont);
                 SetBkMode(hdc, 1);
-                var receive = DesktopTheme.IsDark ? Color.FromArgb(255, 137, 143) : Received;
-                var send = DesktopTheme.IsDark ? Color.FromArgb(112, 214, 158) : Sent;
+                var receive = contrast ? SystemColors.WindowText : DesktopTheme.IsDark ? Color.FromArgb(255, 137, 143) : Received;
+                var send = contrast ? SystemColors.WindowText : DesktopTheme.IsDark ? Color.FromArgb(112, 214, 158) : Sent;
                 for (var row = 0; row < 4; row++)
                 {
                     SetTextColor(hdc, ColorTranslator.ToWin32(row < 2 ? receive : send));

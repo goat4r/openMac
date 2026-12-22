@@ -1,12 +1,36 @@
 # OpenMAC 1.3.0 preview verification
 
-December 21, 2026 · Windows 10 Enterprise evaluation VM · .NET Framework 4.8.1
+December 22, 2026 · Windows 10 Enterprise evaluation VM · .NET Framework 4.8.1
 
 **Local, unsigned preview.** No push, tag, signing request or publication. The installer and ZIP in this folder replace the December 14 preview. The historical checks below refer to earlier packages.
 
+## December 22 removed adapters, UAC and high contrast
+
+This pass took the items still listed as unverified and tested the ones a virtual machine allows. It found and fixed two defects. The package has setup SHA-256 `74883B28E9C53EE4…`.
+
+| Check | Result |
+|---|---|
+| Automated suite | All 578 tests passed on the build machine, and in the VM with high contrast off and on. No compiler warnings. |
+| Installed build | Setup exit 0, all 92 console checks passed, no error or warning event at a normal start. |
+| Packaging | Both SHA-256 checksums matched the files and the WinGet and Scoop manifests. WinGet manifest validation succeeded. |
+| Removed adapter | A PCIe network card was unplugged from the running VM. `omac cleanup` listed it, a dry run kept its records, `--yes` was required, and the real cleanup removed its class, network, TCP/IP and device records. A second run found nothing. After the card was plugged in again, Windows set it up afresh and OpenMAC could change its address. |
+| Refusals | Cleanup refused connected (exit 1) and disabled (exit 2) adapters and kept their records. |
+| USB records | Three unplugged USB network devices were listed and removed. Their driver had never started in the VM, so this covers the leftover records and not unplugging a working USB adapter. |
+| UAC prompt | With the normal prompt on, an unelevated change exited 5 without prompting. `--elevate` declined changed nothing (exit 5) and approved changed the address. Unattended setup exited 1602 when declined and 0 when approved. It needs one approval, and Windows names the prompt "Windows® installer". |
+| Start with Windows | After a real restart the prompt appeared at sign-in and the desktop opened once approved. |
+| Upgrade | An upgrade from the December 21 build with the agent running passed all 22 checks of `tools/Test-Agent.ps1`. |
+| Safety | The host was only read. Nothing was installed, cleaned up or changed on it. |
+
+The upgrade, UAC, sign-in, refusal and USB checks used a build from this pass made before the high contrast fix. The final package repeated the console matrix, the PCIe cleanup and the normal and high contrast starts.
+
+### Defects found and fixed
+
+- `omac cleanup` could never find a removed adapter, because it searched the list of present adapters. It now reads the devices Windows remembers. `omac cleanup` without a name lists them.
+- In high contrast the "Why?" link was dark blue on black, the traffic totals kept a white panel, and the IPv4 entry boxes combined Windows' white text with a fixed white background. All three now use the Windows colours. The main window was looked at in the VM; the IPv4 boxes are covered by a contrast test.
+
 ## December 21 sign-in, startup and layout checks
 
-The release folder contains the unsigned installer and portable ZIP from this pass. Earlier results below describe previous builds.
+The results in this section and below describe earlier builds.
 
 | Check | Result |
 |---|---|
@@ -198,11 +222,11 @@ Use `tools/Test-Installed.ps1`, `tools/Test-DisabledAdapter.ps1` and `tools/Test
 
 ## Remaining limits
 
-- The emulated USB device loaded as a serial port. USB network adapter removal and actual deletion of a removed adapter's registry records remain unverified. No registry cleanup was performed.
-- Active Mobile Hotspot, physical Wi-Fi identification and changes, VPN reconfiguration, unattended UAC and a newer public upgrade were not exercised. Recovery checks local link and IP state and a previously responsive gateway where available. Internet availability can still vary.
+- Unplugging a working USB network adapter needs real hardware. The emulated one does not start with the Windows driver.
+- Active Mobile Hotspot, physical Wi-Fi identification and changes, VPN reconfiguration and a newer public upgrade were not exercised. Recovery checks local link and IP state and a previously responsive gateway where available. Internet availability can still vary.
 - GitHub Actions and signing were not run. Release URLs are prospective. Regenerate hashes and manifests after signing. Owner approval is required before publishing.
 - The December 18 pause restart check used an empty rule and schedule list. The separate paused desktop check used an enabled rule.
-- Ordinary light mode uses native menus and prompts when Windows colors are light. Windows high contrast takes precedence. High-DPI layouts and high contrast still need visual checks on target systems.
+- Ordinary light mode uses native menus and prompts when Windows colors are light. Windows high contrast takes precedence. High-DPI layouts still need visual checks on target systems. In high contrast only the main window's Information tab was looked at.
 - All fifteen proposed desktop items and the theme switch are implemented. The dated sections list the scope and limitations of each check.
 
 ## Using the files
