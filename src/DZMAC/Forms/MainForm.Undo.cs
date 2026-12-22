@@ -106,7 +106,7 @@ namespace Dzmac.Forms
         private static bool ConfirmAddress(Form owner, string question)
         {
             if (SupportInfo.HotspotWarning() is { } warning) question += "\r\n\r\n" + warning;
-            return MessageBox.Show(owner, question, "OpenMAC", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+            return AppMessageBox.Show(owner, question, "OpenMAC", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
                 MessageBoxDefaultButton.Button2) == DialogResult.Yes;
         }
 
@@ -117,7 +117,7 @@ namespace Dzmac.Forms
                 if (plan.Action != "random" && !ConfirmAddress(owner, plan.Question)) return;
                 if (AddressBusy)
                 {
-                    MessageBox.Show(owner, UndoPlanner.Busy, "OpenMAC");
+                    AppMessageBox.Show(owner, UndoPlanner.Busy, "OpenMAC");
                     return;
                 }
                 _changingMac = true;
@@ -137,7 +137,7 @@ namespace Dzmac.Forms
                     }
                     else
                     {
-                        MessageBox.Show(owner, DesktopAddressChange.ResultText(plan.Adapter, result), "OpenMAC", MessageBoxButtons.OK,
+                        AppMessageBox.Show(owner, DesktopAddressChange.ResultText(plan.Adapter, result), "OpenMAC", MessageBoxButtons.OK,
                             result.Success ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
                     }
                 }

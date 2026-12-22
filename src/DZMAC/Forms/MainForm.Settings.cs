@@ -141,11 +141,11 @@ namespace Dzmac.Forms
                 imported.Save(_preferencesPath);
                 _preferences = imported;
                 BindPreferences();
-                MessageBox.Show(this, "The TMAC settings were imported.", title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                AppMessageBox.Show(this, "The TMAC settings were imported.", title, MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (Exception ex) when (IsPreferencesFileError(ex) || ex is EndOfStreamException)
             {
-                MessageBox.Show(this, ex.Message, title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                AppMessageBox.Show(this, ex.Message, title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
 

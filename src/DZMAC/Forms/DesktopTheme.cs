@@ -118,6 +118,9 @@ namespace Dzmac.Forms
             // Capture children first. Assigning a parent colour can change inherited colours immediately.
             foreach (Control child in control.Controls) Style(child, undo);
 
+            if (control is ListView or ScrollBar or TextBox { Multiline: true, ScrollBars: not ScrollBars.None })
+                undo.Add(new ThemedScrollBar(control).Detach);
+
             var back = control.BackColor;
             var fore = control.ForeColor;
             var fill = Surface;

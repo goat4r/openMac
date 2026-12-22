@@ -53,8 +53,8 @@ namespace Dzmac.Core
         public DialogResult Show(string text, string caption, MessageBoxButtons buttons, MessageBoxIcon icon,
             MessageBoxDefaultButton defaultButton = MessageBoxDefaultButton.Button1)
             => _owner is null
-                ? MessageBox.Show(text, caption, buttons, icon, defaultButton)
-                : MessageBox.Show(_owner, text, caption, buttons, icon, defaultButton);
+                ? Forms.AppMessageBox.Show(text, caption, buttons, icon, defaultButton)
+                : Forms.AppMessageBox.Show(_owner, text, caption, buttons, icon, defaultButton);
     }
 
     /// <summary>OpenMAC's error dialog: a plain description of what went wrong, logged to the event log.</summary>

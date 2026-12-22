@@ -448,7 +448,7 @@ namespace Dzmac.Forms
             if (name.Length == 0)
             {
                 // VA 0x4A094B-0x4A097B: 0x40 Information.
-                MessageBox.Show(this, "Please enter a name for the preset.", "Specify Preset Name", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                AppMessageBox.Show(this, "Please enter a name for the preset.", "Specify Preset Name", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 _presetNameTextBox!.Focus();
                 return;
             }

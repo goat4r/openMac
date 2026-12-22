@@ -248,7 +248,7 @@ namespace Dzmac.Forms
             }
             catch (FormatException ex)
             {
-                MessageBox.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                AppMessageBox.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
     }

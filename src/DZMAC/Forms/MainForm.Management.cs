@@ -142,7 +142,7 @@ namespace Dzmac.Forms
             try
             {
                 var message = await Task.Run(() => SupportInfo.HotspotStatus() + "\r\n\r\n" + SupportInfo.PrivacyStatus());
-                if (!IsDisposed) MessageBox.Show(this, message, "Network status");
+                if (!IsDisposed) AppMessageBox.Show(this, message, "Network status");
             }
             catch (Exception ex) { if (!IsDisposed) AppError.Show(ex, this); }
         }
@@ -152,7 +152,7 @@ namespace Dzmac.Forms
         private async Task RestoreAllAsync()
         {
             if (_changingMac || _isRefreshing || _changingAdapterState || _changingIpSettings || _applyingPreset) return;
-            if (MessageBox.Show(this, "Remove all adapter overrides and restart affected connections? This may interrupt network access.",
+            if (AppMessageBox.Show(this, "Remove all adapter overrides and restart affected connections? This may interrupt network access.",
                 "Restore all", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             _changingMac = true;
             UpdateSelectionState();
@@ -170,7 +170,7 @@ namespace Dzmac.Forms
                     finally { foreach (var a in adapters) a.Dispose(); }
                 });
                 _notificationArea.Notify(summary);
-                MessageBox.Show(this, summary, "Restore all");
+                AppMessageBox.Show(this, summary, "Restore all");
             }
             catch (Exception ex) { AppError.Show(ex, this); }
             finally { _changingMac = false; await RefreshConnectionsBackground(); }
