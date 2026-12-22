@@ -53,7 +53,13 @@ namespace Dzmac.Forms
             {
                 RandomMacMode.KeepVendor => "Same vendor",
                 RandomMacMode.Vendor => "Random vendor",
-                RandomMacMode.Brand => "Brand - " + (brand == "hp" ? "HP" : CultureInfo.InvariantCulture.TextInfo.ToTitleCase(brand ?? "")),
+                RandomMacMode.Brand => "Brand - " + (brand?.ToLowerInvariant() switch
+                {
+                    "hp" => "HP",
+                    "tp-link" => "TP-Link",
+                    "asus" => "ASUS",
+                    _ => CultureInfo.InvariantCulture.TextInfo.ToTitleCase(brand ?? "")
+                }),
                 _ => "Private"
             };
             return text + (force02 ? " (02)" : "");

@@ -28,6 +28,19 @@ public class AutomationEditorTests : WinFormsTest
     }
 
     [TestMethod]
+    public void BrandLabelsKeepTheManufacturersCapitalizationAndStoredKeys()
+    {
+        foreach (var label in new[] { "Apple", "Samsung", "Intel", "Dell", "HP", "Lenovo", "Microsoft", "Google",
+            "Xiaomi", "Huawei", "Sony", "Realtek", "TP-Link", "ASUS", "Nintendo" })
+        {
+            var key = "brand:" + label.ToLowerInvariant();
+            Assert.IsTrue(DesktopPreferences.RandomStyles.Contains(key), key);
+            Assert.AreEqual("Brand - " + label, AutomationEditor.Style(key));
+        }
+        Assert.AreEqual("Brand - TP-Link (02)", AutomationEditor.Style("brand:Tp-Link", true));
+    }
+
+    [TestMethod]
     public void EditorValidatesFixedAddresses()
     {
         Assert.AreEqual("0211223344FF", AutomationEditor.Address("02:11:22:33:44:ff").ToString());

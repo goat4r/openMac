@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Drawing;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -134,6 +135,7 @@ namespace Dzmac.Forms
                     var disabled = link.DisabledLinkColor;
                     undo.Add(() =>
                     {
+                        link.Paint -= PaintDisabledLink;
                         link.LinkColor = normal;
                         link.ActiveLinkColor = active;
                         link.VisitedLinkColor = visited;
@@ -142,6 +144,7 @@ namespace Dzmac.Forms
                     link.LinkColor = link.VisitedLinkColor = Accent;
                     link.ActiveLinkColor = Text;
                     link.DisabledLinkColor = Muted;
+                    link.Paint += PaintDisabledLink;
                     break;
                 case ButtonBase button:
                     var style = button.FlatStyle;
@@ -177,14 +180,28 @@ namespace Dzmac.Forms
                     // TmacTabPainter paints the tab strip and frame.
                     return;
                 case ListView list:
+                    // The native list's initial text colour can differ from its managed ForeColor.
+                    if (list.IsHandleCreated)
+                    {
+                        var native = SendMessageW(list.Handle, 0x1023 /* LVM_GETTEXTCOLOR */, IntPtr.Zero, IntPtr.Zero);
+                        var original = ColorTranslator.ToWin32(fore);
+                        if (native != (IntPtr)original) undo.Add(() =>
+                        {
+                            if (list.IsHandleCreated && ColorTranslator.ToWin32(fore) == original && !SystemInformation.HighContrast)
+                                SendMessageW(list.Handle, 0x1024 /* LVM_SETTEXTCOLOR */, IntPtr.Zero, native);
+                        });
+                    }
                     var lines = list.GridLines;
                     var header = new DarkHeader(list);
-                    var rows = list.OwnerDraw ? null : new ThemedSelection(list);
-                    undo.Add(() => { rows?.Detach(); header.Detach(); list.GridLines = lines; });
+                    var rows = new ThemedSelection(list);
+                    undo.Add(() => { rows.Detach(); header.Detach(); list.GridLines = lines; });
                     list.GridLines = false;
                     fill = Field;
                     break;
                 case ComboBox combo:
+                    // An explicit Window colour overrides the native disabled edit background.
+                    if (!TypeDescriptor.GetProperties(combo)[nameof(Control.BackColor)].ShouldSerializeValue(combo))
+                        back = Color.Empty;
                     var comboStyle = combo.FlatStyle;
                     var arrow = new ThemedDropButton(combo);
                     undo.Add(() => { arrow.Detach(); combo.FlatStyle = comboStyle; });
@@ -213,29 +230,85 @@ namespace Dzmac.Forms
             control.ForeColor = ink;
         }
 
-        // Classic FlatStyle buttons otherwise draw disabled captions almost black on a dark face.
+        // LinkLabel uses the embossed system text even when DisabledLinkColor is set.
+        private static void PaintDisabledLink(object sender, PaintEventArgs e)
+        {
+            var link = (LinkLabel)sender;
+            if (link.Enabled) return;
+            using var face = new SolidBrush(link.BackColor);
+            e.Graphics.FillRectangle(face, link.ClientRectangle);
+            var flags = TextFormatFlags.SingleLine | (link.UseMnemonic ? TextFormatFlags.HidePrefix : TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(e.Graphics, link.Text, link.Font, link.ClientRectangle, Muted, flags);
+        }
+
+        // Flat buttons clip the bottom of a caption in a 20 px face. Use the same inset in both states.
         // Compact legacy check boxes also need their text centred without the usual vertical padding.
         private static void PaintCaption(object sender, PaintEventArgs e)
         {
             var button = (ButtonBase)sender;
             var option = button is CheckBox or RadioButton;
-            if (button.Enabled && (!option || button.Height >= 17)) return;
-            if (button.Image != null || button.Text.Length == 0) return;
+            if (button.Enabled && (option ? button.Height >= 17 : button.Height != 20)) return;
+            if (button.Image != null) return;
             var area = button.ClientRectangle;
             if (option)
             {
+                if (!button.Enabled) PaintDisabledOption(e.Graphics, button);
                 area.X += 16;
                 area.Width -= 16;
             }
             else area.Inflate(-1, -1);
-            if (area.Width < 1 || area.Height < 1) return;
-            using var face = new SolidBrush(button.BackColor);
+            if (button.Text.Length == 0 || area.Width < 1 || area.Height < 1) return;
+            var background = button.Enabled && !option ? ButtonFace(e.Graphics, button) : button.BackColor;
+            using var face = new SolidBrush(background);
             e.Graphics.FillRectangle(face, area);
+            var cues = SendMessageW(button.Handle, 0x0129 /* WM_QUERYUISTATE */, IntPtr.Zero, IntPtr.Zero).ToInt32();
             var flags = TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter |
                 (option ? TextFormatFlags.Left | TextFormatFlags.NoPadding : TextFormatFlags.HorizontalCenter);
             if (!button.UseMnemonic) flags |= TextFormatFlags.NoPrefix;
+            else if ((cues & 2 /* UISF_HIDEACCEL */) != 0) flags |= TextFormatFlags.HidePrefix;
             TextRenderer.DrawText(e.Graphics, button.Text, button.Font, area, button.Enabled ? Text : Muted, flags);
-            if (button.Focused) ControlPaint.DrawFocusRectangle(e.Graphics, area, Text, button.BackColor);
+            if (button.Focused && (cues & 1 /* UISF_HIDEFOCUS */) == 0)
+                ControlPaint.DrawFocusRectangle(e.Graphics, area, Text, background);
+        }
+
+        // Reuse the face WinForms just painted into the button buffer, including hover and keyboard presses.
+        private static Color ButtonFace(Graphics g, ButtonBase button)
+        {
+            var dc = g.GetHdc();
+            try
+            {
+                var color = GetPixel(dc, 2, 2);
+                return color == -1 ? button.BackColor : ColorTranslator.FromWin32(color);
+            }
+            finally { g.ReleaseHdc(dc); }
+        }
+
+        [DllImport("gdi32.dll")]
+        private static extern int GetPixel(IntPtr dc, int x, int y);
+
+        private static void PaintDisabledOption(Graphics g, ButtonBase button)
+        {
+            using var face = new SolidBrush(button.BackColor);
+            g.FillRectangle(face, 0, 0, 16, button.Height);
+            var top = (button.Height - 13) / 2;
+            using var outline = new Pen(Muted);
+            using var mark = new SolidBrush(Muted);
+            if (button is RadioButton radio)
+            {
+                g.DrawEllipse(outline, 1, top, 12, 12);
+                if (radio.Checked) g.FillEllipse(mark, 4, top + 3, 7, 7);
+            }
+            else
+            {
+                g.DrawRectangle(outline, 1, top, 12, 12);
+                var state = ((CheckBox)button).CheckState;
+                if (state == CheckState.Indeterminate) g.FillRectangle(mark, 4, top + 3, 7, 7);
+                else if (state == CheckState.Checked)
+                {
+                    using var tick = new Pen(Muted, 2);
+                    g.DrawLines(tick, new[] { new Point(4, top + 6), new Point(6, top + 9), new Point(11, top + 3) });
+                }
+            }
         }
     }
 }
