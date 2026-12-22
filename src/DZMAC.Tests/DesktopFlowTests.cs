@@ -121,6 +121,22 @@ public class DesktopFlowTests : WinFormsTest
     }
 
     [STATestMethod]
+    public void PreviewKeepsActionsVisibleWhenTheScreenLimitsTheScaledSize()
+    {
+        using var form = new PresetPreviewDialog("Office", "Ethernet", new PresetPreview(Array.Empty<PresetPreviewRow>()));
+        form.AutoScaleMode = AutoScaleMode.None;
+        form.MaximumSize = new Size(1280, 760);
+        form.Scale(new SizeF(2, 2));
+        _ = form.Handle;
+        form.PerformLayout();
+        foreach (Control control in form.Controls)
+            Assert.IsTrue(form.ClientRectangle.Contains(control.Bounds), control.Bounds.ToString());
+        var grid = form.Controls.OfType<DataGridView>().Single();
+        Assert.IsTrue(grid.Bottom < ((Button)form.AcceptButton!).Top);
+        Assert.IsTrue(grid.Bottom < ((Button)form.CancelButton!).Top);
+    }
+
+    [STATestMethod]
     public void NoChangeDialogDisablesApplyAndCanBeCancelled()
     {
         using var form = new PresetPreviewDialog("Empty", "Ethernet", new PresetPreview(Array.Empty<PresetPreviewRow>()));

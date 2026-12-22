@@ -25,7 +25,6 @@ namespace Dzmac.Forms
         private const string zeroMacValue = "00-00-00-00-00-00";
         private const int performanceRefreshMs = 1000;
         private const int vendorComboBatchSize = 200;
-        private const int vendorComboLoadAheadThreshold = 20;
         private readonly ToolTip _connectionDetailsTooltip;
         private readonly VendorList _vm;
         private readonly AdapterAdminService _adminService;
@@ -42,7 +41,8 @@ namespace Dzmac.Forms
         private bool _isVendorListLoading;
         private bool _isVendorListReady;
         private bool _isVendorComboLoading;
-        private bool _isAppendingVendorBatch;
+        private int _vendorGeneration;
+        private int _vendorSelectionToRestore = -1;
         private bool _isStartupInitialized;
         private bool _changingAdapterState;
         private bool _changingMac;
@@ -53,7 +53,6 @@ namespace Dzmac.Forms
         private CancellationTokenSource? _vendorRefreshCancellation;
         private NetworkConnection? _selected;
         private List<Vendor>? _vendorComboItems;
-        private int _vendorComboLoadedCount;
         private TpfFile _presetFile = new TpfFile();
         private List<TpfPreset> _presets => _presetFile.Presets;
         private string? _currentPresetFilePath;
@@ -118,13 +117,13 @@ namespace Dzmac.Forms
             ConnectionsGrid.UseAlternatingBackColors = !SystemInformation.HighContrast;
             ConnectionsGrid.AlternateRowBackColor = SystemColors.Window.GetBrightness() < 0.5f ? Color.FromArgb(28, 28, 28) : Color.FromArgb(240, 240, 240);
             ConnectionsGrid.EmptyListMsg = string.Empty;
-            VendorComboBox!.Enabled = false;
+            // Switching FlatStyle recreates the native handle and synchronously replays 40,000 rows.
+            // Keep this one picker flat in both palettes so switching themes keeps the populated handle.
+            VendorComboBox!.FlatStyle = FlatStyle.Flat;
+            VendorComboBox.Enabled = false;
             VendorComboBox.DisplayMember = nameof(Vendor.ComboText);
             VendorComboBox.DropDown += VendorComboBox_DropDown;
             VendorComboBox.SelectionChangeCommitted += VendorComboBox_SelectionChangeCommitted;
-            VendorComboBox.SelectedIndexChanged += VendorComboBox_SelectedIndexChanged;
-            VendorComboBox.MouseWheel += VendorComboBox_MouseWheel;
-            VendorComboBox.KeyDown += VendorComboBox_KeyDown;
             // TMAC's defaults: persistent and auto-restart checked, "Use '02'" clear (VM: tmac-v1-startup-state.png).
             PersistentAddressCheckBox!.Checked = true;
             AutoStartCheckBox!.Checked = true;
@@ -904,12 +903,15 @@ namespace Dzmac.Forms
         {
             try
             {
-                // Like TMAC's main window, record missing original addresses before the connections are shown.
-                _ = await Task.Run(() => NetworkAdapterFactory.RecordMissingOriginalAddresses());
                 var vendorLoad = LoadVendorsInBackground();
-                await RefreshConnectionsBackground(clearListWhileLoading: true);
+                // In physical-only mode the list omits connections whose original addresses also need recording.
+                var recordFromList = ShowAllAdaptersItem!.Checked;
+                if (!recordFromList)
+                    await Task.Run(() => NetworkAdapterFactory.RecordMissingOriginalAddresses());
+                if (IsDisposed) return;
+                await RefreshConnectionsBackground(clearListWhileLoading: true, recordOriginals: recordFromList);
                 await vendorLoad;
-                await FillVendorListBeforeRevealAsync();
+                if (IsDisposed) return;
             }
             catch (Exception ex)
             {
@@ -946,32 +948,6 @@ namespace Dzmac.Forms
             }
         }
 
-        /// <summary>
-        ///     TMAC fills its vendor list while the splash is still up, so its main window appears only after about 30 s in
-        ///     the VM and responds at once. Fill it here, before the window is revealed, instead of in a visible, busy window.
-        /// </summary>
-        private async Task FillVendorListBeforeRevealAsync()
-        {
-            var wait = Stopwatch.StartNew();
-            while (!IsDisposed && wait.Elapsed < TimeSpan.FromSeconds(120)
-                   && (!_isVendorListReady || _isVendorComboLoading || _vendorComboItems is null))
-            {
-                if (_isVendorListReady && !_isVendorComboLoading && _vendorComboItems is null)
-                {
-                    _ = VendorComboBox!.Handle;
-                    await EnsureVendorComboDataSourceAsync();
-                    if (_vendorComboItems is null)
-                    {
-                        return;
-                    }
-                }
-                else
-                {
-                    await Task.Delay(50);
-                }
-            }
-        }
-
         // TMAC's startup prompt when oui.db is missing; note that it still names IEEE's old URL (VA 0x4443E5).
         private async Task OfferVendorListDownloadAsync()
         {
@@ -986,7 +962,7 @@ namespace Dzmac.Forms
 
         private void MainForm_Resize(object sender, EventArgs e) => SizeConnectionColumns(ConnectionsGrid, DeviceDpi / 96.0);
 
-        internal static void SizeConnectionColumns(DataListView? grid, double scale)
+        internal static void SizeConnectionColumns(DataListView? grid, double scale, IEnumerable<string>? speedLabels = null)
         {
             if (grid is null) return;
 
@@ -1007,6 +983,9 @@ namespace Dzmac.Forms
                 column.TextAlign = align;
                 column.HeaderTextAlign = align;
             }
+            var speed = grid.Columns.Cast<OLVColumn>().FirstOrDefault(c => c.AspectName == nameof(NetworkConnection.Speed));
+            speedLabels ??= (grid.DataSource as IEnumerable<NetworkConnection>)?.Select(row => row.Speed);
+            if (speed != null && speedLabels != null) FitSpeedColumn(grid, speed, speedLabels, scale);
             FitRuleColumn(grid, scale);
         }
 
@@ -1116,18 +1095,6 @@ namespace Dzmac.Forms
                 AppError.Show(ex, this);
             }
         }
-
-        private async void VendorComboBox_KeyDown(object sender, KeyEventArgs e)
-        {
-            if (e.KeyCode == Keys.Down || e.KeyCode == Keys.PageDown || e.KeyCode == Keys.End)
-            {
-                await TryLoadNextVendorBatchIfNeededAsync();
-            }
-        }
-
-        private async void VendorComboBox_MouseWheel(object sender, MouseEventArgs e) => await TryLoadNextVendorBatchIfNeededAsync();
-
-        private async void VendorComboBox_SelectedIndexChanged(object sender, EventArgs e) => await TryLoadNextVendorBatchIfNeededAsync();
 
         private async void RestoreMacButton_Click(object sender, EventArgs e)
         {
@@ -2020,7 +1987,7 @@ namespace Dzmac.Forms
                     VendorComboBox!.Enabled = true;
                     _isVendorListReady = true;
                     UpdateSelectionState();
-                    // TMAC fills the vendor list when it starts, not when the list is first opened.
+                    // Populate the native picker separately from the adapter list.
                     _ = EnsureVendorComboDataSourceAsync();
 
                     if (MainStatusBar!.Text == Resources.StatusLoadingVendorList)
@@ -2066,115 +2033,56 @@ namespace Dzmac.Forms
             }
 
             _isVendorComboLoading = true;
-            var existingStatus = MainStatusBar!.Text;
-            MainStatusBar.Text = Resources.StatusPreparingVendorList;
-
+            var generation = _vendorGeneration;
             try
             {
-                // TMAC lists the vendors in oui.db order (VM, December 6: 21362 entries starting "[E0-43-DB] Shenzhen ViewAt").
-                _vendorComboItems ??= await Task.Run(() => _vm.GetDisplayList());
-
-                if (IsDisposed)
+                var entries = _vendorComboItems ?? await Task.Run(() => _vm.GetDisplayList());
+                if (IsDisposed || generation != _vendorGeneration) return;
+                _vendorComboItems = entries;
+                // A single AddRange for the entire IEEE database blocks the UI for seconds.
+                // Yield between short batches so input and paints can run during loading.
+                while (!IsDisposed && generation == _vendorGeneration &&
+                       VendorComboBox.Items.Count < entries.Count)
                 {
-                    return;
-                }
-
-                if (VendorComboBox!.Items.Count == 0)
-                {
-                    VendorComboBox.BeginUpdate();
-                    try
+                    AppendVendorBatch(VendorComboBox, entries);
+                    if (_vendorSelectionToRestore >= 0 && _vendorSelectionToRestore < VendorComboBox.Items.Count)
                     {
-                        VendorComboBox.Items.Clear();
-                        VendorComboBox.Items.AddRange(_vendorComboItems.Cast<object>().ToArray());
+                        var index = _vendorSelectionToRestore;
+                        _vendorSelectionToRestore = -1;
+                        if (VendorComboBox.SelectedIndex < 0 && VendorComboBox.Text == entries[index].ComboText)
+                            VendorComboBox.SelectedIndex = index;
                     }
-                    finally
-                    {
-                        VendorComboBox.EndUpdate();
-                    }
+                    if (VendorComboBox.Items.Count < entries.Count) await Task.Delay(10);
                 }
             }
             catch (Exception ex)
             {
-                if (!IsDisposed)
-                {
-                    AppError.Show(ex, this);
-                }
+                if (!IsDisposed && generation == _vendorGeneration) AppError.Show(ex, this);
             }
             finally
             {
-                if (!IsDisposed && MainStatusBar.Text == Resources.StatusPreparingVendorList)
-                {
-                    MainStatusBar.Text = string.IsNullOrWhiteSpace(existingStatus) ? Resources.StatusReady : existingStatus;
-                }
-
-                _isVendorComboLoading = false;
+                if (generation == _vendorGeneration) _isVendorComboLoading = false;
             }
         }
 
-        private async Task AppendNextVendorBatchAsync()
+        internal static void AppendVendorBatch(ComboBox combo, List<Vendor> entries)
         {
-            if (_isAppendingVendorBatch || _vendorComboItems is null || _vendorComboLoadedCount >= _vendorComboItems.Count || IsDisposed)
-            {
-                return;
-            }
-
-            _isAppendingVendorBatch = true;
-            try
-            {
-                var startIndex = _vendorComboLoadedCount;
-                var batch = await Task.Run(() => _vendorComboItems
-                    .Skip(startIndex)
-                    .Take(vendorComboBatchSize)
-                    .ToArray());
-                if (batch.Length == 0)
-                {
-                    return;
-                }
-
-                VendorComboBox!.BeginUpdate();
-                try
-                {
-                    VendorComboBox.Items.AddRange(batch.Cast<object>().ToArray());
-                }
-                finally
-                {
-                    VendorComboBox.EndUpdate();
-                }
-
-                _vendorComboLoadedCount += batch.Length;
-                await Task.Yield();
-            }
-            finally
-            {
-                _isAppendingVendorBatch = false;
-            }
-        }
-
-        private async Task TryLoadNextVendorBatchIfNeededAsync()
-        {
-            if (!VendorComboBox!.DroppedDown || _vendorComboItems is null || _vendorComboLoadedCount >= _vendorComboItems.Count)
-            {
-                return;
-            }
-
-            var selectedIndex = VendorComboBox.SelectedIndex;
-            if (selectedIndex < 0)
-            {
-                return;
-            }
-
-            var thresholdIndex = VendorComboBox.Items.Count - vendorComboLoadAheadThreshold;
-            if (selectedIndex >= thresholdIndex)
-            {
-                await AppendNextVendorBatchAsync();
-            }
+            var offset = combo.Items.Count;
+            if (offset >= entries.Count) return;
+            var count = Math.Min(vendorComboBatchSize, entries.Count - offset);
+            var batch = new object[count];
+            for (var i = 0; i < count; i++) batch[i] = entries[offset + i];
+            combo.BeginUpdate();
+            try { combo.Items.AddRange(batch); }
+            finally { combo.EndUpdate(); }
         }
 
         private void ResetVendorComboData(string? preserveText = null)
         {
+            _vendorGeneration++;
+            _vendorSelectionToRestore = -1;
+            _isVendorComboLoading = false;
             _vendorComboItems = null;
-            _vendorComboLoadedCount = 0;
-            _isAppendingVendorBatch = false;
             VendorComboBox!.BeginUpdate();
             try
             {
@@ -2244,7 +2152,7 @@ namespace Dzmac.Forms
             Ipv6AddressListView.EndUpdate();
         }
 
-        private async Task RefreshConnectionsBackground(bool clearListWhileLoading = false)
+        private async Task RefreshConnectionsBackground(bool clearListWhileLoading = false, bool recordOriginals = false)
         {
             if (_isRefreshing || _applyingPreset)
             {
@@ -2274,6 +2182,15 @@ namespace Dzmac.Forms
                         .ToList();
                     cancellationToken.ThrowIfCancellationRequested();
 
+                    if (recordOriginals)
+                    {
+                        foreach (var adapter in adapters)
+                        {
+                            if (adapter.InspectionOnly || adapter.IsDisabledDevice || !adapter.HasPhysicalAddress) continue;
+                            try { adapter.RecordOriginalAddressIfAbsent(); }
+                            catch (Exception ex) { Diagnostics.Warning("original_record_failed", ex.Message, ("adapter", adapter.Name)); }
+                        }
+                    }
                     return adapters.Select(adapter => new NetworkConnection(adapter, _adminService)).ToList();
                 }, cancellationToken);
                 var showRules = await Task.Run(() => ReadRuleColumn(updatedConnections));

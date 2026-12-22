@@ -68,7 +68,7 @@ namespace Dzmac.Cli.Commands
                 ("traffic", "traffic <connection> [--count <samples>]", "Sample receive and transmit rates at one-second intervals.", ManagementCommands.Traffic),
                 ("cleanup", "cleanup <config-guid> --yes", "Remove registry information for a physically absent adapter.\nReinstalling the driver may be necessary.", ManagementCommands.Cleanup));
             Group("Maintenance",
-                ("settings", "settings [show|set <key> <true|false>|import <file>|export <file>]", "Read or change updates, tray, animation, association, kilobytes,\nall-adapters, check-connection or dark-mode.", ManagementCommands.Settings),
+                ("settings", "settings [show|set <key> <true|false>|import <file>|export <file>]", "Read or change updates, tray, animation, association, kilobytes,\nall-adapters, check-connection, dark-mode or start-with-windows.", ManagementCommands.Settings),
                 ("vendor", "vendor [status|lookup <prefix>|search <name>|update] [--count N]", "Search the IEEE vendor list or refresh it.", ManagementCommands.Vendor),
                 ("update", "update [check|download|install --yes]", "Check GitHub releases and verify the setup checksum.", ManagementCommands.Update),
                 ("report", "report [--output <path>]", "Export the same network report as the main window.", ManagementCommands.Report),

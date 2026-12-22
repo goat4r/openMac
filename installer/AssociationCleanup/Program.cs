@@ -68,6 +68,8 @@ namespace OpenMac.Setup
                 if (args.Length is 7 or 8 && args[0] == "personal-links")
                     return PersonalShortcuts.Run(args) ? 0 : 1;
                 if (args.Length != 1) return 0;
+                if (Path.IsPathRooted(args[0]) && string.Equals(Path.GetFileName(args[0]), "OpenMAC.exe", StringComparison.OrdinalIgnoreCase))
+                    Dzmac.Core.DesktopStartup.RemoveOwned(Path.GetDirectoryName(args[0])!);
                 if (ClearOwnedAssociation(Registry.CurrentUser, args[0]))
                 {
                     SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero);

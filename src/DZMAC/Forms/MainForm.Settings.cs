@@ -55,6 +55,41 @@ namespace Dzmac.Forms
             });
         }
 
+        private void AddStartupOption(MenuItem options)
+        {
+            var startup = new MenuItem("Start with &Windows");
+            void RefreshStartup()
+            {
+                try
+                {
+                    startup.Checked = DesktopStartup.Enabled;
+                    startup.Enabled = true;
+                }
+                catch (Exception ex) when (IsPreferencesFileError(ex))
+                {
+                    startup.Enabled = false;
+                    Diagnostics.Warning("preferences_unavailable", ex.Message);
+                }
+            }
+            startup.Click += (_, _) =>
+            {
+                try
+                {
+                    var enable = !DesktopStartup.Enabled;
+                    if (enable && AppMessageBox.Show(this,
+                        $"Open OpenMAC when {Environment.UserName} signs in?\r\n\r\nWindows may ask for administrator approval each time. This does not install the automation agent.",
+                        "Start with Windows", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                        return;
+                    DesktopStartup.Set(enable);
+                }
+                catch (Exception ex) when (IsPreferencesFileError(ex)) { AppError.Show(ex, this); }
+                finally { RefreshStartup(); }
+            };
+            options.MenuItems.Add(startup);
+            options.Popup += (_, _) => RefreshStartup();
+            RefreshStartup();
+        }
+
         private void BindPreferences()
         {
             _bindingPreferences = true;

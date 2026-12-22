@@ -32,7 +32,7 @@ namespace Dzmac.Forms
             var menu = new ThemedMenu(_tmacMenu);
             void RefreshTheme()
             {
-                DesktopTheme.Apply(this);
+                ApplyDesktopPalette();
                 menu.Apply(this);
                 var dark = DesktopTheme.IsDark;
                 option.Checked = dark;
@@ -60,6 +60,30 @@ namespace Dzmac.Forms
             Shown += (_, _) => menu.Apply(this);
             MenuStart += (_, _) => menu.Apply();
             RefreshTheme();
+        }
+
+        private void ApplyDesktopPalette()
+        {
+            var combo = VendorComboBox!;
+            if (_vendorComboItems == null || combo.Items.Count == 0)
+            {
+                DesktopTheme.Apply(this);
+                return;
+            }
+
+            // WinForms can replay the entire combo when a parent changes its native style.
+            // Reuse the cached rows in small batches. Never commit a new address during a theme change.
+            var text = combo.Text;
+            if (combo.SelectedIndex >= 0) _vendorSelectionToRestore = combo.SelectedIndex;
+            combo.BeginUpdate();
+            try
+            {
+                combo.Items.Clear();
+                DesktopTheme.Apply(this);
+                combo.Text = text;
+            }
+            finally { combo.EndUpdate(); }
+            _ = EnsureVendorComboDataSourceAsync();
         }
 
         private sealed class ThemeButton : Button

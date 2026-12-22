@@ -341,14 +341,23 @@ namespace Dzmac.Cli.Commands
                 case "show":
                     Arity(c, Math.Min(1, c.Args.Positionals.Count));
                     var json = CliContext.Ok();
+                    fields["start-with-windows"] = DesktopStartup.Enabled;
                     json["settings"] = fields;
                     c.Result(json, fields.Select(p => p.Key + " = " + p.Value).ToArray());
                     return 0;
                 case "set":
                     Arity(c, 3);
                     var key = c.Args.Positional(1, "setting");
+                    if (key.Equals("start-with-windows", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (!bool.TryParse(c.Args.Positional(2, "boolean"), out var start))
+                            throw new UsageException("Choose true or false for start-with-windows.");
+                        if (c.DryRun) return Preview(c, "Set start-with-windows to " + start);
+                        DesktopStartup.Set(start);
+                        return Done(c, start ? "OpenMAC will request administrator approval at sign-in." : "Start with Windows is off for this copy.");
+                    }
                     if (!fields.ContainsKey(key) || !bool.TryParse(c.Args.Positional(2, "boolean"), out var enabled))
-                        throw new UsageException("Choose " + string.Join(", ", fields.Keys) + " and true or false.");
+                        throw new UsageException("Choose " + string.Join(", ", fields.Keys) + ", start-with-windows and true or false.");
                     fields[key] = enabled;
                     if (key.Equals("all-adapters", StringComparison.OrdinalIgnoreCase) ||
                         key.Equals("check-connection", StringComparison.OrdinalIgnoreCase) ||

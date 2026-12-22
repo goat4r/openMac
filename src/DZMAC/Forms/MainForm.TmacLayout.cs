@@ -518,6 +518,7 @@ namespace Dzmac.Forms
                     Item("Report An &Issue", Find(HelpMenu!, "Report An Issue")), Sep(),
                     Item("&About OpenMAC", AboutItem)),
             });
+            AddStartupOption(_tmacMenu.MenuItems.Cast<MenuItem>().Single(item => ReferenceEquals(item.Tag, OptionsMenu)));
             Menu = _tmacMenu;
         }
 

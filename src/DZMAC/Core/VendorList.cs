@@ -46,7 +46,8 @@ namespace Dzmac.Core
             _cachePath = csvPath is null ? ResolveDatabasePath() : Path.GetFullPath(csvPath);
             _tmacDatabasePath = tmacDatabasePath ?? (csvPath is null ? TmacOuiDatabase.InstalledPath : null);
             _bundledDatabasePath = bundledDatabasePath;
-            Diagnostics.Info("vendor_list_initialized", ("cachePath", _cachePath), ("isEmpty", IsEmpty));
+            // Keep construction lazy. Querying IsEmpty here parses every assignment on the UI thread.
+            Diagnostics.Info("vendor_list_initialized", ("cachePath", _cachePath));
         }
 
         private bool UsesNativeCache => string.Equals(Path.GetExtension(_cachePath), ".db", StringComparison.OrdinalIgnoreCase);

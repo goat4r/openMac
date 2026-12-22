@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Windows.Forms;
 using BrightIdeasSoftware;
 using Dzmac.Core.Automation;
 using Dzmac.DTO;
@@ -16,7 +17,8 @@ namespace Dzmac.Forms
                 if (e.Model is not NetworkConnection row) return;
                 if (e.Column?.AspectName == nameof(NetworkConnection.RuleSummary))
                     e.Text = row.Enabled ? row.RuleToolTip : string.Empty;
-                else if (ConnectionsGrid.AllColumns.Any(c => c.AspectName == nameof(NetworkConnection.RuleSummary)))
+                else if (e.Column?.AspectName == nameof(NetworkConnection.Speed)) e.Text = row.Speed;
+                else
                 {
                     if (e.Column?.AspectName == nameof(NetworkConnection.ConnectionName)) e.Text = row.ConnectionName;
                     if (e.Column?.AspectName == nameof(NetworkConnection.LinkStatus)) e.Text = row.LinkStatus;
@@ -66,9 +68,17 @@ namespace Dzmac.Forms
             column?.Dispose();
         }
 
+        private static void FitSpeedColumn(DataListView grid, OLVColumn speed, IEnumerable<string> labels, double scale)
+        {
+            // The classic renderer leaves a six-pixel inset at each edge of the cell.
+            var widest = labels.Distinct().Select(label => TextRenderer.MeasureText(label, grid.Font).Width)
+                .DefaultIfEmpty(0).Max();
+            speed.Width = Math.Max(speed.Width, widest + (int)Math.Ceiling(12 * scale));
+        }
+
         private static void FitRuleColumn(DataListView grid, double scale)
         {
-            if (!grid.Columns.ContainsKey(nameof(NetworkConnection.RuleSummary))) return;
+            var rules = grid.Columns.ContainsKey(nameof(NetworkConnection.RuleSummary));
 
             // Leave room for the headers, including when a vertical scrollbar takes part of the list.
             int Px(int width) => (int)Math.Round(width * scale);
@@ -76,9 +86,9 @@ namespace Dzmac.Forms
             var excess = columns.Sum(c => c.Width) - grid.ClientSize.Width + Px(2);
             foreach (var (aspect, minimum) in new[]
             {
-                (nameof(NetworkConnection.LinkStatus), 84),
+                (nameof(NetworkConnection.LinkStatus), rules ? 84 : 133),
                 (nameof(NetworkConnection.RuleSummary), 114),
-                (nameof(NetworkConnection.ConnectionName), 130)
+                (nameof(NetworkConnection.ConnectionName), 92)
             })
             {
                 if (excess <= 0) break;

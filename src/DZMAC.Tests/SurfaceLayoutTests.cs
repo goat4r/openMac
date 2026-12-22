@@ -244,6 +244,66 @@ public class SurfaceLayoutTests : WinFormsTest
     }
 
     [STATestMethod]
+    public void ThemeSwitchPreservesThePopulatedVendorHandle()
+    {
+        if (SystemInformation.HighContrast) return;
+        var previous = DesktopTheme.PreferDark;
+        try
+        {
+            using var form = CreateMainForm();
+            var combo = (ComboBox)form.Controls.Find("VendorComboBox", true).Single();
+            var handle = combo.Handle;
+            var vendors = new List<Vendor> { new Vendor("ABCDEF", "First"), new Vendor("001122", "Second") };
+            MainForm.AppendVendorBatch(combo, vendors);
+            combo.SelectedIndex = 1;
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            typeof(MainForm).GetField("_vendorComboItems", flags)!.SetValue(form, vendors);
+            typeof(MainForm).GetField("_isVendorListReady", flags)!.SetValue(form, true);
+            var apply = typeof(MainForm).GetMethod("ApplyDesktopPalette", flags)!;
+            foreach (var dark in new[] { false, true, false })
+            {
+                DesktopTheme.PreferDark = dark;
+                apply.Invoke(form, null);
+                Assert.AreEqual(handle, combo.Handle);
+                Assert.AreEqual(1, combo.SelectedIndex);
+                Assert.AreEqual(vendors[1].ComboText, combo.Text);
+                CollectionAssert.AreEqual(vendors, combo.Items.Cast<Vendor>().ToList());
+            }
+        }
+        finally { DesktopTheme.PreferDark = previous; }
+    }
+
+    [STATestMethod]
+    public void SpeedFitsFractionalRatesWithRulesAndScrollbars()
+    {
+        var previous = DesktopTheme.PreferDark;
+        try
+        {
+            using var form = CreateMainForm();
+            var grid = form.Controls.OfType<ReferenceAdapterList>().Single();
+            _ = grid.Handle;
+            grid.DataSource = new List<NetworkConnection>();
+            var rates = new[] { "1 gbps", "866.67 mbps", "1234.56 tbps" };
+            foreach (var rules in new[] { false, true })
+            {
+                MainForm.ShowRuleColumn(grid, rules);
+                foreach (var scale in new[] { 1.0, 1.25, 1.5, 2.0 })
+                {
+                    grid.ClientSize = new Size((int)(580 * scale), 97);
+                    MainForm.SizeConnectionColumns(grid, scale, rates);
+                    foreach (var rate in rates)
+                        Assert.IsTrue(grid.Columns[4].Width >= TextRenderer.MeasureText(rate, grid.Font).Width + 12 * scale, rate);
+                    Assert.IsTrue(grid.Columns.Cast<ColumnHeader>().Sum(c => c.Width) <= grid.ClientSize.Width);
+                    MainForm.SizeConnectionColumns(grid, scale, new[] { "1 gbps" });
+                    Assert.AreEqual((int)Math.Round(63 * scale), grid.Columns[4].Width);
+                }
+            }
+            grid.DataSource = null;
+        }
+        finally { DesktopTheme.PreferDark = previous; }
+    }
+
+    [STATestMethod]
     public void RuleColumnFitsAtEveryScaleWithAndWithoutAScrollbar()
     {
         var previous = DesktopTheme.PreferDark;

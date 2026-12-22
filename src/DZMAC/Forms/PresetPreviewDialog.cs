@@ -1,3 +1,4 @@
+using System;
 using System.Drawing;
 using System.Windows.Forms;
 using Dzmac.Core.Presets;
@@ -21,13 +22,11 @@ namespace Dzmac.Forms
             {
                 Bounds = new Rectangle(12, 12, 640, 40),
                 Text = $"{preview.Summary}\r\n{preset} on {connection}",
-                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
                 AutoEllipsis = true, UseMnemonic = false
             };
             var table = new DataGridView
             {
                 Bounds = new Rectangle(12, 56, 640, 288),
-                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom,
                 AccessibleName = "Preset settings",
                 AllowUserToAddRows = false, AllowUserToDeleteRows = false, AllowUserToResizeRows = false,
                 ReadOnly = true, RowHeadersVisible = false, MultiSelect = false,
@@ -62,7 +61,6 @@ namespace Dzmac.Forms
 
             var apply = TmacDialog.Button("&Apply", 444, 356, 100, 30);
             var cancel = TmacDialog.Button("&Cancel", 552, 356, 100, 30);
-            apply.Anchor = cancel.Anchor = AnchorStyles.Right | AnchorStyles.Bottom;
             apply.DialogResult = DialogResult.OK;
             apply.Enabled = preview.HasChanges;
             cancel.DialogResult = DialogResult.Cancel;
@@ -70,6 +68,27 @@ namespace Dzmac.Forms
             CancelButton = cancel;
             AcceptButton = apply;
             ActiveControl = cancel;
+            // Windows can cap the scaled form size before WinForms establishes its anchor distances.
+            // Use the actual client area so that the buttons stay reachable on smaller displays.
+            Layout += (_, _) =>
+            {
+                int Units(int n) => (int)Math.Round(n * cancel.Height / 30d);
+                var margin = Units(12);
+                summary.SetBounds(margin, margin, Math.Max(1, ClientSize.Width - 2 * margin), summary.Height);
+                cancel.Location = new Point(ClientSize.Width - margin - cancel.Width, ClientSize.Height - margin - cancel.Height);
+                apply.Location = new Point(cancel.Left - Units(8) - apply.Width, cancel.Top);
+                var top = summary.Bottom + Units(4);
+                table.SetBounds(margin, top, summary.Width, Math.Max(1, apply.Top - margin - top));
+            };
+            Load += (_, _) =>
+            {
+                var area = Screen.FromControl(Owner ?? this).WorkingArea;
+                if (Width > area.Width || Height > area.Height)
+                {
+                    Size = new Size(Math.Min(Width, area.Width), Math.Min(Height, area.Height));
+                    CenterToScreen();
+                }
+            };
             DesktopTheme.Apply(this);
             ResumeLayout(true);
         }

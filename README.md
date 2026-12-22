@@ -27,6 +27,8 @@ The desktop app requests administrator rights. The console runs as the current u
 
 Action → Random address style picks what the Random MAC Address button and Ctrl+R draw: any vendor, the adapter's own vendor, a private address or a brand.
 
+Choose **Options → Start with Windows** to open the desktop at sign-in for the current account. The default is off. Windows may ask for administrator approval at sign-in. This setting is independent of the automation agent. Use `omac settings set start-with-windows true` to enable it from the console. Use `false` to turn it off before moving a portable copy.
+
 Use the crescent beside the tabs to switch to dark mode, or press Ctrl+Shift+L. The sun switches back. If Windows itself is themed with dark colours, light mode still shows light colours. Windows high contrast takes precedence. You can also close the app and run `omac settings set dark-mode true`.
 
 Open **Tools → Automation** to add rules, preview their effect, edit schedules or manage the optional agent. Select a connected physical adapter on the Information tab and choose **Use a private address on this network** to save a stable rule for that adapter and network. Confirm the details before saving. An active agent can restart the connection.

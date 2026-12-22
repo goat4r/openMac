@@ -1,8 +1,40 @@
 # OpenMAC 1.3.0 preview verification
 
-December 20, 2026 · Windows 10 Enterprise evaluation VM · .NET Framework 4.8.1
+December 21, 2026 · Windows 10 Enterprise evaluation VM · .NET Framework 4.8.1
 
 **Local, unsigned preview.** No push, tag, signing request or publication. The installer and ZIP in this folder replace the December 14 preview. The historical checks below refer to earlier packages.
+
+## December 21 sign-in, startup and layout checks
+
+The release folder contains the unsigned installer and portable ZIP from this pass. Earlier results below describe previous builds.
+
+| Check | Result |
+|---|---|
+| Build | The Release build had no warnings or errors. The separate WiX build reported its existing ICE61 warning because setup allows same-version replacement. |
+| Regression suite | All 575 tests passed on the build machine and again in the Windows 10 VM. No failures or skips. |
+| Installation | Setup returned 0. The installed desktop and console hashes matched the portable package. All 91 installed console checks passed, including the new startup previews and invalid input. Preset rename and read-back passed too. |
+| Packaging | Both SHA-256 checksums matched the assets and manifests. WinGet manifest validation succeeded. |
+| Start with Windows | Off by default. Confirming the option registered the current account for sign-in. The entry survived an upgrade. After restarting the guest, the desktop opened with the optional agent still absent. CLI disable and enable worked. Uninstall removed this account's matching entry. |
+| Vendor list | The picker loaded all 40,677 assignments in batches. Changing themes after it filled exposed a freeze. Reloading cached entries in batches fixed the freeze. Switching back and forth left the app responsive and the row count unchanged. |
+| Speed | Column width uses measured text and adjusts the adjacent columns when needed. The tests include fractional rates, with and without the rules column, at 100%, 125%, 150% and 200% scale. Actual VM links were 1 Gbps. |
+| Preset preview | The first full VM suite exposed clipping at 200% on a 1280 × 800 screen. Controls now fit the client area and the table can scroll. The original test and a new size-constrained regression passed. |
+| Themes | Both modes were inspected with temporary dark Windows system colors in the VM. The original colors were restored. The schedule editor was opened in the VM. The schedule and Wi-Fi refusal dialogs were also rendered off screen in both modes on the build machine with dark system colors. The refusal used synthetic data. |
+| Spare Ethernet | A brand-style address was applied on the isolated spare. Windows reported the new address and the offline database matched its prefix to Intel Corporate. Restore cleared the override and both adapters were up with their original addresses. |
+
+The sign-in, uninstall, schedule and spare-adapter checks used builds from this pass before the last preset layout change. The final package was reinstalled and checked with the full console matrix and both themes. Testing did not install the software on the host or change host networking. The VM account could launch elevated programs. Interactive UAC approval at sign-in remains untested.
+
+### Startup measurements
+
+In the final back-to-back comparison, the median launch time fell from 8.445 seconds to 2.555 seconds, about 70% shorter. Each build was installed and launched four times in the same guest. VM load varies. A separate run of the final build ranged from 2.54 to 3.93 seconds.
+
+| Windows 10 VM | Launch 1 | Launch 2 | Launch 3 | Launch 4 |
+|---|---:|---:|---:|---:|
+| Earlier build | 9.045 s | 8.069 s | 7.952 s | 8.821 s |
+| Final build | 2.560 s | 2.550 s | 2.467 s | 2.659 s |
+
+Timings cover the process launch to the first visible main window with its adapter list. Windows was already running. The picker continues filling in the background. Windows can delay sign-in apps separately. The timing runs do not measure the elapsed time from boot or from sign-in.
+
+The VM shut down normally. The final image check reported no errors.
 
 ## December 21 theme gaps and random address style
 
@@ -169,9 +201,9 @@ Use `tools/Test-Installed.ps1`, `tools/Test-DisabledAdapter.ps1` and `tools/Test
 - The emulated USB device loaded as a serial port. USB network adapter removal and actual deletion of a removed adapter's registry records remain unverified. No registry cleanup was performed.
 - Active Mobile Hotspot, physical Wi-Fi identification and changes, VPN reconfiguration, unattended UAC and a newer public upgrade were not exercised. Recovery checks local link and IP state and a previously responsive gateway where available. Internet availability can still vary.
 - GitHub Actions and signing were not run. Release URLs are prospective. Regenerate hashes and manifests after signing. Owner approval is required before publishing.
-- The final restart check used an empty rule and schedule list. The separate paused desktop check used an enabled rule.
-- Native Windows menus, prompts and some controls use system colors. Windows high contrast takes precedence. High-DPI layouts and high contrast still need visual checks on target systems.
-- All fifteen proposed desktop items and the theme switch are implemented. See the December 20 section for what was and was not exercised.
+- The December 18 pause restart check used an empty rule and schedule list. The separate paused desktop check used an enabled rule.
+- Ordinary light mode uses native menus and prompts when Windows colors are light. Windows high contrast takes precedence. High-DPI layouts and high contrast still need visual checks on target systems.
+- All fifteen proposed desktop items and the theme switch are implemented. The dated sections list the scope and limitations of each check.
 
 ## Using the files
 

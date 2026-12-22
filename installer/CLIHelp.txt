@@ -59,7 +59,7 @@ Adapter tools:
 Maintenance:
   settings [show|set <key> <true|false>|import <file>|export <file>]
       Read or change updates, tray, animation, association, kilobytes,
-      all-adapters, check-connection or dark-mode.
+      all-adapters, check-connection, dark-mode or start-with-windows.
   vendor [status|lookup <prefix>|search <name>|update] [--count N]
       Search the IEEE vendor list or refresh it.
   update [check|download|install --yes]
@@ -165,8 +165,10 @@ Working with the console
     Manual proxy changes apply to the current Windows user.
 
     Settings keys are updates, tray, animation, association, kilobytes,
-    all-adapters, check-connection and dark-mode. The last three are desktop
-    switches stored separately. Legacy export and import cover the first five.
+    all-adapters, check-connection, dark-mode and start-with-windows.
+    Legacy export and import cover the first five. Start with Windows is off
+    by default. It opens the desktop for the current user at sign-in, with
+    normal Windows administrator approval. It does not install the agent.
     Use the moon or sun beside the tabs to switch themes, or press Ctrl+Shift+L.
     Windows high contrast takes precedence over the saved theme.
     Close the GUI before saving preferences. Reopen it to read new settings.

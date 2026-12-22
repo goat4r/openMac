@@ -27,6 +27,7 @@ foreach($line in 'dhcp 1 disable --dry-run','dhcp 1 disable --ipv6 --dry-run','p
 foreach($line in @(
     'help preset', 'traffic 1 --count 2', 'list --all', 'gui --dry-run', 'gui copy.tpf --dry-run',
     'help gui', 'support-info', 'update download --dry-run', 'update install --dry-run',
+    'settings set start-with-windows true --dry-run', 'settings set start-with-windows false --dry-run',
     'agent status', 'rule list', 'schedule list', 'settings set dark-mode true --dry-run',
     'agent pause 1h --dry-run', 'agent pause restart --dry-run', 'agent pause indefinite --dry-run',
     'agent resume --dry-run',
@@ -40,6 +41,7 @@ Test-Verb 'gui missing.tpf --dry-run' 1
 Test-Verb 'gui report.txt --dry-run' 2
 Test-Verb 'list --all --physical' 2
 Test-Verb 'update install' 2
+Test-Verb 'settings set start-with-windows invalid --dry-run' 2
 Test-Verb 'agent pause invalid --dry-run' 2
 Test-Verb 'preset create Bad --ip4 0.1.2.3/24 --output bad.tpf' 2
 Test-Verb 'preset create Bad --ip4 192.0.2.5/0 --output bad.tpf' 2
