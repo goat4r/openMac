@@ -184,7 +184,7 @@ namespace Dzmac.Forms
 
         private void OfferPresetAssociation()
         {
-            if (MessageBox.Show(this, $"Preset files (.tpf) are not associated with {AppIdentity.AppTitle}. Associate them now so a double-click opens them here?", AppIdentity.AppTitle,
+            if (AppMessageBox.Show(this, $"Preset files (.tpf) are not associated with {AppIdentity.AppTitle}. Associate them now so a double-click opens them here?", AppIdentity.AppTitle,
                     MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
             {
                 AssociatePresetFiles();
@@ -199,7 +199,7 @@ namespace Dzmac.Forms
                 var message = TpfFileAssociationService.IsAssociatedWith(Application.ExecutablePath)
                     ? $"Preset files (.tpf) were associated with {AppIdentity.AppTitle}."
                     : $"{AppIdentity.AppTitle} is registered for .tpf files. Select {AppIdentity.AppTitle} in Windows Default apps to make it the handler.";
-                _ = MessageBox.Show(this, message, AppIdentity.AppTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                _ = AppMessageBox.Show(this, message, AppIdentity.AppTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (Exception ex)
             {
@@ -222,11 +222,11 @@ namespace Dzmac.Forms
             var composed = TmacMacChange.ComposeAddress(macTextBox!.Text).Replace("-", string.Empty);
             if (!MacAddress.IsValidMac(composed))
             {
-                _ = MessageBox.Show(this, Resources.MacAddressInvalid, TmacMacChange.ChangeFailedTitle, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+                _ = AppMessageBox.Show(this, Resources.MacAddressInvalid, TmacMacChange.ChangeFailedTitle, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
                 return;
             }
 
-            if (SupportInfo.HotspotWarning() is string warning && MessageBox.Show(this, warning + " Continue?",
+            if (SupportInfo.HotspotWarning() is string warning && AppMessageBox.Show(this, warning + " Continue?",
                 "Mobile Hotspot", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             var protect = _protectConnection.Checked;
             var target = new MacAddress(composed);
@@ -398,7 +398,7 @@ namespace Dzmac.Forms
                     var message = result.ReleaseAvailable
                         ? $"No new update is currently available for {AppIdentity.AppTitle}. Version {installed} is the latest."
                         : $"No {AppIdentity.AppTitle} release is available from the update feed. Check the releases page or try again later.";
-                    MessageBox.Show(this, message, "No Update Available - Automatic Updates", MessageBoxButtons.OK,
+                    AppMessageBox.Show(this, message, "No Update Available - Automatic Updates", MessageBoxButtons.OK,
                         result.ReleaseAvailable ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
                 }
             }
@@ -411,7 +411,7 @@ namespace Dzmac.Forms
                     var message = ex is System.IO.InvalidDataException
                         ? ex.Message
                         : $"{AppIdentity.AppTitle} couldn't check for updates. Check your internet connection and try again.";
-                    MessageBox.Show(this, message, "Error - Automatic Updates", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+                    AppMessageBox.Show(this, message, "Error - Automatic Updates", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
                 }
             }
             finally
@@ -434,7 +434,7 @@ namespace Dzmac.Forms
             const string title = "New Update Available - Automatic Updates";
             if (setup is null)
             {
-                if (MessageBox.Show(this, $"{AppIdentity.AppTitle} {version} is available. Open the release page?", title,
+                if (AppMessageBox.Show(this, $"{AppIdentity.AppTitle} {version} is available. Open the release page?", title,
                         MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button1) == DialogResult.Yes)
                 {
                     VisitUrl(page.AbsoluteUri);
@@ -443,7 +443,7 @@ namespace Dzmac.Forms
                 return;
             }
 
-            var answer = MessageBox.Show(this,
+            var answer = AppMessageBox.Show(this,
                 $"{AppIdentity.AppTitle} {version} is available.\r\n\r\nYes: download it, check it against the SHA-256 published with the release, and install it.\r\nNo: open the release page instead.",
                 title, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button1);
             if (answer == DialogResult.No)
@@ -473,7 +473,7 @@ namespace Dzmac.Forms
             {
                 Text = caption;
                 UseWaitCursor = false;
-                if (MessageBox.Show(this, $"{AppError.Describe(ex)}\r\n\r\nOpen the release page to download it yourself?", "Error - Automatic Updates",
+                if (AppMessageBox.Show(this, $"{AppError.Describe(ex)}\r\n\r\nOpen the release page to download it yourself?", "Error - Automatic Updates",
                         MessageBoxButtons.YesNo, MessageBoxIcon.Exclamation) == DialogResult.Yes)
                 {
                     VisitUrl(page.AbsoluteUri);
@@ -520,18 +520,18 @@ namespace Dzmac.Forms
             // TMAC 6.0.7 in the VM refuses an active adapter straight away, before the warning and confirmation.
             if (selected.Enabled)
             {
-                MessageBox.Show(this, "You cannot delete active network adapter. The network adapter must be disabled before proceeding.",
+                AppMessageBox.Show(this, "You cannot delete active network adapter. The network adapter must be disabled before proceeding.",
                     "Cannot Delete Network Adapter", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
 
-            if (MessageBox.Show(this, DeleteAdapterWarning, "WARNING! " + AppIdentity.AppTitle, MessageBoxButtons.OKCancel,
+            if (AppMessageBox.Show(this, DeleteAdapterWarning, "WARNING! " + AppIdentity.AppTitle, MessageBoxButtons.OKCancel,
                     MessageBoxIcon.Exclamation, MessageBoxDefaultButton.Button2) != DialogResult.OK)
             {
                 return;
             }
 
-            if (MessageBox.Show(this, $"Are you sure to delete registry information associated with '{selected.Device}' network adapter?",
+            if (AppMessageBox.Show(this, $"Are you sure to delete registry information associated with '{selected.Device}' network adapter?",
                     "Delete Network Adapter?", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question,
                     MessageBoxDefaultButton.Button2) != DialogResult.Yes)
             {
@@ -597,7 +597,7 @@ namespace Dzmac.Forms
             }
 
             var (text, title) = DhcpQuestion(ipv6, renew);
-            if (MessageBox.Show(this, text, title, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            if (AppMessageBox.Show(this, text, title, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
             {
                 return;
             }
@@ -934,7 +934,7 @@ namespace Dzmac.Forms
 
             if (ChangeHistory.TakeInterruptedChange() is { } interrupted)
             {
-                MessageBox.Show(this,
+                AppMessageBox.Show(this,
                     $"OpenMAC or Windows stopped while {interrupted.Connection} was being changed ({interrupted.Action}, {interrupted.Time:g}).\r\n\r\n"
                     + "Check the connection's address on the Information tab. Use Restore Original if it is not the address you want.",
                     "Interrupted MAC Address Change", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -977,7 +977,7 @@ namespace Dzmac.Forms
         {
             const string text = "Vendors List file (oui.db) is missing. Do you want to download the file from IEEE.ORG now?\r\n\r\n"
                 + "This will download OUI.TXT file (approx. 2-4 MB) from IEEE.ORG (http://standards.ieee.org/develop/regauth/oui/oui.txt).";
-            if (MessageBox.Show(this, text, "Vendors List (OUI) File Missing. Download It?", MessageBoxButtons.YesNo,
+            if (AppMessageBox.Show(this, text, "Vendors List (OUI) File Missing. Download It?", MessageBoxButtons.YesNo,
                     MessageBoxIcon.Question) == DialogResult.Yes)
             {
                 await DownloadVendorListAsync();
@@ -1056,7 +1056,7 @@ namespace Dzmac.Forms
                 }
                 catch (Exception ex) when (ex is System.IO.IOException || ex is System.IO.InvalidDataException || ex is UnauthorizedAccessException)
                 {
-                    MessageBox.Show(this, ex.Message, "Open Legacy Preset", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    AppMessageBox.Show(this, ex.Message, "Open Legacy Preset", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
 
                 return;
@@ -1154,7 +1154,7 @@ namespace Dzmac.Forms
             }
 
             var selected = _selected;
-            if (sender is MenuItem && MessageBox.Show(this, $"Restore the original address for {selected.Name}?",
+            if (sender is MenuItem && AppMessageBox.Show(this, $"Restore the original address for {selected.Name}?",
                 "Restore Original", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             var protect = _protectConnection.Checked;
             var autoRestart = AutoStartCheckBox!.Checked;
@@ -1222,7 +1222,7 @@ namespace Dzmac.Forms
         {
             const string text = "This will download OUI.TXT file (approx. 2-4 MB) from IEEE.ORG (http://standards-oui.ieee.org/oui/oui.txt).\r\n\r\n"
                 + "Do you want to proceed with download & update?";
-            if (MessageBox.Show(this, text, "Download OUI.TXT From IEEE.ORG?", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+            if (AppMessageBox.Show(this, text, "Download OUI.TXT From IEEE.ORG?", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
             {
                 await DownloadVendorListAsync();
             }
@@ -1242,7 +1242,7 @@ namespace Dzmac.Forms
                 UseWaitCursor = false;
                 if (changed)
                 {
-                    MessageBox.Show(this, "Vendor List (OUI) data was downloaded and updated successfully from IEEE.ORG.",
+                    AppMessageBox.Show(this, "Vendor List (OUI) data was downloaded and updated successfully from IEEE.ORG.",
                         "Vendor List (OUI) Data Updated Successfully", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     ResetVendorComboData();
                     _isVendorListReady = false;
@@ -1251,7 +1251,7 @@ namespace Dzmac.Forms
                 }
                 else
                 {
-                    MessageBox.Show(this, "You already have latest Vendor List (OUI) data. No update was necessary.",
+                    AppMessageBox.Show(this, "You already have latest Vendor List (OUI) data. No update was necessary.",
                         "No Vendor List (OUI) Update Necessary", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
             }
@@ -1261,7 +1261,7 @@ namespace Dzmac.Forms
             catch (Exception ex)
             {
                 UseWaitCursor = false;
-                MessageBox.Show(this, $"An error occurred while downloading the vendor list (OUI) data.\r\n\r\n{AppError.Describe(ex)}",
+                AppMessageBox.Show(this, $"An error occurred while downloading the vendor list (OUI) data.\r\n\r\n{AppError.Describe(ex)}",
                     "Error - Downloading Vendor List (OUI)", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
             }
             finally
@@ -1317,7 +1317,7 @@ namespace Dzmac.Forms
         /// <summary>
         ///     A placeholder method for events not implemented.
         /// </summary>
-        private static void NotImplemented() => _ = MessageBox.Show(Resources.NotImplemented, Resources.Information_Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        private static void NotImplemented() => _ = AppMessageBox.Show(Resources.NotImplemented, Resources.Information_Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
 
         private static void OpenNetworkConnections()
         {
@@ -1331,7 +1331,7 @@ namespace Dzmac.Forms
             }
             catch (Exception ex)
             {
-                _ = MessageBox.Show($"Unable to open Network Connections.{Environment.NewLine}{Environment.NewLine}{ex.Message}", Resources.NetworkConnections_Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                _ = AppMessageBox.Show($"Unable to open Network Connections.{Environment.NewLine}{Environment.NewLine}{ex.Message}", Resources.NetworkConnections_Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
 
@@ -1368,7 +1368,7 @@ namespace Dzmac.Forms
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception || ex is InvalidOperationException || ex is System.IO.FileNotFoundException)
             {
                 Diagnostics.Warning("url_open_failed", ex.Message, ("url", url));
-                MessageBox.Show($"Windows could not open {url}.", AppIdentity.AppTitle, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                AppMessageBox.Show($"Windows could not open {url}.", AppIdentity.AppTitle, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
 
@@ -1566,7 +1566,7 @@ namespace Dzmac.Forms
             }
 
             // VA 0x49BBBD-0x49BBF8: 0x24 Yes/No + Question.
-            if (MessageBox.Show(this, "Are you sure to delete selected presets?", "Delete Selected Presets",
+            if (AppMessageBox.Show(this, "Are you sure to delete selected presets?", "Delete Selected Presets",
                     MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
             {
                 return;
@@ -1673,7 +1673,7 @@ namespace Dzmac.Forms
             var plan = ConfirmPreset(preset, connection);
             if (plan is null) return;
             if (preset.MacMode != TpfMacMode.Excluded && SupportInfo.HotspotWarning() is string warning &&
-                MessageBox.Show(this, warning + " Continue?", "Mobile Hotspot",
+                AppMessageBox.Show(this, warning + " Continue?", "Mobile Hotspot",
                     MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             _applyingPreset = true;
             UseWaitCursor = true;
@@ -1693,7 +1693,7 @@ namespace Dzmac.Forms
                 await RefreshConnectionsBackground();
                 UseWaitCursor = false;
                 var applied = $"Preset '{preset.Name}' was applied successfully.";
-                MessageBox.Show(this, macNote is null ? applied : applied + Environment.NewLine + Environment.NewLine + macNote, "Preset Applied",
+                AppMessageBox.Show(this, macNote is null ? applied : applied + Environment.NewLine + Environment.NewLine + macNote, "Preset Applied",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (Exception ex)
@@ -2528,7 +2528,7 @@ namespace Dzmac.Forms
                 Diagnostics.Info("adapter_toggle_requested", ("adapter", selectedAdapterName), ("targetState", targetState));
 
                 // TMAC asks only before disabling (VA 0x4475D2-0x447652); checking a row enables without asking.
-                if (!shouldEnable && MessageBox.Show(this,
+                if (!shouldEnable && AppMessageBox.Show(this,
                         $"Are you sure you want to disable the selected network connection?\r\n\r\nNetwork: {selectedAdapterName}",
                         "Disable Network Connection?", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                 {

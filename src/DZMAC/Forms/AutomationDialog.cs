@@ -180,7 +180,7 @@ namespace Dzmac.Forms
         private void ReportError(Exception ex)
         {
             var error = ex.GetBaseException();
-            MessageBox.Show(this, error.Message, "Automation", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            AppMessageBox.Show(this, error.Message, "Automation", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
         private void ShowSnapshot(Snapshot data, string? focus)
@@ -255,7 +255,7 @@ namespace Dzmac.Forms
             row.EnsureVisible();
         }
 
-        private bool Confirm(string message) => MessageBox.Show(this, message, "Automation", MessageBoxButtons.YesNo,
+        private bool Confirm(string message) => AppMessageBox.Show(this, message, "Automation", MessageBoxButtons.YesNo,
             MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
 
         private void UpdateConfig(Action<AutomationConfig> edit, string? focus = null)
@@ -332,7 +332,7 @@ namespace Dzmac.Forms
             try
             {
                 var result = await Task.Run(() => AutomationEditor.Preview(adapter.Id));
-                if (!IsDisposed) MessageBox.Show(this, result, "Rule preview", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                if (!IsDisposed) AppMessageBox.Show(this, result, "Rule preview", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (Exception ex) { if (!IsDisposed) ReportError(ex); }
             finally { if (!IsDisposed) _test.Enabled = _testAdapter.Items.Count > 0; }
@@ -352,7 +352,7 @@ namespace Dzmac.Forms
                 AutomationEditor.RequireCurrent(displayed, AutomationStore.Load());
                 var report = new AgentRunner(new WindowsAgentHost()).RunScheduleNow(schedule.Name);
                 var result = report.Messages.Count == 0 ? "No adapters were changed." : string.Join("\r\n", report.Messages);
-                Invoke(new Action(() => MessageBox.Show(this, result, "Schedule result", MessageBoxButtons.OK,
+                Invoke(new Action(() => AppMessageBox.Show(this, result, "Schedule result", MessageBoxButtons.OK,
                     report.Failures > 0 ? MessageBoxIcon.Warning : MessageBoxIcon.Information)));
             });
         }

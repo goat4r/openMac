@@ -27,7 +27,7 @@ namespace Dzmac.Forms
             try
             {
                 if (_savedAddresses.Load())
-                    MessageBox.Show(this, "Some saved addresses could not be read. Your next edit will keep a backup of the damaged file.",
+                    AppMessageBox.Show(this, "Some saved addresses could not be read. Your next edit will keep a backup of the damaged file.",
                         "Saved addresses", MessageBoxButtons.OK, MessageBoxIcon.Warning);
 
                 using var dialog = new SavedAddressesDialog(_savedAddresses, macTextBox!.Text, row.ObservedMac);

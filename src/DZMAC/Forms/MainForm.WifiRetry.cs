@@ -45,7 +45,7 @@ namespace Dzmac.Forms
             }
             else
             {
-                MessageBox.Show(this, outcome.Message, title, MessageBoxButtons.OK, outcome.Icon);
+                AppMessageBox.Show(this, outcome.Message, title, MessageBoxButtons.OK, outcome.Icon);
             }
             return null;
         }

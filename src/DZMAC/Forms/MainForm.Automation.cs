@@ -98,7 +98,7 @@ namespace Dzmac.Forms
                 if (adapter == null || !adapter.Connected || adapter.Kind is not (AdapterKind.WiFi or AdapterKind.Ethernet) ||
                     AutomationEditor.CurrentNetwork(adapter) is not { IsSpecific: true } network)
                 {
-                    MessageBox.Show(this, "Connect to Wi-Fi or Ethernet and try again. OpenMAC needs the Wi-Fi name or the router address to identify this network.",
+                    AppMessageBox.Show(this, "Connect to Wi-Fi or Ethernet and try again. OpenMAC needs the Wi-Fi name or the router address to identify this network.",
                         "Private address", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
@@ -106,13 +106,13 @@ namespace Dzmac.Forms
                 var config = AutomationStore.Load();
                 if (PrivateNetworkRule.Conflict(config, adapter, network) is { } existing)
                 {
-                    if (MessageBox.Show(this, $"The rule “{existing.Name}” already covers this network. Open Automation to review it?",
+                    if (AppMessageBox.Show(this, $"The rule “{existing.Name}” already covers this network. Open Automation to review it?",
                         "Private address", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
                         ShowAutomation();
                     return;
                 }
 
-                if (MessageBox.Show(this, $"Use the same private address each time {adapter.Name} connects to {network}?\r\n\r\n" +
+                if (AppMessageBox.Show(this, $"Use the same private address each time {adapter.Name} connects to {network}?\r\n\r\n" +
                     "This saves a rule for this adapter only. If the agent is running, it may restart the connection immediately.",
                     "Private address", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
                     return;
@@ -141,7 +141,7 @@ namespace Dzmac.Forms
                     Diagnostics.Warning("private_rule_status_failed", ex.Message);
                     note = "OpenMAC could not read the agent status.";
                 }
-                if (!IsDisposed && MessageBox.Show(this, "Rule saved. " + note + "\r\n\r\nOpen Automation to manage the agent?",
+                if (!IsDisposed && AppMessageBox.Show(this, "Rule saved. " + note + "\r\n\r\nOpen Automation to manage the agent?",
                     "Private address", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
                     ShowAutomation(showAgent: true);
             }

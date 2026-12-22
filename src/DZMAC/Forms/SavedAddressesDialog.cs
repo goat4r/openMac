@@ -99,7 +99,7 @@ namespace Dzmac.Forms
                     Fill(index < 0 ? _store.Entries.Count - 1 : index);
                     return;
                 }
-                catch (FormatException ex) { MessageBox.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Information); }
+                catch (FormatException ex) { AppMessageBox.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Information); }
                 catch (Exception ex) { AppError.Show(ex, this); return; }
             }
         }
@@ -107,7 +107,7 @@ namespace Dzmac.Forms
         private void DeleteSelected()
         {
             var index = Selected;
-            if (index < 0 || MessageBox.Show(this, $"Delete “{_store.Entries[index].Name}” from saved addresses?", Text,
+            if (index < 0 || AppMessageBox.Show(this, $"Delete “{_store.Entries[index].Name}” from saved addresses?", Text,
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             try
             {
