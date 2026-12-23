@@ -115,6 +115,7 @@ namespace Dzmac.Tests
         [DataTestMethod]
         [DataRow("This device is hardware-locked against MAC spoofing. (ERR_HW_LOCKED)", "hw_locked")]
         [DataRow("Hardware initialization timeout. Check Device Manager. (ERR_TIMEOUT)", "timeout")]
+        [DataRow("Ethernet 6 was disconnected before the change finished. (ERR_REMOVED)", "not_found")]
         [DataRow("Access Denied. Please run as Administrator. (ERR_REG_DENIED)", "access_denied")]
         [DataRow("System refused to toggle hardware state. Check VPN/AV. (ERR_WMI_FAIL)", "state_change_failed")]
         [DataRow("Verification failed. Reverted to factory settings.", "not_applied")]

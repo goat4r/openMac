@@ -91,6 +91,12 @@ namespace Dzmac.Core
                     return (true, $"MAC applied using compatible first octet {prefix} instead of requested {targetPrefix}.");
                 }
 
+                if (adapter.IsRemoved)
+                {
+                    RevertToFactoryState(adapter, progress);
+                    return (false, $"{adapter.Name} was disconnected before the change finished. It will use its original address when you connect it again. (ERR_REMOVED)");
+                }
+
                 if (attemptResult.Code == MacApplyResultCode.Timeout)
                 {
                     RevertToFactoryState(adapter, progress);
@@ -103,7 +109,7 @@ namespace Dzmac.Core
                 }
             }
 
-            RevertToFactoryState(adapter, progress);
+            // The last attempt has already been reverted. Reverting again would only drop the connection once more.
             if (!allowCompatiblePrefixRetry && !LinkAddressVerification.IsLocallyAdministeredUnicast(target))
             {
                 // Windows Wi-Fi drivers commonly reject universally administered overrides but accept 02-style ones.
@@ -182,7 +188,7 @@ namespace Dzmac.Core
             }
 
             progress.Report("Verifying MAC change...");
-            var liveMac = LinkAddressVerification.WaitForReportedAddress(adapter.GetLiveLinkAddress, LiveAddressTimeoutMs);
+            var liveMac = LinkAddressVerification.WaitForAddress(target, adapter.GetLiveLinkAddress, LiveAddressTimeoutMs);
             if (liveMac is not null && liveMac.Equals(target))
             {
                 if (!persistOriginalRecord)
@@ -202,9 +208,12 @@ namespace Dzmac.Core
             try
             {
                 adapter.TryUpdateRegistryMacValue(null, false);
-                _ = adapter.TryDisableAdapter();
-                Thread.Sleep(MacPollingIntervalMs);
-                _ = adapter.TryEnableAdapter();
+                if (!adapter.IsRemoved)
+                {
+                    _ = adapter.TryDisableAdapter();
+                    Thread.Sleep(MacPollingIntervalMs);
+                    _ = adapter.TryEnableAdapter();
+                }
             }
             catch (Exception ex)
             {

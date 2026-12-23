@@ -201,7 +201,116 @@ namespace Dzmac.Tests
             Assert.AreEqual("52-54-00-AA-BB-CC", registry.Values["OriginalNetworkAddress"]);
         }
 
+        [TestMethod]
+        public void EnabledStateIgnoresAMissingCableOrWifiNetwork()
+        {
+            if (_loopback is null)
+            {
+                Assert.Inconclusive("No loopback interface available.");
+            }
+
+            var adapter = new NetworkAdapter(_loopback, null, false, new FakeWmiClient(resolves: false), new RecordingRegistryClient());
+            var listed = new[] { _loopback };
+
+            // Listed with administrative state up: enabled, whatever the link is doing.
+            Assert.AreEqual(true, adapter.ReadLiveEnabled(() => listed, _ => 1));
+            Assert.AreEqual(false, adapter.ReadLiveEnabled(() => listed, _ => 2));
+            // Windows stops listing a disabled adapter.
+            Assert.AreEqual(false, adapter.ReadLiveEnabled(Array.Empty<NetworkInterface>, _ => 1));
+            Assert.IsNull(adapter.ReadLiveEnabled(() => listed, _ => throw new NetworkInformationException(2)));
+        }
+
+        [TestMethod]
+        [DoNotParallelize]
+        public void AnAdapterUnpluggedDuringAChangeIsNotLeftDisabled()
+        {
+            const string instance = @"USB\VID_1209&PID_0001\LAB";
+            var (change, gone) = (DeviceStateChanger.ChangeStateImpl, RemovedAdapters.IsGone);
+            var requests = new List<uint>();
+            var unplugged = false;
+            try
+            {
+                RemovedAdapters.IsGone = id => id == instance && unplugged;
+                DeviceStateChanger.ChangeStateImpl = (_, state, _) =>
+                {
+                    // Pulled out while OpenMAC is asking for the restart. Windows stores the request all the same.
+                    unplugged = true;
+                    requests.Add(state);
+                    return unchecked((int)0xE000020B); // ERROR_NO_SUCH_DEVINST
+                };
+                var registry = new RecordingRegistryClient();
+                var adapter = new NetworkAdapter(new UsbInterface(instance), null, true, new FakeWmiClient(resolves: false), registry);
+                // The stand-in interface supplies the device ID but, unlike a real USB adapter, has no driver key.
+                typeof(NetworkAdapter).GetField("_registryKey", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                    .SetValue(adapter, @"SYSTEM\FakeClass\0000");
+
+                var (success, message) = MacRotationService.TryRotateMac(adapter, new MacAddress("024F4D555342"), true, new NoOpProgress(), allowCompatiblePrefixRetry: false);
+
+                Assert.IsFalse(success);
+                StringAssert.Contains(message, "was disconnected");
+                Assert.AreEqual("not_found", Dzmac.Core.Automation.MacOperations.MapErrorCode(message));
+                Assert.IsFalse(registry.Values.ContainsKey("NetworkAddress"), "the unfinished address must not stay stored");
+                // One disable, then the enable that clears it. No further restart of the missing adapter.
+                CollectionAssert.AreEqual(new[] { DeviceStateChanger.DicsDisable, DeviceStateChanger.DicsEnable }, requests);
+            }
+            finally
+            {
+                (DeviceStateChanger.ChangeStateImpl, RemovedAdapters.IsGone) = (change, gone);
+            }
+        }
+
+        private sealed class UsbInterface : KernelDebugNetworkInterface
+        {
+            public UsbInterface(string instance)
+                : base(Guid.NewGuid(), "Ethernet 6", "Lab USB NIC", "Lab", instance, new InterfaceRow { AdminStatus = 1 }, true, true)
+            { }
+        }
+
+        [TestMethod]
+        public void WifiIsRejoinedOnlyWhenWindowsDoesNotDoItItself()
+        {
+            // Not listed for a moment after the restart, then idle: ask for the same profile once.
+            var manual = new FakeWifi(null, null, WifiRejoin.Disconnected);
+            Assert.IsTrue(WifiRejoin.Run(manual, "Home", _ => { }));
+            CollectionAssert.AreEqual(new[] { "Home" }, manual.Requests);
+
+            // An automatic profile starts associating during the grace period.
+            var automatic = new FakeWifi(null, WifiRejoin.Disconnected, WifiRejoin.Disconnected, 5);
+            Assert.IsTrue(WifiRejoin.Run(automatic, "Home", _ => { }));
+            Assert.AreEqual(0, automatic.Requests.Count);
+
+            // The interface never comes back: give up without a request.
+            var waited = 0;
+            var gone = new FakeWifi((int?)null);
+            Assert.IsFalse(WifiRejoin.Run(gone, "Home", ms => waited += ms));
+            Assert.AreEqual(0, gone.Requests.Count);
+            Assert.IsTrue(waited <= 10000, $"waited {waited} ms");
+
+            var refused = new FakeWifi(WifiRejoin.Disconnected) { Accept = false };
+            Assert.IsFalse(WifiRejoin.Run(refused, "Home", _ => { }));
+            Assert.AreEqual(1, refused.Requests.Count);
+        }
+
         // ── Fake collaborators ───────────────────────────────────────────────────
+
+        private sealed class FakeWifi : IWifiLink
+        {
+            private readonly int?[] _states;
+            private int _next;
+
+            public FakeWifi(params int?[] states) => _states = states;
+
+            public bool Accept { get; set; } = true;
+            public List<string> Requests { get; } = new List<string>();
+            public string? CurrentProfile() => null;
+            public int? State() => _states[Math.Min(_next++, _states.Length - 1)];
+
+            public bool Connect(string profile)
+            {
+                Requests.Add(profile);
+                return Accept;
+            }
+        }
 
         private sealed class RecordingRegistryClient : AdapterRegistryClient
         {

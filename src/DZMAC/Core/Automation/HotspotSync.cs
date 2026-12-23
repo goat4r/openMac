@@ -74,6 +74,12 @@ namespace Dzmac.Core.Automation
                 .Where(found => VirtualAdapter.IsMatch(found.Description))
                 .ToList();
 
+        // Some drivers (Intel BE201 on Windows 11) run the hotspot on an adapter of their own. It shares the Wi-Fi
+        // adapter's registry key, so there is nothing separate to write even while the hotspot is on.
+        internal static string NotFoundMessage(string hotspotState) => hotspotState == "on"
+            ? "Mobile Hotspot is on, but this Wi-Fi driver runs it on its own adapter instead of a Windows virtual adapter. OpenMAC can't set a separate address for it."
+            : "No Wi-Fi Direct virtual adapter was found. Turn Mobile Hotspot on, then run this again to see whether this Wi-Fi driver uses one.";
+
         /// <summary>Writes <paramref name="address"/> as the override of every hotspot virtual adapter; returns what was written.</summary>
         public static IReadOnlyList<Found> Sync(IClassKeyStore store, MacAddress address)
         {

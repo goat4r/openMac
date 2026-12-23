@@ -593,9 +593,25 @@ namespace Dzmac.Core
 
         public IReadOnlyList<string> GetIpv6DnsServers() => GetDnsServers(AddressFamily.InterNetworkV6);
 
-        public bool TryDisableAdapter() => TrySetAdapterEnabled(false);
+        private string? _wifiProfile;
 
-        public bool TryEnableAdapter() => TrySetAdapterEnabled(true);
+        public bool TryDisableAdapter()
+        {
+            // Read before the restart: the profile is only known while connected. A refused address restarts the
+            // adapter again before it has reconnected, so keep the last known profile.
+            _wifiProfile = WifiLink?.CurrentProfile() ?? _wifiProfile;
+            return TrySetAdapterEnabled(false);
+        }
+
+        public bool TryEnableAdapter()
+        {
+            if (!TrySetAdapterEnabled(true)) return false;
+            if (_wifiProfile is { } profile && WifiLink is { } link) WifiRejoin.Run(link, profile);
+            return true;
+        }
+
+        private IWifiLink? WifiLink => !IsInventoryOnly && _networkInterface.NetworkInterfaceType == NetworkInterfaceType.Wireless80211
+            && Guid.TryParse(_networkInterface.Id, out var id) ? new WindowsWifiLink(id) : null;
 
         /// <summary>How long Windows may take to enable or disable an adapter before OpenMAC stops waiting.</summary>
         internal static int AdapterStateTimeoutMs { get; set; } = 30000;
@@ -608,6 +624,18 @@ namespace Dzmac.Core
         ///     instead and leaves the request running in the background.
         /// </summary>
         private bool TrySetAdapterEnabled(bool enable)
+        {
+            if (RequestAdapterState(enable)) return true;
+            // Windows stores a disable request even for an adapter that was just unplugged, so it would come back
+            // disabled. An enable request clears that mark, although it reports the device as missing.
+            if (IsRemoved) DeviceStateChanger.TryEnableGlobal(HardwareId, out _);
+            return false;
+        }
+
+        /// <summary>Whether the hardware is no longer connected, for example a USB adapter that was pulled out.</summary>
+        internal bool IsRemoved => HardwareId is { Length: > 0 } instance && RemovedAdapters.IsGone(instance);
+
+        private bool RequestAdapterState(bool enable)
         {
             var action = enable ? "enable" : "disable";
             StateTimedOut = false;
@@ -690,6 +718,13 @@ namespace Dzmac.Core
 
         public bool IsAdapterEnabled()
         {
+            // WMI's NetEnabled is also false for an enabled adapter without a cable or a joined Wi-Fi network, which
+            // made a finished restart look like a hardware timeout. Windows' administrative state is not affected.
+            if (!InspectionOnly && ReadLiveEnabled(NetworkInterface.GetAllNetworkInterfaces, TrafficCounters.ReadAdminStatus) is bool live)
+            {
+                return live;
+            }
+
             EnsureWmiObjects();
             if (_adapter is null)
             {
@@ -714,6 +749,21 @@ namespace Dzmac.Core
             }
 
             return GetEnabled();
+        }
+
+        /// <summary>Whether Windows has the adapter enabled, or null when it can't say. A disabled adapter is not listed.</summary>
+        internal bool? ReadLiveEnabled(Func<NetworkInterface[]> list, Func<NetworkInterface, uint> adminStatus)
+        {
+            try
+            {
+                var live = list().FirstOrDefault(i => string.Equals(i.Id, _networkInterface.Id, StringComparison.OrdinalIgnoreCase));
+                return live is null ? false : adminStatus(live) == 1;
+            }
+            catch (NetworkInformationException ex)
+            {
+                Diagnostics.Debug("adapter_read_failed", ("adapter", Name), ("detail", $"{ex.GetType().Name}: {ex.Message}"));
+                return null;
+            }
         }
 
         public MacAddress? GetLiveLinkAddress()

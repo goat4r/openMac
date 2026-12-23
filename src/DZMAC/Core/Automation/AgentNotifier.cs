@@ -96,6 +96,7 @@ namespace Dzmac.Core.Automation
                     MacResultCodes.AccessDenied => $"Windows blocked the address change on {name}. Run OpenMAC as an administrator.",
                     MacResultCodes.Timeout or MacResultCodes.StateChangeFailed =>
                         $"{name} didn't restart in time. Check the connection and try again.",
+                    MacResultCodes.NotFound => $"{name} was disconnected before its address could change.",
                     _ => $"OpenMAC couldn't change the address on {name}. Open Change history for details."
                 };
             }

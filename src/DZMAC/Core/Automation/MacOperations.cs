@@ -153,6 +153,7 @@ namespace Dzmac.Core.Automation
 
                 var code = MapErrorCode(message);
                 AdapterKind? refusalKind = null;
+                if (code == MacResultCodes.NotFound) message = ErrorCode.Replace(message, string.Empty).TrimEnd();
                 if (code == MacResultCodes.NotApplied || code == MacResultCodes.HardwareLocked)
                 {
                     var probe = AdapterCapabilities.Probe(adapter);
@@ -248,6 +249,7 @@ namespace Dzmac.Core.Automation
                     "ERR_TIMEOUT" => MacResultCodes.Timeout,
                     "ERR_REG_DENIED" => MacResultCodes.AccessDenied,
                     "ERR_WMI_FAIL" => MacResultCodes.StateChangeFailed,
+                    "ERR_REMOVED" => MacResultCodes.NotFound,
                     _ => MacResultCodes.Failed,
                 }
                 : message?.IndexOf("Verification failed", StringComparison.OrdinalIgnoreCase) >= 0 ? MacResultCodes.NotApplied : MacResultCodes.Failed;

@@ -244,12 +244,12 @@ namespace Dzmac.Cli.Commands
             var live = wifi.GetLiveLinkAddress() ?? throw new AppException($"{wifi.Name} reports no address to copy.");
             var store = new RegistryClassKeyStore();
             var virtualAdapters = Core.Automation.HotspotSync.Find(store);
+            var status = SupportInfo.ReadHotspot();
             if (virtualAdapters.Count == 0)
             {
-                throw new AppException("No Wi-Fi Direct virtual adapter was found. Turn Mobile Hotspot on once so Windows creates it, then run this again.");
+                throw new AppException(Core.Automation.HotspotSync.NotFoundMessage(status.State));
             }
 
-            var status = SupportInfo.ReadHotspot();
             if (c.DryRun)
             {
                 return ManagementCommands.Preview(c, $"give {virtualAdapters.Count} hotspot virtual adapter(s) the address {CliContext.Dashed(live)}");

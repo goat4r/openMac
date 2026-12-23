@@ -1068,6 +1068,14 @@ public class AutomationTests
         Assert.AreEqual(0, HotspotSync.Unsync(store).Count);
     }
 
+    [TestMethod]
+    public void HotspotSyncExplainsADriverThatRunsTheHotspotItself()
+    {
+        StringAssert.Contains(HotspotSync.NotFoundMessage("on"), "its own adapter");
+        StringAssert.Contains(HotspotSync.NotFoundMessage("off"), "Turn Mobile Hotspot on");
+        StringAssert.Contains(HotspotSync.NotFoundMessage("unavailable"), "Turn Mobile Hotspot on");
+    }
+
     // ----------------------------------------------------------------- commands
 
     private static (int Exit, string Out, string Err) Cli(params string[] arguments)
