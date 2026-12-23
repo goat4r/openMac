@@ -4,9 +4,34 @@ December 22, 2026 · Windows 10 Enterprise evaluation VM · .NET Framework 4.8.1
 
 **Local, unsigned preview.** No push, tag, signing request or publication. The installer and ZIP in this folder replace the December 14 preview. The historical checks below refer to earlier packages.
 
+## December 22 open window and the `02` tip
+
+Code of commit `9515447`, setup SHA-256 `5038B5B5B6D2F163…`. This is the current package. It fixes the two items the section below had left as known. The window checks used a virtual USB network adapter in the Windows 10 VM.
+
+| Check | Result |
+|---|---|
+| Automated suite | All 587 tests passed on the build machine. No compiler warnings. |
+| Installed build | Setup exit 0 and all 92 console checks passed in the VM. Checksums and WinGet manifest validation succeeded. |
+| Plugged in with the window open | The adapter appeared by itself with its address, link and speed. It did so again after being pulled out and put back. |
+| Unplugged with the window open | The adapter left the list by itself. An address filled in for it was cleared, so it could not be applied to the adapter selected next. |
+| Dialog open | The list stayed as it was while the About window was open and caught up after it closed. |
+| Disabled adapter | Disabled outside OpenMAC and refreshed with F5, it showed "Down, Non Operational". It left the list when unplugged. |
+| `02` tip | The first refused address still suggested `02`. After the adapter had ignored a `02` address too, the message said another one is unlikely to work. All three attempts exited 4. |
+| Safety | No crash was logged. The VM shut down normally. The host's network settings were not changed. |
+
+### Defects found and fixed
+
+- The open window kept listing an unplugged adapter as up until it was refreshed.
+- The `02` tip was repeated for an adapter that had already ignored such an address.
+- The agent's failure notice suggested `02` whenever the message contained those digits, for example in the address itself. This is covered by a unit test only.
+
+### Known and unchanged
+
+- Disabling or enabling an adapter outside OpenMAC does not update the list until it is refreshed.
+
 ## December 22 real Wi-Fi, Mobile Hotspot and USB unplugging
 
-Code of commit `ffc2981`, setup SHA-256 `98990159BBBF80AC…`. This is the current package. The Wi-Fi and hotspot checks ran on the Windows 11 build PC with an Intel Wi-Fi 7 BE201. The USB checks used a virtual USB network adapter in the Windows 10 VM.
+Code of commit `ffc2981`, setup SHA-256 `98990159BBBF80AC…`. The Wi-Fi and hotspot checks ran on the Windows 11 build PC with an Intel Wi-Fi 7 BE201. The USB checks used a virtual USB network adapter in the Windows 10 VM.
 
 | Check | Result |
 |---|---|
@@ -28,11 +53,6 @@ Code of commit `ffc2981`, setup SHA-256 `98990159BBBF80AC…`. This is the curre
 - An adapter pulled out during a change came back disabled, and the driver was blamed.
 - A refused change restarted the adapter three times. It now does so twice.
 - With the hotspot on, `hotspot sync` still advised turning it on.
-
-### Known and unchanged
-
-- The open window keeps listing an unplugged adapter as up until the list is refreshed.
-- When a driver refuses an address without a `02`-style first octet, the message suggests trying `02`, even on an Intel adapter that ignores that too.
 
 ## December 22 removed adapters, UAC and high contrast
 
