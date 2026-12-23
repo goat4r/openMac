@@ -4,9 +4,39 @@ December 22, 2026 · Windows 10 Enterprise evaluation VM · .NET Framework 4.8.1
 
 **Local, unsigned preview.** No push, tag, signing request or publication. The installer and ZIP in this folder replace the December 14 preview. The historical checks below refer to earlier packages.
 
+## December 22 real Wi-Fi, Mobile Hotspot and USB unplugging
+
+Code of commit `ffc2981`, setup SHA-256 `98990159BBBF80AC…`. This is the current package. The Wi-Fi and hotspot checks ran on the Windows 11 build PC with an Intel Wi-Fi 7 BE201. The USB checks used a virtual USB network adapter in the Windows 10 VM.
+
+| Check | Result |
+|---|---|
+| Automated suite | All 583 tests passed on the build machine. No compiler warnings. |
+| Installed build | Setup exit 0 and all 92 console checks passed in the VM. Checksums and WinGet manifest validation succeeded. |
+| Real Wi-Fi address change | The Intel driver ignored both a `02` address and one with Intel's own prefix. OpenMAC reported `hw_locked` (exit 4), removed the override and kept the factory address. `restore` exited 0. |
+| Wi-Fi reconnection | The network is set to connect manually. It reconnected within seconds of every restart, and the test's own fallback was never needed. With the earlier build the fallback had to step in three times. |
+| Mobile Hotspot | Status was correct with the hotspot on and off. This driver runs the hotspot on its own adapter, not on a Windows virtual one, so `hotspot sync` explained that and exited 1. `unsync` had nothing to undo. |
+| No cable | With the VM's cable out, a change and a restore each took 1 second. The earlier build timed out after 14 seconds and left the address unchanged. |
+| USB unplugged while the app is open | The window kept responding and commands on the missing adapter exited 3. Cleanup refused the adapter while connected, then listed and removed its records once it was out. It set itself up again when plugged back in. |
+| USB unplugged during a change | Pulled at four points: while disabled, just after the restart, while checking and during the undo. Each time OpenMAC exited 3 and said the adapter was disconnected. It left no override and no disabled flag, and the adapter worked after plugging back in. |
+| USB address change | Windows' own RNDIS driver read the address before passing on the new one and never asked again, so the change had no effect. OpenMAC reported exit 4. This was seen with the virtual device only. |
+| Safety | The PC's Wi-Fi ended on its factory address with no override. The first live run deleted the adapter's existing `OriginalNetworkAddress` value; the second wrote it back. |
+
+### Defects found and fixed
+
+- An enabled adapter with no cable or Wi-Fi network counted as disabled, so a change timed out and was reverted.
+- After an adapter restart, Windows did not rejoin a Wi-Fi network set to connect manually. OpenMAC now rejoins it.
+- An adapter pulled out during a change came back disabled, and the driver was blamed.
+- A refused change restarted the adapter three times. It now does so twice.
+- With the hotspot on, `hotspot sync` still advised turning it on.
+
+### Known and unchanged
+
+- The open window keeps listing an unplugged adapter as up until the list is refreshed.
+- When a driver refuses an address without a `02`-style first octet, the message suggests trying `02`, even on an Intel adapter that ignores that too.
+
 ## December 22 removed adapters, UAC and high contrast
 
-This pass took the items still listed as unverified and tested the ones a virtual machine allows. It found and fixed two defects. The package has setup SHA-256 `74883B28E9C53EE4…`.
+This earlier pass took the items still listed as unverified and tested the ones a virtual machine allows. It found and fixed two defects. Its package had setup SHA-256 `74883B28E9C53EE4…`.
 
 | Check | Result |
 |---|---|
@@ -222,8 +252,9 @@ Use `tools/Test-Installed.ps1`, `tools/Test-DisabledAdapter.ps1` and `tools/Test
 
 ## Remaining limits
 
-- Unplugging a working USB network adapter needs real hardware. The emulated one does not start with the Windows driver.
-- Active Mobile Hotspot, physical Wi-Fi identification and changes, VPN reconfiguration and a newer public upgrade were not exercised. Recovery checks local link and IP state and a previously responsive gateway where available. Internet availability can still vary.
+- USB unplugging was tested with a virtual adapter. No physical USB adapter was used.
+- Real Wi-Fi was tested with one Intel adapter, which ignores address changes. A successful change on a real Wi-Fi adapter, and hotspot sync on a driver that uses a Windows virtual adapter, are untested.
+- VPN reconfiguration and a newer public upgrade were not exercised. Recovery checks local link and IP state and a previously responsive gateway where available. Internet availability can still vary.
 - GitHub Actions and signing were not run. Release URLs are prospective. Regenerate hashes and manifests after signing. Owner approval is required before publishing.
 - The December 18 pause restart check used an empty rule and schedule list. The separate paused desktop check used an enabled rule.
 - Ordinary light mode uses native menus and prompts when Windows colors are light. Windows high contrast takes precedence. High-DPI layouts still need visual checks on target systems. In high contrast only the main window's Information tab was looked at.
