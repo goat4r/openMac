@@ -45,6 +45,14 @@ namespace Dzmac.Tests
         }
 
         [TestMethod]
+        public void TheWifiHintIsDroppedOnceTheAdapterIgnoredSuchAnAddress()
+        {
+            using var error = new StringWriter();
+            Assert.AreEqual(1, CliHandler.VerifyRestartedAddress("Wi-Fi", Vendor, null, () => Hardware, error, _ => { }, ignoredLocalAddress: true));
+            Assert.IsFalse(error.ToString().Contains("-r02"), error.ToString());
+        }
+
+        [TestMethod]
         public void SilentConnectionWarnsButDoesNotFail()
         {
             var (exit, error) = Run("Wi-Fi", Laa, null, () => null);

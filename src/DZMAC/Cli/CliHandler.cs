@@ -220,7 +220,8 @@ namespace Dzmac.Cli
 
             var stateResult = RunAdapterStateOptions(adapter, options);
             return stateResult == 0 && storedOverride && options.ResetAdapter
-                ? VerifyRestartedAddress(adapter.Name, storedMac, removedOverride, adapter.GetLiveLinkAddress, Console.Error)
+                ? VerifyRestartedAddress(adapter.Name, storedMac, removedOverride, adapter.GetLiveLinkAddress, Console.Error,
+                    ignoredLocalAddress: AdapterCapabilities.IgnoredLocalAddress(adapter.ConfigId))
                 : stateResult;
         }
 
@@ -230,7 +231,7 @@ namespace Dzmac.Cli
         ///     adapters commonly fail; OpenMAC exits 1 instead.
         /// </summary>
         internal static int VerifyRestartedAddress(string name, MacAddress? requested, MacAddress? removedOverride,
-            Func<MacAddress?> readLiveAddress, System.IO.TextWriter error, Action<int>? sleep = null)
+            Func<MacAddress?> readLiveAddress, System.IO.TextWriter error, Action<int>? sleep = null, bool ignoredLocalAddress = false)
         {
             if (requested is not null)
             {
@@ -246,7 +247,7 @@ namespace Dzmac.Cli
                     return 0;
                 }
 
-                var hint = LinkAddressVerification.IsLocallyAdministeredUnicast(requested) ? string.Empty : Resources.CliMacChangeWifiHint;
+                var hint = ignoredLocalAddress || LinkAddressVerification.IsLocallyAdministeredUnicast(requested) ? string.Empty : Resources.CliMacChangeWifiHint;
                 error.WriteLine(string.Format(Resources.CliMacChangeNotApplied, name,
                     live.ToString(MacAddress.MacDelimiter.Dash), requested.ToString(MacAddress.MacDelimiter.Dash)) + hint);
                 return 1;

@@ -226,6 +226,9 @@ public class ManagementTests
         {
             RemovedAdapters.ReadRecords = () => stored.ToArray();
             RemovedAdapters.IsGone = instance => instance == absent.InstanceId;
+            var connected = RemovedAdapters.Connected();
+            Assert.AreEqual(stored.Count() - 1, connected.Count);
+            Assert.IsFalse(connected.Contains(absent.Id));
             RemovedAdapters.RemoveDevice = instance =>
             {
                 calls.Add(instance);

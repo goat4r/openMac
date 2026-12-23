@@ -26,7 +26,7 @@ namespace Dzmac.Core
 
         internal static WifiRetryPlan? Create(MacOperationResult result)
         {
-            if (result.Success ||
+            if (result.Success || result.IgnoredLocalAddress ||
                 result.Code is not (MacResultCodes.HardwareLocked or MacResultCodes.NotApplied) ||
                 result.Requested is not { } requested || LinkAddressVerification.IsLocallyAdministeredUnicast(requested) ||
                 result.RefusalKind != AdapterKind.WiFi)

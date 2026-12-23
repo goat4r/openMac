@@ -53,6 +53,9 @@ namespace Dzmac.Core.Automation
         public MacAddress? Live { get; set; }
         internal AdapterKind? RefusalKind { get; set; }
 
+        /// <summary>The adapter ignored an 02-style address before, so offering one again would not help.</summary>
+        internal bool IgnoredLocalAddress { get; set; }
+
         /// <summary>Success with a note the user should read (prefix retry, takes effect on restart, unconfirmed).</summary>
         public string? Note { get; set; }
     }
@@ -163,7 +166,8 @@ namespace Dzmac.Core.Automation
                     else if (probe?.Support is MacChangeSupport.Unlikely or MacChangeSupport.Unsupported)
                         message += " Driver assessment: " + probe.Summary;
                 }
-                return new MacOperationResult { Success = false, Code = code, Message = message, Live = live, RefusalKind = refusalKind };
+                return new MacOperationResult { Success = false, Code = code, Message = message, Live = live, RefusalKind = refusalKind,
+                    IgnoredLocalAddress = refusalKind is not null && AdapterCapabilities.IgnoredLocalAddress(adapter.ConfigId) };
             }
             catch (Exception ex) when (ex is UnauthorizedAccessException || ex is System.Security.SecurityException)
             {

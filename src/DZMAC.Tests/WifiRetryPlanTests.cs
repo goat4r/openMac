@@ -42,6 +42,45 @@ public class WifiRetryPlanTests
     }
 
     [TestMethod]
+    public void NoRetryIsOfferedOnceTheAdapterIgnoredAPrivateAddress()
+    {
+        var result = Refusal();
+        result.IgnoredLocalAddress = true;
+        Assert.IsNull(WifiRetryPlan.Create(result));
+    }
+
+    [TestMethod]
+    [DoNotParallelize]
+    public void OnlyARefusedPrivateAddressOnTheSameAdapterStopsTheAdvice()
+    {
+        const string id = "{21CC0D0C-6DE9-4670-8EA7-3562A091C20B}";
+        var previous = ChangeHistory.Folder;
+        var folder = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        void Add(string requested, string code, bool success = false, string adapter = id, string action = "change")
+            => ChangeHistory.Append(new ChangeRecord { ConfigId = adapter, Requested = requested, Code = code, Success = success, Action = action });
+        try
+        {
+            ChangeHistory.Folder = folder;
+            Assert.IsFalse(AdapterCapabilities.IgnoredLocalAddress(id));
+            Add("4C-A9-54-6F-3B-6D", "hw_locked");
+            Add("02-4F-4D-41-43-01", "timeout");
+            Add("02-4F-4D-41-43-01", "hw_locked", adapter: Guid.NewGuid().ToString("B"));
+            Add("4C-A9-54-9C-79-DF", "ok", success: true, action: "restore");
+            Assert.IsFalse(AdapterCapabilities.IgnoredLocalAddress(id));
+            Add("02-4F-4D-41-43-01", "hw_locked");
+            Assert.IsTrue(AdapterCapabilities.IgnoredLocalAddress(id.ToLowerInvariant()));
+            // It worked at some point, so the refusal says little about the driver.
+            Add("06-4F-4D-41-43-01", "ok", success: true);
+            Assert.IsFalse(AdapterCapabilities.IgnoredLocalAddress(id));
+        }
+        finally
+        {
+            ChangeHistory.Folder = previous;
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+        }
+    }
+
+    [TestMethod]
     public void EveryOctetUsesTheSameSuffixAndPrivateUnicastNeverOffersAnotherRetry()
     {
         for (int octet = 0; octet <= 255; octet++)

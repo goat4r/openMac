@@ -45,6 +45,10 @@ namespace Dzmac.Core
         public static IReadOnlyList<RemovedAdapter> List()
             => ReadRecords().Where(adapter => IsGone(adapter.InstanceId)).OrderBy(adapter => adapter.Name, StringComparer.OrdinalIgnoreCase).ToList();
 
+        /// <summary>The adapters whose device is connected. Disabling or restarting one does not change this set.</summary>
+        public static HashSet<Guid> Connected()
+            => new HashSet<Guid>(ReadRecords().Where(adapter => !IsGone(adapter.InstanceId)).Select(adapter => adapter.Id));
+
         public static RemovedAdapter? Find(Guid id) => List().FirstOrDefault(adapter => adapter.Id == id);
 
         /// <summary>

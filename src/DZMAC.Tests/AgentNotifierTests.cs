@@ -150,6 +150,7 @@ public class AgentNotifierTests : WinFormsTest
     [DataTestMethod]
     [DataRow("hw_locked", "Use '02' as the first octet. (ERR_HW_LOCKED)", "starts with 02")]
     [DataRow("hw_locked", "Device rejected it. (ERR_HW_LOCKED)", "blocks address changes")]
+    [DataRow("hw_locked", "The network adapter did not apply 4C-02-54-6F-3B-6D. (ERR_HW_LOCKED)", "blocks address changes")]
     [DataRow("not_applied", "Windows random hardware addresses are enabled", "Windows is choosing random")]
     [DataRow("not_applied", "Verification failed.", "driver kept a different address")]
     [DataRow("access_denied", "", "administrator")]

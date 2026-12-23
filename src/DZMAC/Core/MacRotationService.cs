@@ -112,8 +112,12 @@ namespace Dzmac.Core
             // The last attempt has already been reverted. Reverting again would only drop the connection once more.
             if (!allowCompatiblePrefixRetry && !LinkAddressVerification.IsLocallyAdministeredUnicast(target))
             {
+                var ignored = $"The network adapter did not apply {target.ToString(MacAddress.MacDelimiter.Dash)}. ";
+                if (AdapterCapabilities.IgnoredLocalAddress(adapter.ConfigId))
+                    return (false, ignored + "It ignored a locally administered address before, so another one is unlikely to work. (ERR_HW_LOCKED)");
+
                 // Windows Wi-Fi drivers commonly reject universally administered overrides but accept 02-style ones.
-                return (false, $"The network adapter did not apply {target.ToString(MacAddress.MacDelimiter.Dash)}. "
+                return (false, ignored
                     + "Many Wi-Fi adapters only accept addresses whose first octet is x2, x6, xA or xE, such as 02. "
                     + "Use '02' as the first octet and try again. (ERR_HW_LOCKED)");
             }

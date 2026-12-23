@@ -119,6 +119,19 @@ namespace Dzmac.Core
             }
         }
 
+        /// <summary>
+        ///     Whether this adapter has already ignored a locally administered address (02-...) and never accepted any, so
+        ///     advice to try one would not help.
+        /// </summary>
+        internal static bool IgnoredLocalAddress(string configId)
+        {
+            var records = ChangeHistory.Read(500).Where(r => string.Equals(r.ConfigId, configId, StringComparison.OrdinalIgnoreCase)).ToList();
+            return !records.Any(r => r.Success && r.Code == "ok" && r.Action != "restore")
+                && records.Any(r => !r.Success && (r.Code == "hw_locked" || r.Code == "not_applied")
+                    && r.Requested is { } requested && MacAddress.IsValidMac(requested.Replace("-", string.Empty))
+                    && LinkAddressVerification.IsLocallyAdministeredUnicast(new MacAddress(requested)));
+        }
+
         internal sealed class ProbeInput
         {
             public string Name { get; set; } = string.Empty;

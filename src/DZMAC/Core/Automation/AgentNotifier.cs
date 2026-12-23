@@ -89,7 +89,7 @@ namespace Dzmac.Core.Automation
                     MacResultCodes.HardwareLocked or MacResultCodes.NotApplied
                         when row.Message.IndexOf("Windows random", StringComparison.OrdinalIgnoreCase) >= 0 =>
                         $"{name} didn't keep the address. Windows is choosing random addresses for this adapter.",
-                    MacResultCodes.HardwareLocked when row.Message.Contains("02") =>
+                    MacResultCodes.HardwareLocked when row.Message.Contains("'02'") =>
                         $"{name} refused the address. Try one that starts with 02.",
                     MacResultCodes.HardwareLocked => $"{name} refused the address. The device blocks address changes.",
                     MacResultCodes.NotApplied => $"{name} refused the address. Its driver kept a different address. Try one that starts with 02.",

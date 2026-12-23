@@ -87,6 +87,7 @@ namespace Dzmac.Forms
             HandleCreated += (_, _) => BeginInvoke(new Action(() => AppIconProvider.ApplyLargeIcon(this)));
             Shown += (_, _) => AppIconProvider.ApplyLargeIcon(this);
             ConfigureNotificationArea();
+            ConfigureDeviceChanges();
             _presetOpenTimer = new System.Windows.Forms.Timer(components) { Interval = 100 };
             _presetOpenTimer.Tick += PresetOpenTimer_Tick;
             ConfigureV1Surface();
@@ -273,19 +274,7 @@ namespace Dzmac.Forms
             try
             {
                 var outcome = await Task.Run(() => RunForCurrentAdapter(selected, operation));
-                _clearingMacBoxes = true;
-                try
-                {
-                    macTextBox!.Text = string.Empty;
-                }
-                finally
-                {
-                    _clearingMacBoxes = false;
-                }
-
-                _macBoxesEdited = false;
-                VendorComboBox!.SelectedItem = null;
-                VendorComboBox.Text = string.Empty;
+                ClearAddressBoxes();
                 SetLinkStatusCell(selected, outcome.Success ? successCell : failureCell);
                 refreshed = true;
                 await WaitForLinkAsync(selected.ConfigId, wasUp);
@@ -310,6 +299,23 @@ namespace Dzmac.Forms
                     _ = RefreshConnectionsBackground();
                 }
             }
+        }
+
+        private void ClearAddressBoxes()
+        {
+            _clearingMacBoxes = true;
+            try
+            {
+                macTextBox!.Text = string.Empty;
+            }
+            finally
+            {
+                _clearingMacBoxes = false;
+            }
+
+            _macBoxesEdited = false;
+            VendorComboBox!.SelectedItem = null;
+            VendorComboBox.Text = string.Empty;
         }
 
         private static bool IsLinkUp(string interfaceId)
@@ -831,6 +837,7 @@ namespace Dzmac.Forms
             _vendorRefreshCancellation?.Dispose();
             _performanceTimer.Stop();
             _performanceTimer.Dispose();
+            _deviceChangeTimer.Stop();
             _loadingProgressTimer?.Stop();
             _loadingProgressTimer?.Dispose();
             // Detach the bound rows while the native list handle is still alive.
@@ -2170,6 +2177,8 @@ namespace Dzmac.Forms
             try
             {
                 var physicalOnly = !ShowAllAdaptersItem!.Checked;
+                // Read before the list, so an adapter that changes in between is noticed at the next check.
+                var connectedAdapters = await Task.Run(RemovedAdapters.Connected);
                 var updatedConnections = await Task.Run(() => {
                     cancellationToken.ThrowIfCancellationRequested();
 
@@ -2221,6 +2230,7 @@ namespace Dzmac.Forms
                     ConnectionsGrid!.BeginUpdate();
                     DisposeConnections(NetworkConnections, new HashSet<NetworkConnection>(retainedDisabledConnections));
                     NetworkConnections = updatedConnections;
+                    _connectedAdapters = connectedAdapters;
                     RefreshTrafficScope(updatedConnections);
                     ConnectionsGrid.DataSource = NetworkConnections;
                     ShowRuleColumn(ConnectionsGrid, showRules);
@@ -2228,6 +2238,9 @@ namespace Dzmac.Forms
                     SizeConnectionColumns(ConnectionsGrid, DeviceDpi / 96.0);
                     _verdicts.Clear();
                     RestoreSelection(selectedConfigId);
+                    // An address typed for an adapter that is gone must not be applied to the one selected instead.
+                    if (selectedConfigId is not null && !string.Equals(_selected?.ConfigId, selectedConfigId, StringComparison.OrdinalIgnoreCase))
+                        ClearAddressBoxes();
                     BindSelection();
                     MainStatusBar!.Text = $"Loaded {NetworkConnections.Count} adapters.";
                     RefreshTrayAdapters();
@@ -2383,6 +2396,7 @@ namespace Dzmac.Forms
             var retainedConnections = NetworkConnections
                 .Where(connection => connection.CanConfigure && !connection.Enabled
                                   && !refreshedConfigIds.Contains(connection.ConfigId)
+                                  && !connection.Adapter.IsRemoved
                                   && (!physicalOnly || connection.Adapter.IsPhysicalAdapter))
                 .ToList();
 
