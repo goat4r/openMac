@@ -50,6 +50,15 @@ on:
       - '.github/workflows/pr-tests.yml'
 
   workflow_dispatch:
+    inputs:
+      winget_version:
+        description: Optional published version to install and remove with WinGet (e.g. 1.3.1)
+        type: string
+        required: false
+      manifest_sha256:
+        description: SHA-256 of the reviewed goat4r.OpenMAC.yaml for that version
+        type: string
+        required: false
   
 jobs:
   test:
@@ -107,3 +116,56 @@ jobs:
           & ./src/DZMAC.Tests/bin/Release/net481/DZMAC.Tests.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & ./src/DZMAC/bin/Release/net481/omac.exe version --json
+
+  winget:
+    if: github.event_name == 'workflow_dispatch' && inputs.winget_version != ''
+    runs-on: windows-2025
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ inputs.winget_version }}
+      MANIFEST_SHA256: ${{ inputs.manifest_sha256 }}
+    steps:
+      - name: Fetch the specified public release manifest
+        shell: pwsh
+        run: |
+          if ($env:VERSION -notmatch '^\d+\.\d+\.\d+$' -or $env:MANIFEST_SHA256 -notmatch '^[a-fA-F0-9]{64}$') {
+            throw 'Provide a numeric version and the SHA-256 of the reviewed manifest.'
+          }
+          $base = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$env:VERSION"
+          Invoke-WebRequest "$base/goat4r.OpenMAC.yaml" -OutFile OpenMAC.yaml
+          if ((Get-FileHash OpenMAC.yaml).Hash -ne $env:MANIFEST_SHA256) { throw 'Manifest hash mismatch' }
+
+      - name: Prepare the WinGet client on this disposable runner
+        shell: powershell
+        run: |
+          if (!(Get-Command winget.exe -ErrorAction SilentlyContinue)) {
+            $base = 'https://github.com/microsoft/winget-cli/releases/download/v1.30.320'
+            $deps = 'DesktopAppInstaller_Dependencies.zip'
+            $bundle = 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle'
+            $ProgressPreference = 'SilentlyContinue'
+            Invoke-WebRequest -UseBasicParsing "$base/$deps" -OutFile $deps
+            Invoke-WebRequest -UseBasicParsing "$base/$bundle" -OutFile $bundle
+            if ((Get-FileHash $deps).Hash -ne '30201a7a84d2204ec2f22729794f86f726cde5c6f33437d1e54a2bc113b500a0' -or
+                (Get-FileHash $bundle).Hash -ne 'b2e5161a4e767b18965712a709ddb1b9c01e277a315deb0e125637fa2e627a3c') {
+              throw 'Unexpected WinGet package'
+            }
+            Expand-Archive $deps dependencies
+            Add-AppxPackage -Path "$pwd\$bundle" -DependencyPath (Get-ChildItem dependencies\x64\*.appx).FullName
+          }
+          winget.exe --version
+          winget.exe settings --enable LocalManifestFiles
+
+      - name: Validate, install, check version and uninstall
+        shell: pwsh
+        run: |
+          $cli = "C:\Program Files (x86)\OpenMAC\omac.exe"
+          if (Test-Path $cli) { throw 'Expected a clean runner' }
+          winget.exe validate --manifest .\OpenMAC.yaml
+          if ($LASTEXITCODE) { throw 'Invalid manifest' }
+          winget.exe install --manifest .\OpenMAC.yaml --silent --disable-interactivity --accept-package-agreements --no-upgrade
+          if ($LASTEXITCODE -or !(Test-Path $cli)) { throw "Install failed $LASTEXITCODE" }
+          $info = & $cli version --json | ConvertFrom-Json
+          if ($LASTEXITCODE -or $info.version -ne $env:VERSION) { throw 'Installed version mismatch' }
+          Write-Host "Verified installed OpenMAC $($info.version)"
+          winget.exe uninstall --product-code OpenMAC --source winget --silent --disable-interactivity
+          if ($LASTEXITCODE -or (Test-Path $cli)) { throw "Uninstall failed $LASTEXITCODE" }
