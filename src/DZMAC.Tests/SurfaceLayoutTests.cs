@@ -30,7 +30,7 @@ public class SurfaceLayoutTests : WinFormsTest
         try
         {
             foreach (var dark in new[] { false, true })
-            foreach (var scale in new[] { 1f, 1.25f, 1.5f, 2f })
+            foreach (var scale in new[] { 1f, 1.25f, 1.5f, 1.75f, 2f })
             {
                 DesktopTheme.PreferDark = dark;
                 using var list = new SavedAddressesDialog(store, Mac, null);
@@ -351,7 +351,7 @@ public class SurfaceLayoutTests : WinFormsTest
             foreach (var rules in new[] { false, true })
             {
                 MainForm.ShowRuleColumn(grid, rules);
-                foreach (var scale in new[] { 1.0, 1.25, 1.5, 2.0 })
+                foreach (var scale in new[] { 1.0, 1.25, 1.5, 1.75, 2.0 })
                 {
                     grid.ClientSize = new Size((int)(580 * scale), 97);
                     MainForm.SizeConnectionColumns(grid, scale, rates);
@@ -378,7 +378,7 @@ public class SurfaceLayoutTests : WinFormsTest
             _ = grid.Handle;
             grid.DataSource = new List<NetworkConnection>();
             int[] Widths() => grid.Columns.Cast<ColumnHeader>().Select(c => c.Width).ToArray();
-            foreach (var scale in new[] { 1.0, 1.25, 1.5, 2.0 })
+            foreach (var scale in new[] { 1.0, 1.25, 1.5, 1.75, 2.0 })
             foreach (var width in new[] { 597, 580 })
             {
                 int Px(int pixels) => (int)Math.Round(pixels * scale);

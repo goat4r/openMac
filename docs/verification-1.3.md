@@ -1,12 +1,33 @@
-# OpenMAC 1.3.0 preview verification
+# OpenMAC 1.3.0 verification
 
-December 22, 2026 · Windows 10 Enterprise evaluation VM · .NET Framework 4.8.1
+December 26, 2026 · Windows 10 Enterprise evaluation VM · .NET Framework 4.8.1
 
-**Local, unsigned preview.** No push, tag, signing request or publication. The installer and ZIP in this folder replace the December 14 preview. The historical checks below refer to earlier packages.
+**Unsigned release.** Each section describes the build tested on that date. Use the checksums on the GitHub release for downloads. Earlier local builds have different hashes.
+
+## December 26 release checks
+
+- All 590 tests passed on the build PC and in the Windows 10 VM with High Contrast Black enabled. Both runs had zero skips. The dialog test checks for identical foreground and background colors on standard text and list controls under both application theme preferences. The layout tests now include 175% alongside 100%, 125%, 150% and 200%. These checks do not cover every pixel, mixed-DPI monitors or physical displays.
+- The VM rebooted with a factory rule and a sign-in schedule enabled for the spare adapter. While paused until restart, Run now returned a paused result with zero changes. After restart the agent ran with both entries enabled, cleared the pause and skipped the schedule because the rule had priority. Both connections were up.
+- Removing the earlier installer under SYSTEM left the signed-in user's startup command behind. The updated installer cleared the matching command and all seven personal links. A second removal preserved a command for a portable copy. This covers currently loaded profiles. Unloaded profiles are left alone.
+- WiX reports ICE61 because the package deliberately supports replacing another build with the same three-part version. The upgrade and removal checks exercise that path. The warning remains visible. Avoid deploying an older package with the same version.
+
+## December 26 external disable and enable
+
+Based on `89d297e` with local changes. The Release build produced no compiler warnings. One WinForms exception test exceeded its 10-second child process limit during the first run. After guest shutdown, all 588 tests passed with no skips or changes to the timeout. The guest disk check found no errors.
+
+The normal packaging build recompiled the desktop executable with a different hash. For this preview, a local copy of the packaging script staged the already tested application files instead. The desktop executable in the portable ZIP matches the one run in the guest (SHA-256 `3B310D477188FA860CF071FDD84953949D21EBF8F43DBA98F51A9CA024593C19`). The CLI, x86 helper and vendor database also matched the test build. Both package digests matched the checksum file and manifests. WinGet validation passed. WiX reported its existing ICE61 same-version replacement warning.
+
+The installer (SHA-256 `7971A7C5B15829D04C00A1B4D915E595E86435ED8649F0DD6B78D48C4D265874`) upgraded the earlier preview in the guest with exit code 0. The installed desktop, CLI, x86 helper, vendor database and both help files matched the portable package. All 92 installed console checks passed, including expected errors for invalid inputs. Preset rename and read-back also passed.
+
+The desktop now compares both the adapter ID and Windows' disabled flag when a device change arrives. A re-enabled adapter gets another refresh after link negotiation. A disconnected cable alone does not count as a disabled device.
+
+The test used a disposable Windows 10 guest with separate management and test adapters. With the same OpenMAC window open, Windows disabled and then enabled Ethernet 4 twice. The row became unchecked, displayed “Down, Non Operational” and showed 0 bps. After re-enabling, the row became checked and displayed “Up, Operational” and 1 Gbps. No F5 or relaunch was needed between transitions. Ethernet 5 remained selected and up. OpenMAC responded after both cycles.
+
+The new regression test checks a disabled adapter, an unchanged second adapter, changes in enumeration order, re-enabling and physical removal. The live test used emulated Ethernet. Other device drivers and administrative changes that do not disable the Windows device still need separate checks.
 
 ## December 22 open window and the `02` tip
 
-Code of commit `9515447`, setup SHA-256 `5038B5B5B6D2F163…`. This is the current package. It fixes the two items the section below had left as known. The window checks used a virtual USB network adapter in the Windows 10 VM.
+Code of commit `9515447`, setup SHA-256 `5038B5B5B6D2F163…`. The window checks used a virtual USB network adapter in the Windows 10 VM.
 
 | Check | Result |
 |---|---|
@@ -25,9 +46,9 @@ Code of commit `9515447`, setup SHA-256 `5038B5B5B6D2F163…`. This is the curre
 - The `02` tip was repeated for an adapter that had already ignored such an address.
 - The agent's failure notice suggested `02` whenever the message contained those digits, for example in the address itself. This is covered by a unit test only.
 
-### Known and unchanged
+### Known on December 22
 
-- Disabling or enabling an adapter outside OpenMAC does not update the list until it is refreshed.
+- Disabling or enabling an adapter outside OpenMAC required a manual refresh. See the December 26 fix above.
 
 ## December 22 real Wi-Fi, Mobile Hotspot and USB unplugging
 
@@ -275,8 +296,7 @@ Use `tools/Test-Installed.ps1`, `tools/Test-DisabledAdapter.ps1` and `tools/Test
 - USB unplugging was tested with a virtual adapter. No physical USB adapter was used.
 - Real Wi-Fi was tested with one Intel adapter, which ignores address changes. A successful change on a real Wi-Fi adapter, and hotspot sync on a driver that uses a Windows virtual adapter, are untested.
 - VPN reconfiguration and a newer public upgrade were not exercised. Recovery checks local link and IP state and a previously responsive gateway where available. Internet availability can still vary.
-- GitHub Actions and signing were not run. Release URLs are prospective. Regenerate hashes and manifests after signing. Owner approval is required before publishing.
-- The December 18 pause restart check used an empty rule and schedule list. The separate paused desktop check used an enabled rule.
+- Version 1.3.0 is unsigned. A signed build would require regenerated hashes and package manifests.
 - Ordinary light mode uses native menus and prompts when Windows colors are light. Windows high contrast takes precedence. High-DPI layouts still need visual checks on target systems. In high contrast only the main window's Information tab was looked at.
 - All fifteen proposed desktop items and the theme switch are implemented. The dated sections list the scope and limitations of each check.
 

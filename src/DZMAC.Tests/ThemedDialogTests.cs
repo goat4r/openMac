@@ -136,7 +136,7 @@ public class ThemedDialogTests : WinFormsTest
             DesktopTheme.WindowsColorsAreDark = () => true;
             var work = new Size(1024, 768);
             foreach (var dark in new[] { false, true })
-            foreach (var scale in new[] { 1f, 1.25f, 1.5f, 2f })
+            foreach (var scale in new[] { 1f, 1.25f, 1.5f, 1.75f, 2f })
             {
                 DesktopTheme.PreferDark = dark;
                 using var font = new Font("Segoe UI", 9 * scale);

@@ -307,7 +307,7 @@ public class BackgroundDesktopTests : WinFormsTest
         try
         {
             foreach (var dark in new[] { false, true })
-            foreach (var scale in new[] { 1f, 1.25f, 1.5f, 2f })
+            foreach (var scale in new[] { 1f, 1.25f, 1.5f, 1.75f, 2f })
             {
                 DesktopTheme.PreferDark = dark;
                 using var window = new HistoryWindow(Array.Empty<ChangeRecord>(), Array.Empty<DesktopAdapter>());

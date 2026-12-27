@@ -6,7 +6,9 @@ OpenMAC is a Windows network adapter utility based on DZMAC. Use the desktop app
 
 ## Start here
 
-Install .NET Framework 4.8.1. See [GitHub releases](https://github.com/goat4r/openMac/releases) for published builds. Check the SHA-256 listing before installation. Preview builds may be unsigned. Setup adds the console to the machine PATH. Open a new terminal after installation. For portable use, extract all files together and run `./omac.exe` in that directory.
+**OpenMAC 1.3.0 is unsigned.** Download from [GitHub releases](https://github.com/goat4r/openMac/releases) and compare the file hash with `SHA256SUMS.txt`. The checksum verifies integrity, not publisher identity. See the [changelog](CHANGELOG.md) for changes and known limits.
+
+Install .NET Framework 4.8.1. Setup adds the console to the machine PATH. Open a new terminal after installation. For portable use, extract all files together and run `./omac.exe` in that directory.
 
 ```powershell
 omac version --json
@@ -71,7 +73,7 @@ dotnet build src/DZMAC.Tests/DZMAC.Tests.csproj -c Release
 ./installer/Build-Setup.ps1 -OutputRoot ./artifacts/release
 ```
 
-The files and candidate package manifests go into `artifacts/release/Release/dist`. Validate with `winget validate --manifest artifacts/release/Release/dist/manifests/goat4r.OpenMAC.yaml`. Manifests point at a future GitHub tag and require matching published assets.
+The files and candidate package manifests go into `artifacts/release/Release/dist`. Validate with `winget validate --manifest artifacts/release/Release/dist/manifests/goat4r.OpenMAC.yaml`. Manifests require matching assets on the corresponding GitHub release.
 
 The manual workflow prepares a draft. Optional SignPath signing requires a project and policy, repository variables `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT` and `SIGNPATH_POLICY`, and the `SIGNPATH_API_TOKEN` Actions secret. Configure signing for the setup and the executables inside the portable ZIP. The workflow checks signatures and regenerates hashes and manifests after signing. No package index submission is automatic.
 
