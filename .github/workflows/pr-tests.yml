@@ -162,8 +162,22 @@ jobs:
           if (Test-Path $cli) { throw 'Expected a clean runner' }
           winget.exe validate --manifest .\OpenMAC.yaml
           if ($LASTEXITCODE) { throw 'Invalid manifest' }
-          winget.exe install --manifest .\OpenMAC.yaml --silent --disable-interactivity --accept-package-agreements --no-upgrade
-          if ($LASTEXITCODE -or !(Test-Path $cli)) { throw "Install failed $LASTEXITCODE" }
+          # The hosted runner has no operator to answer a Windows dialog. Leave any
+          # prompt untouched and report which stage got stuck before the job expires.
+          $arguments = 'install --manifest .\OpenMAC.yaml --silent --disable-interactivity --accept-package-agreements --no-upgrade'
+          $client = Start-Process winget.exe -ArgumentList $arguments -PassThru -NoNewWindow
+          if (!$client.WaitForExit(120000)) {
+            Get-Process winget,OpenMAC.Setup,msiexec,smartscreen,consent,AppInstaller -ErrorAction SilentlyContinue |
+              Select-Object ProcessName,MainWindowTitle,Responding | Format-Table | Out-Host
+            $logs = "$env:LOCALAPPDATA\Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState\DiagOutputDir"
+            $log = Get-ChildItem "$logs\WinGet-*.log" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+            if ($log) {
+              Get-Content $log.FullName | Select-String 'Installer hash|Starting installer|Starting package|Executing installer|Installer args|ShellExecute|Launching installer|Waiting for process' |
+                Select-Object -Last 8 | ForEach-Object { $_.Line -replace 'https?://\S+', '[URL]' }
+            }
+            throw 'WinGet did not finish installation within two minutes.'
+          }
+          if ($client.ExitCode -or !(Test-Path $cli)) { throw "Install failed $($client.ExitCode)" }
           $info = & $cli version --json | ConvertFrom-Json
           if ($LASTEXITCODE -or $info.version -ne $env:VERSION) { throw 'Installed version mismatch' }
           Write-Host "Verified installed OpenMAC $($info.version)"
