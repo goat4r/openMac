@@ -2310,7 +2310,7 @@ namespace Dzmac.Forms
             UpdateSelectionState();
         }
 
-        private void RestoreSelection(string? selectedConfigId)
+        internal void RestoreSelection(string? selectedConfigId)
         {
             if (NetworkConnections is null || NetworkConnections.Count == 0)
             {
@@ -2333,6 +2333,7 @@ namespace Dzmac.Forms
                 if (string.Equals(row.ConfigId, selectedConfigId, StringComparison.OrdinalIgnoreCase))
                 {
                     ConnectionsGrid.SelectedItem = item;
+                    item.EnsureVisible();
                     _selected = row;
                     return;
                 }

@@ -94,6 +94,47 @@ public class PseudoAdapterTests : WinFormsTest
     }
 
     [STATestMethod]
+    public void RestoredAdapterStaysVisibleBelowTheFirstPage()
+    {
+        var previous = DesktopTheme.PreferDark;
+        var folder = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        try
+        {
+            var path = Path.Combine(folder, "test.set");
+            new TmacSettings(false, false, false, false, false).Save(path);
+            using var form = new MainForm(null, path);
+            var grid = form.Controls.OfType<ReferenceAdapterList>().Single();
+            _ = form.Handle;
+            _ = grid.Handle;
+            grid.Enabled = false;
+            grid.Height = 97;
+            var admin = new AdapterAdminService();
+            var rows = Enumerable.Range(1, 12).Select(i =>
+                new NetworkConnection(new NetworkAdapter(new PseudoInterface($"Adapter {i:00}")), admin)).ToList();
+            form.NetworkConnections = rows;
+            try
+            {
+                grid.DataSource = rows;
+                var last = grid.GetItem(rows.Count - 1);
+                var adapter = (NetworkConnection)last.RowObject;
+                grid.TopItem = grid.GetItem(0);
+                Assert.IsTrue(last.Bounds.Top >= grid.ClientSize.Height);
+
+                form.RestoreSelection(adapter.ConfigId);
+
+                Assert.AreSame(adapter, grid.SelectedObject);
+                Assert.IsTrue(last.Bounds.Bottom <= grid.ClientSize.Height, "The restored adapter is below the visible rows.");
+            }
+            finally { form.Close(); }
+        }
+        finally
+        {
+            DesktopTheme.PreferDark = previous;
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+        }
+    }
+
+    [STATestMethod]
     public void TraySkipsOnlyTheFailedReadAndKeepsBothInventoryRowsInOrder()
     {
         var failing = new PseudoInterface("Vanished");
