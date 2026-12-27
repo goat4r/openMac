@@ -14,7 +14,7 @@ namespace Dzmac.Forms
 
         // Windows sends a burst of messages for each device. One timer turns them into one check.
         private readonly Timer _deviceChangeTimer = new Timer { Interval = 1000 };
-        private HashSet<Guid>? _connectedAdapters;
+        private HashSet<(Guid Id, bool Disabled)>? _connectedAdapters;
 
         private void ConfigureDeviceChanges()
         {
@@ -41,7 +41,7 @@ namespace Dzmac.Forms
             try
             {
                 var connected = await Task.Run(RemovedAdapters.Connected);
-                if (IsDisposed || Disposing || connected.SetEquals(listed)) return;
+                if (IsDisposed || Disposing || !ReferenceEquals(listed, _connectedAdapters) || connected.SetEquals(listed)) return;
                 if (!CanRefreshNow)
                 {
                     _deviceChangeTimer.Start();
@@ -49,7 +49,8 @@ namespace Dzmac.Forms
                 }
 
                 await RefreshConnectionsBackground();
-                var added = connected.Except(listed).ToList();
+                // Re-enabled adapters also need a second refresh after link negotiation.
+                var added = connected.Except(listed).Where(device => !device.Disabled).Select(device => device.Id).ToList();
                 if (added.Count == 0 || IsDisposed) return;
 
                 // A new adapter is listed before it has a link and an address. Show those once they are there.

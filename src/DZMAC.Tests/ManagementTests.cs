@@ -213,6 +213,35 @@ public class ManagementTests
     }
 
     [TestMethod]
+    public void ConnectedSnapshotDetectsExternalDisableAndReenableWithoutUnplugging()
+    {
+        var (records, gone) = (RemovedAdapters.ReadRecords, RemovedAdapters.IsGone);
+        var spare = new RemovedAdapter(Guid.NewGuid(), "Ethernet 2", "Lab NIC", "spare");
+        var active = new RemovedAdapter(Guid.NewGuid(), "Ethernet", "Lab NIC", "active");
+        try
+        {
+            RemovedAdapters.ReadRecords = () => new[] { spare, active };
+            RemovedAdapters.IsGone = _ => false;
+            var before = RemovedAdapters.Connected(_ => false);
+            var disabled = RemovedAdapters.Connected(id => id == spare.InstanceId);
+            Assert.IsFalse(disabled.SetEquals(before));
+            Assert.IsTrue(disabled.Contains((spare.Id, true)));
+            Assert.IsTrue(disabled.Contains((active.Id, false)));
+            RemovedAdapters.ReadRecords = () => new[] { active, spare };
+            Assert.IsTrue(disabled.SetEquals(RemovedAdapters.Connected(id => id == spare.InstanceId)));
+            var enabled = RemovedAdapters.Connected(_ => false);
+            Assert.IsTrue(enabled.SetEquals(before));
+            Assert.AreEqual(spare.Id, enabled.Except(disabled).Single().Id);
+            RemovedAdapters.IsGone = id => id == spare.InstanceId;
+            Assert.IsTrue(RemovedAdapters.Connected(_ => false).SetEquals(new[] { (active.Id, false) }));
+        }
+        finally
+        {
+            (RemovedAdapters.ReadRecords, RemovedAdapters.IsGone) = (records, gone);
+        }
+    }
+
+    [TestMethod]
     public void CleanupFindsRemovedAdaptersThatWindowsNoLongerLists()
     {
         var (records, gone, remove) = (RemovedAdapters.ReadRecords, RemovedAdapters.IsGone, RemovedAdapters.RemoveDevice);
@@ -226,9 +255,9 @@ public class ManagementTests
         {
             RemovedAdapters.ReadRecords = () => stored.ToArray();
             RemovedAdapters.IsGone = instance => instance == absent.InstanceId;
-            var connected = RemovedAdapters.Connected();
+            var connected = RemovedAdapters.Connected(_ => false);
             Assert.AreEqual(stored.Count() - 1, connected.Count);
-            Assert.IsFalse(connected.Contains(absent.Id));
+            Assert.IsFalse(connected.Any(device => device.Id == absent.Id));
             RemovedAdapters.RemoveDevice = instance =>
             {
                 calls.Add(instance);

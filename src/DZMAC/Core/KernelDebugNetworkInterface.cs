@@ -52,7 +52,7 @@ namespace Dzmac.Core
         /// <summary>A real adapter disabled in Windows (not the kernel debugger): configurable, shown unchecked.</summary>
         internal bool IsDisabledDevice { get; }
 
-        private static bool IsDeviceDisabled(string instance)
+        internal static bool IsDeviceDisabled(string instance)
         {
             const uint hasProblem = 0x00000400; // DN_HAS_PROBLEM
             const uint disabled = 22; // CM_PROB_DISABLED
