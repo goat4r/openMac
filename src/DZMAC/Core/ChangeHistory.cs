@@ -112,8 +112,7 @@ namespace Dzmac.Core
                 }
 
                 var serializer = new JavaScriptSerializer();
-                return File.ReadAllLines(HistoryPath, Encoding.UTF8)
-                    .Reverse()
+                return Enumerable.Reverse(File.ReadAllLines(HistoryPath, Encoding.UTF8))
                     .Select(line => TryParse(serializer, line))
                     .Where(record => record is not null)
                     .TakeWhile(record => previous == null || !HistoryFilter.Same(record!, previous))

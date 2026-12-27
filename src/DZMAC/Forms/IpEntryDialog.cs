@@ -172,7 +172,7 @@ namespace Dzmac.Forms
                         && bits >= 0 && bits <= 32)
                     {
                         var raw = bits == 0 ? 0u : uint.MaxValue << (32 - bits);
-                        maskText = string.Join(".", BitConverter.GetBytes(raw).Reverse().Select(b => b.ToString(CultureInfo.InvariantCulture)));
+                        maskText = string.Join(".", Enumerable.Reverse(BitConverter.GetBytes(raw)).Select(b => b.ToString(CultureInfo.InvariantCulture)));
                     }
 
                     if (!IpAddressValidator.TryValidateIpv4SubnetMask(maskText, out var normalized))
