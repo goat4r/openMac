@@ -85,10 +85,12 @@ public class WinFormsExceptionTests : WinFormsTest
         using var child = Process.Start(start);
         var output = child.StandardOutput.ReadToEndAsync();
         var error = child.StandardError.ReadToEndAsync();
-        if (!child.WaitForExit(10000))
+        // Includes cold launch of the entire test runner on busy build machines.
+        const int timeoutSeconds = 30;
+        if (!child.WaitForExit(timeoutSeconds * 1000))
         {
             child.Kill();
-            Assert.Fail("The failing WinForms test did not exit within 10 seconds.");
+            Assert.Fail($"The failing WinForms test did not exit within {timeoutSeconds} seconds.");
         }
         var report = output.GetAwaiter().GetResult() + error.GetAwaiter().GetResult();
         Assert.AreEqual(2, child.ExitCode, report);

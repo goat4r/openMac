@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Dzmac.Core;
@@ -11,7 +12,7 @@ namespace Dzmac.Forms
     internal sealed class HistoryWindow : Form
     {
         private readonly ComboBox _adapter = Choice("Adapter");
-        private readonly ComboBox _source = Choice("Source");
+        private readonly ComboBox _source = new SourceChoice();
         private readonly CheckBox _problems = new CheckBox { Text = "Only &problems", AutoSize = true, Anchor = AnchorStyles.Left };
         private readonly TextBox _search = new TextBox { Name = "Search", AccessibleName = "Search change history", Dock = DockStyle.Fill };
         private readonly ListView _rows = new ListView
@@ -53,7 +54,7 @@ namespace Dzmac.Forms
             table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             var filters = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 7, RowCount = 1, Margin = Padding.Empty };
-            foreach (var width in new[] { 0, 37, 0, 29, 0, 0, 34 })
+            foreach (var width in new[] { 0, 55, 0, 0, 0, 0, 45 })
                 filters.ColumnStyles.Add(new ColumnStyle(width == 0 ? SizeType.AutoSize : SizeType.Percent, width));
             filters.Controls.Add(Caption("&Adapter"));
             filters.Controls.Add(_adapter);
@@ -114,6 +115,26 @@ namespace Dzmac.Forms
             }
         }
 
+        // On a small display Windows can cap the form width while the font continues to scale.
+        // Reserve enough room for every source name before splitting the remaining space.
+        private sealed class SourceChoice : ComboBox
+        {
+            public SourceChoice()
+            {
+                Name = AccessibleName = "Source";
+                DropDownStyle = ComboBoxStyle.DropDownList;
+                Dock = DockStyle.Fill;
+            }
+
+            public override Size GetPreferredSize(Size proposedSize)
+            {
+                var size = base.GetPreferredSize(proposedSize);
+                size.Width = HistoryFilter.Sources.Max(text => TextRenderer.MeasureText(text, Font).Width)
+                    + SystemInformation.VerticalScrollBarWidth + 8;
+                return size;
+            }
+        }
+
         private static ComboBox Choice(string name) => new ComboBox
         {
             Name = name, AccessibleName = name, DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill
@@ -123,7 +144,8 @@ namespace Dzmac.Forms
 
         private static Button Command(string text) => new Button
         {
-            Text = text, AutoSize = true, MinimumSize = new Size(80, 27), Padding = new Padding(6, 1, 6, 1)
+            Text = text, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            MinimumSize = new Size(80, 27), Padding = new Padding(6, 1, 6, 1)
         };
 
         internal void Reload(IReadOnlyList<ChangeRecord> history, IReadOnlyList<DesktopAdapter> adapters, ChangeRecord? selected = null)

@@ -301,7 +301,7 @@ public class BackgroundDesktopTests : WinFormsTest
     }
 
     [STATestMethod]
-    public void HistoryLayoutFitsInBothThemesAtAllFourScales()
+    public void HistoryLayoutFitsInBothThemesAtAllScales()
     {
         var previous = DesktopTheme.PreferDark;
         try
@@ -319,6 +319,11 @@ public class BackgroundDesktopTests : WinFormsTest
                 window.PerformLayout();
                 foreach (var child in Descendants(window)) child.PerformLayout();
                 CheckLayout(window, $"scale={scale}, dark={dark}");
+                window.MinimumSize = Size.Empty;
+                window.ClientSize = new Size(1024, window.ClientSize.Height);
+                window.PerformLayout();
+                foreach (var child in Descendants(window)) child.PerformLayout();
+                CheckLayout(window, $"1024px scale={scale}, dark={dark}");
             }
         }
         finally { DesktopTheme.PreferDark = previous; }
