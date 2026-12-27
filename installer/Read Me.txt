@@ -1,4 +1,4 @@
-OpenMAC 1.3.0 for Windows
+OpenMAC 1.3.1 for Windows
 Requires .NET Framework 4.8.1.
 
 Read help.html for setup and recovery. Open a fresh console and run omac help

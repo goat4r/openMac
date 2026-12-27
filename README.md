@@ -1,4 +1,4 @@
-# OpenMAC 1.3.0
+# OpenMAC 1.3.1
 
 [![PR Tests](https://github.com/goat4r/openMac/actions/workflows/pr-tests.yml/badge.svg)](https://github.com/goat4r/openMac/actions/workflows/pr-tests.yml)
 
@@ -6,7 +6,7 @@ OpenMAC is a Windows network adapter utility based on DZMAC. Use the desktop app
 
 ## Start here
 
-**OpenMAC 1.3.0 is unsigned.** Download from [GitHub releases](https://github.com/goat4r/openMac/releases) and compare the file hash with `SHA256SUMS.txt`. The checksum verifies integrity, not publisher identity. See the [changelog](CHANGELOG.md) for changes and known limits.
+**OpenMAC 1.3.1 is unsigned.** Download from [GitHub releases](https://github.com/goat4r/openMac/releases) and compare the file hash with `SHA256SUMS.txt`. The checksum verifies integrity, not publisher identity. See the [changelog](CHANGELOG.md) for changes and known limits. The [TMAC feature comparison](docs/parity/1.3.1.md) separates current tests from earlier Windows checks.
 
 Install .NET Framework 4.8.1. Setup adds the console to the machine PATH. Open a new terminal after installation. For portable use, extract all files together and run `./omac.exe` in that directory.
 
