@@ -47,8 +47,11 @@ namespace Dzmac.Core
         }
 
         internal static void RemoveOwned(string directory)
+            => RemoveOwned(Registry.CurrentUser, directory);
+
+        internal static void RemoveOwned(RegistryKey profile, string directory)
         {
-            using var key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
+            using var key = profile.OpenSubKey(RunKey, writable: true);
             if (key != null && Owns(key.GetValue(Entry, null, RegistryValueOptions.DoNotExpandEnvironmentNames), directory))
                 key.DeleteValue(Entry, throwOnMissingValue: false);
         }

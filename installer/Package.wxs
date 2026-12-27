@@ -30,6 +30,8 @@
     <Binary Id="OpenMacAssociationCleanup" SourceFile="$(var.OpenMacAssociationCleanup.TargetPath)" />
     <CustomAction Id="ClearRemovedOpenMacAssociation" BinaryRef="OpenMacAssociationCleanup" ExeCommand="&quot;[INSTALLFOLDER]OpenMAC.exe&quot;"
                   Execute="commit" Impersonate="yes" Return="ignore" />
+    <CustomAction Id="ClearLoadedOpenMacStartup" BinaryRef="OpenMacAssociationCleanup" ExeCommand="remove-loaded-startup &quot;[INSTALLFOLDER]OpenMAC.exe&quot;"
+                  Execute="commit" Impersonate="no" Return="ignore" />
     <CustomAction Id="SeedOpenMacDefaultPreset" BinaryRef="OpenMacAssociationCleanup" ExeCommand="seed-create &quot;[INSTALLFOLDER]Default.tpf&quot;" Execute="commit" Impersonate="no" Return="ignore" />
     <CustomAction Id="RemoveOwnedOpenMacSeed" BinaryRef="OpenMacAssociationCleanup" ExeCommand="seed-remove &quot;[INSTALLFOLDER]Default.tpf&quot;" Execute="commit" Impersonate="no" Return="ignore" />
     <!-- Windows Installer remaps known-folder shortcuts to common shell folders in per-machine products. -->
@@ -103,6 +105,8 @@
       <Custom Action="SeedOpenMacDefaultPreset" Before="InstallFinalize" Condition='NOT Installed AND &amp;Main = 3 AND NOT (REMOVE ~= "ALL") AND NOT UPGRADINGPRODUCTCODE AND NOT PATCH AND NOT REINSTALL' />
       <Custom Action="RemoveOwnedOpenMacSeed" Before="InstallFinalize" Condition='Installed AND REMOVE ~= "ALL" AND NOT UPGRADINGPRODUCTCODE AND NOT PATCH AND NOT REINSTALL' />
       <Custom Action="ClearRemovedOpenMacAssociation" Before="InstallFinalize"
+              Condition='Installed AND REMOVE ~= "ALL" AND NOT UPGRADINGPRODUCTCODE AND NOT PATCH AND NOT REINSTALL' />
+      <Custom Action="ClearLoadedOpenMacStartup" Before="InstallFinalize"
               Condition='Installed AND REMOVE ~= "ALL" AND NOT UPGRADINGPRODUCTCODE AND NOT PATCH AND NOT REINSTALL' />
     </InstallExecuteSequence>
     <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize" Sequence="execute" />

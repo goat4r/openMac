@@ -17,6 +17,29 @@ namespace OpenMac.Setup
         private static readonly SecurityIdentifier SystemSid = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
         private static readonly SecurityIdentifier AdministratorsSid = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
 
+        // A deployment service may remove the app while another user is signed in.
+        // Only inspect loaded user hives. Never mount profiles or remove a portable copy's command.
+        private static void RemoveLoadedStartup(string directory)
+        {
+            foreach (var name in Registry.Users.GetSubKeyNames())
+            {
+                if (!name.StartsWith("S-1-5-21-", StringComparison.OrdinalIgnoreCase) &&
+                    !name.StartsWith("S-1-12-1-", StringComparison.OrdinalIgnoreCase)) continue;
+                try
+                {
+                    var sid = new SecurityIdentifier(name);
+                    if (!string.Equals(sid.Value, name, StringComparison.OrdinalIgnoreCase)) continue;
+                    using var profile = Registry.Users.OpenSubKey(name);
+                    if (profile != null) Dzmac.Core.DesktopStartup.RemoveOwned(profile, directory);
+                }
+                catch (Exception ex) when (ex is ArgumentException || ex is IOException ||
+                    ex is UnauthorizedAccessException || ex is SecurityException)
+                {
+                    // Skip non-profile keys, inaccessible hives and users who signed out during cleanup.
+                }
+            }
+        }
+
         private static int Main(string[] args)
         {
             try
@@ -27,6 +50,14 @@ namespace OpenMac.Setup
                     return 0;
                 }
                 using var identity = WindowsIdentity.GetCurrent();
+                if (args.Length == 2 && args[0] == "remove-loaded-startup")
+                {
+                    if (!identity.IsSystem || !Path.IsPathRooted(args[1]) ||
+                        !string.Equals(Path.GetFileName(args[1]), "OpenMAC.exe", StringComparison.OrdinalIgnoreCase))
+                        return 1;
+                    RemoveLoadedStartup(Path.GetDirectoryName(args[1])!);
+                    return 0;
+                }
                 if (args.Length == 3 && args[0] is "remember-shortcut-owner" or "retire-shortcut-owner")
                 {
                     if (!Guid.TryParseExact(args[1], "B", out var product) || product == Guid.Empty)

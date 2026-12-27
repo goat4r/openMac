@@ -10,6 +10,33 @@ namespace Dzmac.Tests;
 public class DesktopStartupTests : WinFormsTest
 {
     [TestMethod]
+    public void CleanupPreservesOtherCommandsAndOnlyRemovesThisInstall()
+    {
+        const string folder = @"C:\Program Files (x86)\OpenMAC";
+        const string run = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        const string name = "OpenMAC Desktop";
+        var path = @"Software\OpenMAC-Tests-" + Guid.NewGuid().ToString("N");
+        var user = Microsoft.Win32.Registry.CurrentUser;
+        try
+        {
+            using var profile = user.CreateSubKey(path);
+            DesktopStartup.RemoveOwned(profile, folder);
+            Assert.IsNull(profile.OpenSubKey(run));
+            using var key = profile.CreateSubKey(run);
+            var portable = DesktopStartup.Command(@"D:\Portable");
+            key.SetValue(name, portable);
+            DesktopStartup.RemoveOwned(profile, folder);
+            Assert.AreEqual(portable, key.GetValue(name));
+            key.SetValue("Other", "keep");
+            key.SetValue(name, DesktopStartup.Command(folder));
+            DesktopStartup.RemoveOwned(profile, folder);
+            Assert.IsNull(key.GetValue(name));
+            Assert.AreEqual("keep", key.GetValue("Other"));
+        }
+        finally { user.DeleteSubKeyTree(path, false); }
+    }
+
+    [TestMethod]
     public void StartupRecognizesOnlyTheExactCommandForThisCopy()
     {
         const string folder = @"C:\Program Files (x86)\OpenMAC";
