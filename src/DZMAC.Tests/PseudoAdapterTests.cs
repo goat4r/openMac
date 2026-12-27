@@ -94,7 +94,10 @@ public class PseudoAdapterTests : WinFormsTest
     }
 
     [STATestMethod]
-    public void RestoredAdapterStaysVisibleBelowTheFirstPage()
+    [DataRow(12)]
+    [DataRow(50)]
+    [DataRow(100)]
+    public void RestoredAdapterStaysVisibleBelowTheFirstPage(int count)
     {
         var previous = DesktopTheme.PreferDark;
         var folder = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
@@ -109,7 +112,7 @@ public class PseudoAdapterTests : WinFormsTest
             grid.Enabled = false;
             grid.Height = 97;
             var admin = new AdapterAdminService();
-            var rows = Enumerable.Range(1, 12).Select(i =>
+            var rows = Enumerable.Range(1, count).Select(i =>
                 new NetworkConnection(new NetworkAdapter(new PseudoInterface($"Adapter {i:00}")), admin)).ToList();
             form.NetworkConnections = rows;
             try

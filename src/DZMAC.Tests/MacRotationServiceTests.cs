@@ -222,6 +222,33 @@ namespace Dzmac.Tests
 
         [TestMethod]
         [DoNotParallelize]
+        public void ResetRegistryMacLeavesTheRestartToTheCaller()
+        {
+            var original = DeviceStateChanger.ChangeStateImpl;
+            var requests = new List<uint>();
+            try
+            {
+                DeviceStateChanger.ChangeStateImpl = (_, state, _) => { requests.Add(state); return 0; };
+                var registry = new RecordingRegistryClient();
+                registry.Values["NetworkAddress"] = "021A2B3C4D61";
+                registry.Values["OriginalNetworkAddress"] = "52-54-00-AA-BB-CC";
+                using var adapter = new NetworkAdapter(new UsbInterface(@"USB\VID_1209&PID_0001\LAB"),
+                    null, true, new FakeWmiClient(resolves: false), registry);
+                typeof(NetworkAdapter).GetField("_registryKey", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                    .SetValue(adapter, @"SYSTEM\FakeClass\0000");
+
+                var result = new AdapterAdminService().ResetRegistryMac(adapter);
+
+                Assert.IsTrue(result.IsSuccess, result.Message);
+                Assert.IsFalse(registry.Values.ContainsKey("NetworkAddress"));
+                Assert.IsFalse(registry.Values.ContainsKey("OriginalNetworkAddress"));
+                Assert.AreEqual(0, requests.Count, "Registry reset must not cycle the device.");
+            }
+            finally { DeviceStateChanger.ChangeStateImpl = original; }
+        }
+
+        [TestMethod]
+        [DoNotParallelize]
         public void AnAdapterUnpluggedDuringAChangeIsNotLeftDisabled()
         {
             const string instance = @"USB\VID_1209&PID_0001\LAB";

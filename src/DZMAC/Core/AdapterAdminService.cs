@@ -302,8 +302,9 @@ namespace Dzmac.Core
         public Task<AdapterAdminResult> SetRegistryMacAsync(NetworkAdapter adapter, MacAddress macAddress, bool persistOriginalRecord = true, CancellationToken cancellationToken = default)
             => ExecuteAsync(adapter, "registry_mac_set", () => adapter.TrySetRegistryMac(macAddress, persistOriginalRecord), cancellationToken);
 
+        // The caller decides whether to restart. TrySetRegistryMac also cycles the device.
         public Task<AdapterAdminResult> ResetRegistryMacAsync(NetworkAdapter adapter, CancellationToken cancellationToken = default)
-            => ExecuteAsync(adapter, "registry_mac_reset", () => adapter.TrySetRegistryMac(null), cancellationToken);
+            => ExecuteAsync(adapter, "registry_mac_reset", () => adapter.TryUpdateRegistryMacValue(null), cancellationToken);
 
         public Task<AdapterAdminResult> DeleteAdapterFromRegistryAsync(NetworkAdapter adapter, CancellationToken cancellationToken = default)
             => ExecuteAsync(adapter, "registry_adapter_delete", _ => adapter.TryDeleteFromRegistry(), cancellationToken);

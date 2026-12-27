@@ -945,7 +945,7 @@ namespace Dzmac.Forms
             {
                 AppMessageBox.Show(this,
                     $"OpenMAC or Windows stopped while {interrupted.Connection} was being changed ({interrupted.Action}, {interrupted.Time:g}).\r\n\r\n"
-                    + "Check the connection's address on the Information tab. Use Restore Original if it is not the address you want.",
+                    + "If the connection was left disabled, enable it first. Check its address on the Information tab and use Restore Original if needed.",
                     "Interrupted MAC Address Change", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
 

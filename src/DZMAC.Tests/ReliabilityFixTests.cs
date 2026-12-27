@@ -71,6 +71,33 @@ namespace Dzmac.Tests
         }
 
         [TestMethod]
+        [DoNotParallelize]
+        public void StartupLeavesAnActiveChangeForItsOwner()
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "openmac-pending-" + Guid.NewGuid().ToString("N"));
+            var original = ChangeHistory.Folder;
+            ChangeHistory.Folder = folder;
+            try
+            {
+                using var operation = OperationLock.Acquire(TimeSpan.FromSeconds(5));
+                Assert.IsNotNull(operation);
+                using var pending = ChangeHistory.BeginPending(new ChangeRecord { Connection = "Spare" });
+                ChangeRecord? warning = null;
+                // A separate thread models desktop startup. Mutex acquisition is recursive on the writer's thread.
+                var reader = new System.Threading.Thread(() => warning = ChangeHistory.TakeInterruptedChange());
+                reader.Start();
+                Assert.IsTrue(reader.Join(TimeSpan.FromSeconds(5)));
+                Assert.IsNull(warning);
+                Assert.IsTrue(File.Exists(ChangeHistory.PendingPath));
+            }
+            finally
+            {
+                ChangeHistory.Folder = original;
+                if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            }
+        }
+
+        [TestMethod]
         public void History_AppendsReadsNewestFirstAndReportsInterruptedChanges()
         {
             var folder = Path.Combine(Path.GetTempPath(), "openmac-history-" + Guid.NewGuid().ToString("N"));

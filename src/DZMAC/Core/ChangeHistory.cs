@@ -163,6 +163,11 @@ namespace Dzmac.Core
                     return null;
                 }
 
+                // The CLI or agent may still be changing this adapter as the desktop opens.
+                // Only consume a marker once the writer has released its machine-wide lock.
+                using var gate = OperationLock.Acquire(TimeSpan.Zero, requireLock: true);
+                if (gate == null || !File.Exists(PendingPath)) return null;
+
                 var record = TryParse(new JavaScriptSerializer(), File.ReadAllText(PendingPath, Encoding.UTF8));
                 File.Delete(PendingPath);
                 return record;

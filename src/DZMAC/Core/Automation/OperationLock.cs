@@ -19,7 +19,7 @@ namespace Dzmac.Core.Automation
         public const string AgentInstanceName = @"Global\OpenMAC.Agent";
 
         /// <summary>Waits up to <paramref name="timeout"/> for the lock. Null means another operation is still running.</summary>
-        public static IDisposable? Acquire(TimeSpan timeout, string name = MutexName)
+        public static IDisposable? Acquire(TimeSpan timeout, string name = MutexName, bool requireLock = false)
         {
             Mutex? mutex = null;
             try
@@ -49,7 +49,7 @@ namespace Dzmac.Core.Automation
                 // The mutex belongs to a process this one cannot open: carry on without the lock rather than refuse the change.
                 mutex?.Dispose();
                 Diagnostics.Debug("operation_lock_unavailable", ("detail", ex.Message));
-                return new NoLock();
+                return requireLock ? null : new NoLock();
             }
         }
 
